@@ -1,0 +1,245 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/sineferro/cuckoo/internal/flash"
+	"github.com/sineferro/cuckoo/internal/program"
+)
+
+const (
+	ethernet   = " --card ../../examples/connectx-7-ethernet.yaml"
+	infiniBand = " --card ../../examples/connectx-8-infiniband.yaml"
+)
+
+// run does a command line that a signal ends as soon as it serves.
+func run(t *testing.T, args string, stdout, stderr io.Writer) program.Code {
+	stopped, stop := context.WithCancel(t.Context())
+	stop()
+	return program.Run(stopped, commands(), strings.Fields(args), stdout, stderr)
+}
+
+func TestServe(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "file"), nil, 0o600)
+	at := " --flash " + dir + "/state --socket " + dir + "/socket"
+	const noAddress = "--listen wants the operator API's address: unix:/path"
+	for _, c := range []struct {
+		args   string
+		code   program.Code
+		stderr string
+	}{
+		{"serve", program.Usage, `required flag(s) "card", "flash", "socket" not set`},
+		{"serve --crad x", program.Usage, "unknown flag: --crad\nsee cuckoo serve --help\n"},
+		{"serve" + ethernet + at + " more", program.Usage, `unknown command "more"`},
+		{"serve" + ethernet + at + " --wire x", program.Usage, "[wire peer] are set they must all be set"},
+		{"serve --card /nowhere/card.yaml" + at, program.Usage, "cuckoo serve: open /nowhere/card.yaml"},
+		{"serve" + ethernet + " --flash " + dir + "/file --socket " + dir + "/socket", program.Usage, "file"},
+		{"serve" + ethernet + " --flash " + dir + "/state --socket /nowhere/socket", program.Usage, "/nowhere/socket"},
+		{"serve" + ethernet + at + " --mac 03", program.Usage, `"03" is not six bytes`},
+		{"serve" + ethernet + at + " --mac 03:00:00:00:00:01", program.Usage, "/unit/mac: a multicast address"},
+		{"serve" + ethernet + at + " --switch 127.0.0.1:8432", program.Usage, "--switch is for an InfiniBand port"},
+		{"serve" + infiniBand + at + " --wire x --peer y", program.Usage, "--wire is for an Ethernet port"},
+		{"serve" + infiniBand + at + " --switch nowhere", program.Usage, "nowhere"},
+		{"serve" + ethernet + at + " --mac 00:00:00:00:00:00", program.Usage, "all zeros"},
+		{"serve" + ethernet + at + " --serial-number=", program.Usage, "--serial-number is given, and is empty"},
+		{"serve" + ethernet + at + " --listen=", program.Usage, "--listen is given, and is empty"},
+		{"serve" + ethernet + at + " --listen " + dir + "/api", program.Usage, noAddress + ", and not \"" + dir},
+		{"serve" + ethernet + at + " --listen 127.0.0.1:80", program.Usage, noAddress},
+		{"serve" + ethernet + at + " --listen tcp:/path", program.Usage, noAddress},
+		{"serve" + ethernet + at + " --listen unix:", program.Usage, noAddress},
+		{"serve" + ethernet + at + " --wire= --peer=", program.Usage, "--wire is given, and is empty"},
+		{"serve" + ethernet + at + " --switch=", program.Usage, "--switch is given, and is empty"},
+		{"serve" + ethernet + at + " --wire x --peer ./x", program.Usage, "./x is the path of two sockets"},
+		{"serve" + ethernet + at + " --listen unix:" + dir + "/socket", program.Usage, "is the path of two sockets"},
+		{"serve" + ethernet + at + " --listen unix:" + dir + "/socket.vf8", program.Usage, "is the path of two sockets"},
+		{"serve" + ethernet + at + " --listen unix:" + dir + "/socket.vf9", program.Done,
+			`msg="the card is served" name=SIM-CX7-1E version=`},
+		{"serve" + infiniBand + at, program.Done, "the card is served"},
+	} {
+		var stdout, stderr bytes.Buffer
+		code := run(t, c.args, &stdout, &stderr)
+		if code != c.code || !strings.Contains(stderr.String(), c.stderr) ||
+			(code == program.Done) != (stdout.Len() > 0) {
+			t.Errorf("%q: %d, %q, %q", c.args, code, &stdout, &stderr)
+		}
+	}
+}
+
+// A setting that was made in the card has the last word on what its port is.
+func TestPortBySetting(t *testing.T) {
+	const linkType, infiniBandPort = 1<<24 | 1<<16 | 18, 1 << 2
+	dir := t.TempDir()
+	f, err := flash.Open(dir + "/state")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Set(linkType, []byte{0, 0, 0, infiniBandPort}); err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	args := "serve" + ethernet + " --flash " + dir + "/state --socket " + dir + "/socket"
+	for _, c := range []struct {
+		more, says string
+		code       program.Code
+	}{
+		{"--switch 127.0.0.1:8432", "", program.Done},
+		{"--wire " + dir + "/wire --peer " + dir + "/peer",
+			"this card's is InfiniBand, by the setting LINK_TYPE_P1 that is kept in " + dir + "/state: it wants --switch",
+			program.Usage},
+	} {
+		var stderr bytes.Buffer
+		if code := run(t, args+" "+c.more, io.Discard, &stderr); code != c.code || !strings.Contains(stderr.String(), c.says) {
+			t.Errorf("%s: %d, %s", c.more, code, &stderr)
+		}
+	}
+}
+
+func TestReady(t *testing.T) {
+	dir := t.TempDir()
+	socket := dir + "/socket"
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	out, in := io.Pipe()
+	ended := make(chan program.Code)
+	go func() {
+		ended <- program.Run(ctx, commands(), strings.Fields("serve"+ethernet+" --flash "+dir+"/state --socket "+socket+
+			" --listen unix:"+dir+"/api --wire "+dir+"/wire --peer "+dir+"/peer"), in, io.Discard)
+		in.Close()
+	}()
+	var said struct {
+		Functions []string
+		API, Wire string
+	}
+	lines := json.NewDecoder(out)
+	if err := lines.Decode(&said); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{socket}
+	for _, n := range "12345678" {
+		want = append(want, socket+".vf"+string(n))
+	}
+	if !slices.Equal(said.Functions, want) || said.API != "unix:"+dir+"/api" || said.Wire != dir+"/wire" {
+		t.Errorf("%+v", said)
+	}
+	for _, path := range said.Functions {
+		c, err := net.Dial("unix", path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.Close()
+	}
+	client := http.Client{Transport: &http.Transport{DisableKeepAlives: true, DialContext: func(ctx context.Context, _, _ string,
+	) (net.Conn, error) {
+		return new(net.Dialer).DialContext(ctx, "unix", strings.TrimPrefix(said.API, "unix:"))
+	}}}
+	var status struct{ Name string }
+	if a, err := client.Get("http://cuckoo/v0/status"); err != nil {
+		t.Error(err)
+	} else if json.NewDecoder(a.Body).Decode(&status); status.Name != "SIM-CX7-1E" {
+		t.Errorf("%s, %+v", a.Status, status)
+	}
+	stop()
+	if code := <-ended; code != program.Done {
+		t.Error("it ends with", code)
+	}
+	var more any
+	if err := lines.Decode(&more); err != io.EOF {
+		t.Errorf("it says more: %v, %v", more, err)
+	}
+}
+
+// What is not there is left out, and not empty.
+func TestReadyAlone(t *testing.T) {
+	dir := t.TempDir()
+	var stdout bytes.Buffer
+	run(t, "serve"+infiniBand+" --flash "+dir+"/state --socket "+dir+"/socket", &stdout, io.Discard)
+	var said map[string][]string
+	if err := json.Unmarshal(stdout.Bytes(), &said); err != nil || len(said) != 1 || len(said["functions"]) != 17 {
+		t.Errorf("%v, %s", err, &stdout)
+	}
+}
+
+// Whoever reads the address may run in another directory.
+func TestReadyOfARelativePath(t *testing.T) {
+	card, err := filepath.Abs("../../examples/connectx-7-ethernet.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(t.TempDir())
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	code := run(t, "serve --card "+card+" --flash state --socket socket --listen unix:api", &stdout, &stderr)
+	var said struct{ API string }
+	if err := json.Unmarshal(stdout.Bytes(), &said); err != nil || code != program.Done || said.API != "unix:"+dir+"/api" {
+		t.Errorf("%v, %d, %s, %s", err, code, &stdout, &stderr)
+	}
+}
+
+func TestASocketInUse(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "socket")
+	args := "serve" + ethernet + " --flash " + dir + "/state --peer " + dir + "/peer"
+	l, end, err := listen(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []string{
+		" --socket " + path + " --wire " + dir + "/wire",
+		" --wire " + path + " --socket " + dir + "/other",
+		" --listen unix:" + path + " --wire " + dir + "/wire --socket " + dir + "/other",
+	} {
+		var stderr bytes.Buffer
+		code := run(t, args+c, io.Discard, &stderr)
+		if code != program.Usage ||
+			!strings.Contains(stderr.String(), "another process has the socket "+path+": stop it, or give another path") {
+			t.Errorf("%s: %d, %s", c, code, &stderr)
+		}
+		if _, err := os.Lstat(path); err != nil {
+			t.Fatal(c, err)
+		}
+	}
+
+	f, err := flash.Open(dir + "/state")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stderr bytes.Buffer
+	if code := run(t, args+" --wire "+dir+"/wire --socket "+dir+"/other", io.Discard, &stderr); code != program.Usage ||
+		!strings.Contains(stderr.String(), "another process has the directory") {
+		t.Errorf("a directory in use: %d, %s", code, &stderr)
+	}
+	f.Close()
+
+	os.Remove(path)
+	other, endOther, err := listen(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	if end(); l.Close() == nil {
+		t.Error("it listens on")
+	}
+	if _, err := os.Lstat(path); err != nil {
+		t.Error("it removed the socket of another:", err)
+	}
+	endOther()
+	if all, _ := filepath.Glob(filepath.Join(dir, "*")); !slices.Equal(all, []string{dir + "/state"}) {
+		t.Error("they left", all)
+	}
+}

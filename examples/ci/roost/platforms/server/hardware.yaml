@@ -1,0 +1,23 @@
+# A computer whose host boots and stops as fast as its virtual machine does.
+apiVersion: roost/v1
+kind: Hardware
+sku: example-server
+computers:
+  host: {}
+power:
+  sources: {feed: {external: true}}
+  graph: {feed: []}
+wiring:
+  bmc: {power: host}
+statechart:
+  host:
+    regions: [power, boot-progress]
+    parentEvents: {ac-loss: propagate, ac-restore: propagate, standby: propagate, host-reset: propagate,
+      dc-cycle: propagate, ac-cycle: propagate}
+hosts:
+  host:
+    post: [{state: OSBootStarted, for: 1s}]
+    complete: OSRunning
+    noBoot: SetupEntered
+    shutdownTime: 2s
+    powerTime: 1s

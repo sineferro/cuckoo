@@ -1,0 +1,31 @@
+version 5
+device.saved.Card string
+device.saved.Function int
+device.saved.HCA []uint8
+device.saved.Shared *device.shared
+device.saved.Space [4096]uint8
+device.shared.Flash flash.Contents
+device.shared.Gateway gateway.State
+device.shared.Off bool
+device.shared.Registers registers.State
+device.shared.Speed int
+device.shared.Width int
+flash.Contents.Pending *image.Image, which encodes itself
+flash.Contents.Running *image.Image, which encodes itself
+flash.Contents.Settings map[uint32][]uint8
+gateway.State.Address uint32
+gateway.State.Command uint32
+gateway.State.Counter uint32
+gateway.State.Data uint32
+gateway.State.Mailbox [832]uint8
+gateway.State.Semaphore uint32
+gateway.State.Semaphores [64]uint32
+gateway.State.Space uint32
+registers.Burn.Handle uint32
+registers.Burn.Incoming []uint8
+registers.Burn.Size int
+registers.Burn.State uint8
+registers.Burn.Verified *image.Image, which encodes itself
+registers.State.Armed bool
+registers.State.Burn registers.Burn
+registers.State.Current map[uint32][]uint8

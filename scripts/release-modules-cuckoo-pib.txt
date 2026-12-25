@@ -1,0 +1,4 @@
+# Modules that cuckoo-pib, for the guest, may link, one path a line. With one that is not here its package is not built.
+github.com/spf13/cobra
+github.com/spf13/pflag
+go.yaml.in/yaml/v3

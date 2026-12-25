@@ -1,0 +1,262 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// Command cuckoo serves a simulated PCI Express network card to QEMU.
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/sineferro/cuckoo/internal/cardfile"
+	"github.com/sineferro/cuckoo/internal/clock"
+	"github.com/sineferro/cuckoo/internal/control"
+	"github.com/sineferro/cuckoo/internal/device"
+	"github.com/sineferro/cuckoo/internal/flash"
+	"github.com/sineferro/cuckoo/internal/hca"
+	"github.com/sineferro/cuckoo/internal/program"
+	"github.com/sineferro/cuckoo/internal/vfiouser"
+	"github.com/sineferro/cuckoo/internal/wire"
+)
+
+func main() { os.Exit(program.Main(commands())) }
+
+func commands() *cobra.Command {
+	return program.New("cuckoo", "Give a virtual machine a simulated card",
+		`Cuckoo gives a virtual machine of QEMU's a simulated PCI Express card.
+So far it is a network card of the ConnectX family.`,
+		program.Exits(serveCommand(),
+			program.Exit{Code: program.Done, Text: "stopped by a signal"},
+			program.Exit{Code: program.Usage,
+				Text: "usage error: a bad flag, or a file, a directory, a socket or an address that cannot be used or is in use"},
+			program.Exit{Code: program.Internal, Text: "internal error: a socket failed while it was served"}))
+}
+
+const unix = "unix:" // before the path in the operator API's address
+
+type options struct {
+	file, flash, socket, listen, wire, peer, fabric string
+
+	verbose bool
+	unit    cardfile.Unit
+}
+
+func serveCommand() *cobra.Command {
+	var o options
+	cmd := &cobra.Command{Use: "serve", Short: "Serve a card to QEMU, until a signal", Args: cobra.NoArgs,
+		Long: `Serve the card that a file describes to QEMU, over vfio-user, until SIGINT, SIGTERM or SIGHUP.
+
+Once all sockets are there it prints one line of JSON: functions has the paths of the functions' sockets, that of the
+physical one first, api the operator API's address, as unix:/path, and wire the path of the cable's own end. The last two
+are left out where there is none.
+
+An Ethernet port has --wire and --peer, and an InfiniBand one --switch. The card's file says what the port is, unless a
+setting that was made in the card and is kept in --flash says otherwise. A port without either has no cable in it.`}
+	fl := cmd.Flags()
+	fl.StringVar(&o.file, "card", "", "the card's `file` (required)")
+	fl.StringVar(&o.flash, "flash", "", "the `directory` of the card's flash, which is made if it is not there (required)")
+	fl.StringVar(&o.socket, "socket", "",
+		"the `path` of the function's socket; a virtual one's has .vf1 and so on behind it (required)")
+	fl.StringVar(&o.unit.SerialNumber, "serial-number", "", "the board's serial number, in the place of the file's")
+	fl.Var(&o.unit.MAC, "mac", "the port's address, as 02:00:00:00:71:01, in the place of the file's")
+	fl.Var(&o.unit.GUID, "guid", "the port's GUID, as 02:00:00:03:00:00:71:01, in the place of the file's")
+	fl.StringVar(&o.listen, "listen", "", "the operator API's `address`: unix:/path. Without it there is none")
+	fl.StringVar(&o.wire, "wire", "", "the `path` of an Ethernet port's own end of its cable, a Unix datagram socket")
+	fl.StringVar(&o.peer, "peer", "",
+		"the `path` of the other end, which goes with --wire; the link is up while a program has it")
+	fl.StringVar(&o.fabric, "switch", "", "the `address` of the switch of an InfiniBand port, such as 192.0.2.1:8432")
+	fl.BoolVar(&o.verbose, "verbose", false, "log refused requests")
+	for _, name := range []string{"card", "flash", "socket"} {
+		if err := cmd.MarkFlagRequired(name); err != nil {
+			panic(err)
+		}
+	}
+	cmd.MarkFlagsRequiredTogether("wire", "peer")
+	cmd.MarkFlagsMutuallyExclusive("wire", "switch")
+	cmd.RunE = func(cmd *cobra.Command, _ []string) error {
+		for _, name := range []string{"card", "flash", "socket", "serial-number", "listen", "wire", "peer", "switch"} {
+			if f := fl.Lookup(name); f.Changed && f.Value.String() == "" {
+				return program.Usagef("--%s is given, and is empty", name)
+			}
+		}
+		if path, isUnix := strings.CutPrefix(o.listen, unix); o.listen != "" && (!isUnix || path == "") {
+			return program.Usagef("--listen wants the operator API's address: unix:/path, and not %q", o.listen)
+		}
+		signal.Ignore(syscall.SIGPIPE) // else a write to a reader that has gone ends the program, and the machine loses its card
+		h := &slog.HandlerOptions{}
+		if o.verbose {
+			h.Level = slog.LevelDebug
+		}
+		err := serve(cmd.Context(), o, slog.New(slog.NewTextHandler(cmd.ErrOrStderr(), h)), func(r ready) {
+			json.NewEncoder(cmd.OutOrStdout()).Encode(r) //nolint:errcheck // the card is served without a reader too
+		})
+		return coded(err)
+	}
+	return cmd
+}
+
+// coded has an error end the program as its help says.
+func coded(err error) error {
+	if errors.Is(err, errServing) {
+		return program.Internal.Of(err)
+	}
+	return program.Usage.Of(err)
+}
+
+// errServing is of a card that was there. All other errors are of what the options name.
+var errServing = errors.New("the card is served no more")
+
+// ready is what a script needs to go on.
+type ready struct {
+	Functions []string `json:"functions"`
+	API       string   `json:"api,omitempty"`
+	Wire      string   `json:"wire,omitempty"`
+}
+
+// adapter is what a card's file says of its adapter.
+func adapter(c cardfile.Card, f cardfile.Family) hca.Config {
+	return hca.Config{
+		Hardware: f.Hardware, Device: c.PCI.ID.Device, PSID: c.Firmware.PSID, MAC: uint64(c.Unit.MAC), GUID: uint64(c.Unit.GUID),
+		VFs: c.SRIOV.MaxVFs, Speed: int(c.Port.Speed), Lanes: c.Port.Lanes,
+	}
+}
+
+// sockets are the paths of the functions' sockets, that of the physical one first.
+func (o *options) sockets(c cardfile.Card) []string {
+	all := []string{o.socket}
+	for n := range c.SRIOV.MaxVFs {
+		all = append(all, fmt.Sprintf("%s.vf%d", o.socket, n+1))
+	}
+	return all
+}
+
+// apart refuses a path that two sockets would have. A cable with one path for both ends is even joined, to itself.
+func apart(paths ...string) error {
+	had := map[string]bool{}
+	for _, path := range paths {
+		if path == "" {
+			continue
+		}
+		at, err := filepath.Abs(path)
+		if err != nil {
+			return err
+		}
+		if had[at] {
+			return fmt.Errorf("%s is the path of two sockets: give each its own", path)
+		}
+		had[at] = true
+	}
+	return nil
+}
+
+func serve(ctx context.Context, o options, log *slog.Logger, tell func(ready)) error {
+	c, family, err := cardfile.Read(o.file, o.unit)
+	if err != nil {
+		return err
+	}
+	sockets := o.sockets(c)
+	api := strings.TrimPrefix(o.listen, unix)
+	if err := apart(append([]string{api, o.wire, o.peer}, sockets...)...); err != nil {
+		return err
+	}
+	f, err := flash.Open(o.flash)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	port := adapter(c, family)
+	port.Wire, port.Fabric, port.Clock, port.Log = wire.None(), wire.None(), clock.New(250*time.Millisecond), log
+	if o.wire != "" {
+		cable, err := wire.Open(o.wire, o.peer, log)
+		if err != nil {
+			return err
+		}
+		defer cable.Close()
+		port.Wire = cable
+	}
+	if o.fabric != "" {
+		cable, err := wire.Dial(o.fabric)
+		if err != nil {
+			return err
+		}
+		defer cable.Close()
+		port.Fabric = cable
+	}
+	nic := hca.New(port)
+	defer nic.Close()
+	card := device.New(c, family, f, func(p hca.Place) hca.HCA { return nic.Function(p) }, log)
+	why := ""
+	if card.InfiniBand() != (c.Port.Type == cardfile.InfiniBand) {
+		why = ", by the setting LINK_TYPE_P1 that is kept in " + o.flash
+	}
+	switch {
+	case o.wire != "" && card.InfiniBand():
+		return fmt.Errorf("--wire is for an Ethernet port, and this card's is InfiniBand%s: it wants --switch", why)
+	case o.fabric != "" && !card.InfiniBand():
+		return fmt.Errorf("--switch is for an InfiniBand port, and this card's is Ethernet%s: it wants --wire and --peer", why)
+	}
+
+	ended := make(chan error, 1)
+	end := func(err error) {
+		select {
+		case ended <- err:
+		default:
+		}
+	}
+	is := ready{Functions: sockets, Wire: o.wire}
+	if api != "" {
+		at, err := filepath.Abs(api)
+		if err != nil {
+			return err
+		}
+		is.API = unix + at
+		l, endOf, err := listen(api)
+		if err != nil {
+			return err
+		}
+		defer endOf()
+		go func() { end(control.Serve(l, card, nic, log)) }()
+	}
+	// The physical function comes last, so that who sees its socket can attach any.
+	functions := card.Functions()
+	for n := len(functions) - 1; n >= 0; n-- {
+		l, endOf, err := listen(sockets[n])
+		if err != nil {
+			return err
+		}
+		defer endOf()
+		go func() { end(vfiouser.Serve(l, functions[n], log.With("function", n))) }()
+	}
+	log.Info("the card is served", "name", c.Name, "version", program.Version())
+	tell(is)
+	select {
+	case err := <-ended:
+		return fmt.Errorf("%w: %w", errServing, err)
+	case <-ctx.Done():
+		return nil
+	}
+}
+
+// listen makes a socket that only this user can use. Its end removes it, but not what somebody else has put in its place.
+func listen(path string) (l *net.UnixListener, end func(), err error) {
+	remove, err := wire.Bind(path, func() (err error) {
+		l, err = net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
+		return err
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	l.SetUnlinkOnClose(false)
+	return l, func() { remove(); l.Close() }, nil
+}

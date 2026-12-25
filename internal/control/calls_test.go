@@ -1,0 +1,468 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package control
+
+import (
+	"encoding/json"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"reflect"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/sineferro/cuckoo/internal/cardfile"
+	"github.com/sineferro/cuckoo/internal/clock"
+	"github.com/sineferro/cuckoo/internal/device"
+	"github.com/sineferro/cuckoo/internal/flash"
+	"github.com/sineferro/cuckoo/internal/hca"
+	"github.com/sineferro/cuckoo/internal/pci"
+	"github.com/sineferro/cuckoo/internal/reference"
+	"github.com/sineferro/cuckoo/internal/vfiouser"
+)
+
+// cable takes all and gives nothing. Somebody may be at its other end.
+type cable struct{ plugged bool }
+
+func (cable) Frames() <-chan []byte  { return nil }
+func (cable) Send([]byte)            {}
+func (cable) Signal([]byte)          {}
+func (cable) Busy() bool             { return false }
+func (cable) Ready() <-chan struct{} { return nil }
+func (cable) Flush()                 {}
+func (cable) Dropped() uint64        { return 0 }
+func (c cable) Connected() bool      { return c.plugged }
+
+var quiet = slog.New(slog.DiscardHandler)
+
+// newCard is one that a machine has.
+func newCard(t *testing.T, example string) (*device.Card, *hca.NIC) {
+	t.Helper()
+	c, family, err := cardfile.Read("../../examples/"+example+".yaml", cardfile.Unit{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := flash.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	nic := hca.New(hca.Config{
+		Speed: 100, Lanes: 4, Wire: cable{true}, Fabric: cable{},
+		Clock: clock.Clock{
+			Now:   func() time.Duration { return 0 },
+			Alarm: func(time.Duration) <-chan time.Time { return nil }, // it never rings
+		},
+		Log: quiet,
+	})
+	t.Cleanup(func() { nic.Close(); f.Close() })
+	card := device.New(c, family, f, func(p hca.Place) hca.HCA { return nic.Function(p) }, quiet)
+	card.Functions()[0].Attach(&vfiouser.Host{})
+	return card, nic
+}
+
+func handlerOf(t *testing.T, example string) http.Handler {
+	t.Helper()
+	card, nic := newCard(t, example)
+	return handler(card, nic, quiet)
+}
+
+const usual = `{"name": "SIM-CX7-1E", "attached": true,
+	"unit": {"serialNumber": "SIM0000001", "mac": "02:00:00:00:71:01", "guid": "02:00:00:03:00:00:71:01"},
+	"firmware": {"version": "28.99.1000", "changedSettingsCount": 0}, "sriov": {"offeredVfs": 2},
+	"pci": {"link": {"speed":"32GT/s","width":16}},
+	"port": {"type": "ethernet", "up": true, "connected": true, "failedOffloads": 0},
+	"faults": {}}`
+
+// differs is what a status has otherwise than the usual one, by "group.member".
+func differs(t *testing.T, got string) map[string]string {
+	t.Helper()
+	flat := func(text string) map[string]string {
+		var all map[string]json.RawMessage
+		if err := json.Unmarshal([]byte(text), &all); err != nil {
+			t.Fatalf("%v: %s", err, text)
+		}
+		members := map[string]string{}
+		for name, v := range all {
+			var group map[string]json.RawMessage
+			if json.Unmarshal(v, &group) != nil {
+				members[name] = string(v)
+			}
+			for member, v := range group {
+				members[name+"."+member] = string(v)
+			}
+		}
+		return members
+	}
+	now, before := flat(got), flat(usual)
+	for name, v := range before {
+		if now[name] == v {
+			delete(now, name)
+		} else if _, is := now[name]; !is {
+			now[name] = "gone"
+		}
+	}
+	return now
+}
+
+// Every act is one step, and changes the status in what is said of it alone.
+func TestActs(t *testing.T) {
+	type is = map[string]string
+	h := handlerOf(t, "connectx-7-ethernet")
+	done := map[string]bool{}
+	for _, c := range []struct {
+		act, body string
+		then      is
+	}{
+		{"card/link", `{"speed": "8GT/s", "width": 8}`,
+			is{"pci.link": `{"speed":"8GT/s","width":8}`, "faults.cardLink": `{"speed":"8GT/s","width":8}`}},
+		{"card/power-cycle", ``,
+			is{"pci.link": `{"speed":"8GT/s","width":8}`, "faults.cardLink": `{"speed":"8GT/s","width":8}`}},
+		{"card/link", `{"width": 1}`, is{"pci.link": `{"speed":"32GT/s","width":1}`, "faults.cardLink": `{"width":1}`}},
+		{"card/link", `{"speed": "32GT/s", "width": 16}`, is{}},
+		{"card/link", `{"speed": "2.5GT/s", "width": null}`,
+			is{"pci.link": `{"speed":"2.5GT/s","width":16}`, "faults.cardLink": `{"speed":"2.5GT/s"}`}},
+		{"card/link", `{}`, is{}},
+		{"card/error", `{"error": "bad-tlp"}`, is{}},
+		{"flash/fail", `{"bytes": 100}`, is{"faults.flashFail": `{"bytes":100}`}},
+		{"flash/fail", `{"bytes": 0}`, is{"faults.flashFail": `{"bytes":0}`}},
+		{"flash/fail", `{}`, is{}},
+		{"flash/fail", `{"bytes": 7}`, is{"faults.flashFail": `{"bytes":7}`}},
+		{"flash/restore", `{}`, is{}},
+		{"card/fall-off", ``, is{"faults.cardFallOff": "true"}},
+		{"card/power-cycle", `{}`, is{}},
+		{"port/down", ``, is{"port.up": "false", "faults.portDown": "true"}},
+		{"port/up", ``, is{}},
+		{"port/errors", `{"count": 2}`, is{}},
+		{"port/lose-frames", `{"count": 2, "skip": 3}`, is{"faults.portLoseFrames": `{"count":2,"skip":3}`}},
+		{"port/lose-frames", `{"count": 1}`, is{"faults.portLoseFrames": `{"count":1,"skip":0}`}},
+		{"port/delay-frames", `{"delay": "50us"}`,
+			is{"faults.portLoseFrames": `{"count":1,"skip":0}`, "faults.portDelayFrames": `{"delay":"50us"}`}},
+		{"card/power-cycle", ``,
+			is{"faults.portLoseFrames": `{"count":1,"skip":0}`, "faults.portDelayFrames": `{"delay":"50us"}`}},
+		{"port/delay-frames", `{"delay": "0s"}`, is{"faults.portLoseFrames": `{"count":1,"skip":0}`}},
+		{"port/lose-frames", `{"count": 0, "skip": 4}`, is{}},
+		{"port/fail-sends", `{"count": 4}`, is{"faults.portFailSends": `{"count":4}`}},
+		{"port/fail-sends", `{"count": 0}`, is{}},
+		{"firmware/lose-commands", `{"count": 5}`, is{"faults.firmwareLoseCommands": `{"count":5}`}},
+		{"firmware/lose-commands", `{"count": 0}`, is{}},
+	} {
+		if status, answer := ask(h, "POST", c.act, c.body); status != 204 || answer != "" {
+			t.Errorf("%s %s: %d, %s", c.act, c.body, status, answer)
+		}
+		done[c.act] = true
+		_, got := ask(h, "GET", "status", "")
+		if now := differs(t, got); !reflect.DeepEqual(now, c.then) {
+			t.Errorf("%s %s: %v, want %v", c.act, c.body, now, c.then)
+		}
+	}
+
+	h = handlerOf(t, "connectx-7-ethernet")
+	then := is{}
+	for _, c := range []struct{ act, body, fault, shows string }{
+		{"port/fail-sends", `{"count": 4}`, "faults.portFailSends", `{"count":4}`},
+		{"firmware/lose-commands", `{"count": 5}`, "faults.firmwareLoseCommands", `{"count":5}`},
+		{"firmware/hang", ``, "faults.firmwareHang", "true"},
+	} {
+		if status, answer := ask(h, "POST", c.act, c.body); status != 204 {
+			t.Errorf("%s: %d, %s", c.act, status, answer)
+		}
+		done[c.act], then[c.fault] = true, c.shows
+	}
+	if _, got := ask(h, "GET", "status", ""); !reflect.DeepEqual(differs(t, got), then) {
+		t.Errorf("%s, want %v", got, then)
+	}
+	for _, c := range calls(nil, nil) {
+		if c.path != "status" && !done[c.path] {
+			t.Errorf("%s is not tried", c.path)
+		}
+	}
+}
+
+// ask asks as curl -d does, which has no word of JSON in the headers.
+func ask(h http.Handler, method, path, body string) (int, string) {
+	r := httptest.NewRequest(method, "http://cuckoo/v0/"+path, strings.NewReader(body))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	return w.Code, strings.TrimSuffix(w.Body.String(), "\n")
+}
+
+// Each member has its own value, unlike the usual one, so that none can stand for another.
+func TestStatusHasAll(t *testing.T) {
+	is := device.Status{
+		Name: "a", SerialNumber: "b", MAC: 0x020000000001, GUID: 0x0200000000000002, Firmware: "28.99.1", Pending: "28.99.2",
+		Settings: 3, VFs: 4, InfiniBand: true, Link: device.Link{Speed: 4, Width: 8}, OffBus: true,
+		Degraded: device.Link{Speed: 4, Width: 8}, FlashFailing: true, FlashAfter: 5,
+	}
+	broken := hca.Faults{Broken: true, LoseAfter: 6, LoseFrames: 7, Delay: 50 * time.Microsecond, FailSends: 8, LoseCommands: 9,
+		Hung: true}
+	want := `{"name":"a","unit":{"serialNumber":"b","mac":"02:00:00:00:00:01","guid":"02:00:00:00:00:00:00:02"},` +
+		`"attached":false,"firmware":{"version":"28.99.1","pending":"28.99.2","changedSettingsCount":3},` +
+		`"sriov":{"offeredVfs":4},"pci":{"link":{"speed":"16GT/s","width":8}},` +
+		`"port":{"type":"infiniband","up":false,"connected":false,"failedOffloads":10},` +
+		`"faults":{"cardFallOff":true,"cardLink":{"speed":"16GT/s","width":8},"flashFail":{"bytes":5},"portDown":true,` +
+		`"portLoseFrames":{"count":7,"skip":6},"portDelayFrames":{"delay":"50us"},"portFailSends":{"count":8},` +
+		`"firmwareLoseCommands":{"count":9},"firmwareHang":true}}`
+	got, err := json.Marshal(statusOf(is, hca.Port{Unfinished: 10}, broken))
+	if err != nil || string(got) != want {
+		t.Errorf("%v\n%s, want\n%s", err, got, want)
+	}
+}
+
+func TestInfiniBandStatus(t *testing.T) {
+	_, got := ask(handlerOf(t, "connectx-8-infiniband"), "GET", "status", "")
+	if now := differs(t, got); now["port.type"] != `"infiniband"` || now["sriov.offeredVfs"] != "0" || now["port.up"] != "false" {
+		t.Error(now)
+	}
+}
+
+// All speeds and errors that the document has are taken, but for a link that is too fast for the card.
+func TestWordsAreKnown(t *testing.T) {
+	h := handlerOf(t, "connectx-7-ethernet")
+	for _, s := range cardfile.Speeds() {
+		want := http.StatusNoContent
+		if s == "64GT/s" {
+			want = http.StatusUnprocessableEntity
+		}
+		if status, answer := ask(h, "POST", "card/link", `{"speed": "`+s+`"}`); status != want {
+			t.Errorf("%s: %d, %s", s, status, answer)
+		}
+	}
+	correctable, uncorrectable := pci.Errors()
+	for _, e := range slices.Concat(correctable, uncorrectable) {
+		if status, answer := ask(h, "POST", "card/error", `{"error": "`+e+`"}`); status != http.StatusNoContent {
+			t.Errorf("%s: %d, %s", e, status, answer)
+		}
+	}
+}
+
+// A refusal changes nothing, and has a word that the document gives for that call and status.
+func TestRefusals(t *testing.T) {
+	done := 0
+	h, document := newAPI(info(), groups, calls(newCard(t, "connectx-7-ethernet")), func(string, any) { done++ })
+	if status, answer := ask(h, "POST", "card/link", `{"speed": "8GT/s"}`); status != 204 {
+		t.Fatal(answer)
+	}
+	_, before := ask(h, "GET", "status", "")
+	named := map[string]bool{}
+	for _, c := range []struct {
+		method, path, body string
+		status             int
+		word               string
+	}{
+		{"POST", "card/link", ``, 400, badBody},
+		{"POST", "card/link", `{`, 400, badBody},
+		{"POST", "card/link", `{} {}`, 400, badBody},
+		{"POST", "card/link", `[]`, 400, badBody},
+		{"POST", "card/link", `null`, 400, badBody},
+		{"POST", "card/link", `{"width": 0}`, 400, badBody},
+		{"POST", "card/link", `{"width": 3}`, 400, badBody},
+		{"POST", "card/link", `{"width": 32}`, 400, badBody},
+		{"POST", "card/link", `{"width": "8"}`, 400, badBody},
+		{"POST", "card/link", `{"Width": 8}`, 400, badBody},
+		{"POST", "card/link", `{"width": 8, "width": 4}`, 400, badBody},
+		{"POST", "card/link", `{"width": 8, "lanes": 8}`, 400, badBody},
+		{"POST", "card/link", `{"speed": 3}`, 400, badBody},
+		{"POST", "card/link", `{"speed": ""}`, 400, badBody},
+		{"POST", "card/link", `{"speed": "9GT/s"}`, 400, badBody},
+		{"POST", "card/link", `{"speed": "64GT/s", "width": 8}`, 422, unsupported},
+		{"POST", "card/error", `{}`, 400, badBody},
+		{"POST", "card/error", `{"error": "spilt-coffee"}`, 400, badBody},
+		{"POST", "card/fall-off", `{"now": true}`, 400, badBody},
+		{"POST", "card/fall-off", `no`, 400, badBody},
+		{"POST", "flash/fail", `{"bytes": -1}`, 400, badBody},
+		{"POST", "port/errors", `{}`, 400, badBody},
+		{"POST", "port/errors", `{"count": null}`, 400, badBody},
+		{"POST", "port/errors", `{"count": 0}`, 400, badBody},
+		{"POST", "port/errors", `{"count": 1.5}`, 400, badBody},
+		{"POST", "port/errors", `{"count": 1e30}`, 400, badBody},
+		{"POST", "port/lose-frames", `{"count": 1, "skip": -1}`, 400, badBody},
+		{"POST", "port/lose-frames", `{"count": -1}`, 400, badBody},
+		{"POST", "port/lose-frames", `{}`, 400, badBody},
+		{"POST", "port/fail-sends", `{"count": -1}`, 400, badBody},
+		{"POST", "firmware/lose-commands", `{"count": -1}`, 400, badBody},
+		{"POST", "port/delay-frames", `{"delay": ""}`, 400, badBody},
+		{"POST", "port/delay-frames", `{"delay": 5}`, 400, badBody},
+		{"POST", "port/delay-frames", `{"delay": "soon"}`, 400, badBody},
+		{"POST", "port/delay-frames", `{"delay": "-1us"}`, 400, badBody},
+		{"POST", "port/delay-frames", `{"delay": "1001ms"}`, 400, badBody},
+		{"POST", "port/down", `{"count": "` + strings.Repeat("1", maxBody) + `"}`, 413, tooLarge},
+		{"GET", "card/power-cycle", ``, 405, noMethod},
+		{"POST", "status", ``, 405, noMethod},
+		{"POST", "card/dance", `{}`, 404, noRoute},
+		{"GET", "", ``, 404, noRoute},
+	} {
+		status, answer := ask(h, c.method, c.path, c.body)
+		var said refusal
+		if err := json.Unmarshal([]byte(answer), &said); err != nil || status != c.status || said.Reason != c.word ||
+			(said.Detail != "") != (c.word == badBody || c.word == unsupported) {
+			t.Errorf("%s %s %.60s: %d, %s, want %d, %s", c.method, c.path, c.body, status, answer, c.status, c.word)
+		}
+		named[c.word] = true
+		if c.word == noRoute || c.word == noMethod {
+			if !strings.Contains(document.Info.Description, strconv.Itoa(status)+" `"+c.word+"`") {
+				t.Errorf("the document does not name %s", c.word)
+			}
+			continue
+		}
+		in := document.Paths["/v0/"+c.path].Post.Responses[strconv.Itoa(c.status)]
+		if in == nil || !slices.Contains(in.Content[jsonType].Schema.Properties["reason"].Enum, any(c.word)) {
+			t.Errorf("the document does not say that %s can be refused with %d %s", c.path, status, c.word)
+		}
+	}
+	if _, after := ask(h, "GET", "status", ""); after != before {
+		t.Errorf("the refusals have changed the card: %s, and before %s", after, before)
+	}
+	if done != 1 {
+		t.Errorf("%d acts are told of, and one was done", done)
+	}
+	named[tooLate] = true // in TestClientsThatHang
+	for word := range refusals {
+		if !named[word] {
+			t.Errorf("no call is refused with %s", word)
+		}
+	}
+}
+
+// The detail is for a person, and has nothing of what was sent.
+func TestDetails(t *testing.T) {
+	const other = "the body is missing, is no JSON, has a member twice, or has a number that is too large"
+	h := handlerOf(t, "connectx-7-ethernet")
+	for _, c := range [][3]string{
+		{"card/link", ``, other},
+		{"card/link", `{"secret`, other},
+		{"card/link", `{"width": 8, "width": 4}`, other},
+		{"port/errors", `{"count": 1e30}`, other},
+		{"card/link", `"secret"`, "expected object"},
+		{"card/link", `{"secret": 1, "secrets": 2}`, "there is a member that this call does not have"},
+		{"card/link", `{"Width": 8}`, "there is a member that this call does not have"},
+		{"card/link", `{"width": 3, "speed": 7}`,
+			`speed: expected string; width: expected value to be one of "1, 2, 4, 8, 16"`},
+		{"card/error", `{"error": "secret"}`, "error: expected value to be one of"},
+		{"port/errors", `{}`, "expected required property count to be present"},
+		{"port/errors", `{"count": 0}`, "count: expected number >= 1"},
+		{"port/delay-frames", `{"delay": "secret"}`, "delay: expected a length of time from 0s to 1s, such as 20ms"},
+		{"port/delay-frames", `{"delay": "2s"}`, "delay: expected a length of time from 0s to 1s, such as 20ms"},
+		{"card/link", `{"speed": "64GT/s"}`, "32GT/s and 16 lanes at most"},
+	} {
+		_, answer := ask(h, "POST", c[0], c[1])
+		var said refusal
+		if err := json.Unmarshal([]byte(answer), &said); err != nil || !strings.Contains(said.Detail, c[2]) ||
+			strings.Contains(said.Detail, "secret") {
+			t.Errorf("%s %s: %s", c[0], c[1], answer)
+		}
+	}
+}
+
+// The log has each act that was done, with what it was asked, and no others.
+func TestTheLogHasTheActs(t *testing.T) {
+	var log strings.Builder
+	card, nic := newCard(t, "connectx-7-ethernet")
+	h := handler(card, nic, slog.New(slog.NewTextHandler(&log, nil)))
+	for _, c := range [][2]string{{"port/lose-frames", `{"count": 1000}`}, {"port/lose-frames", `{"count": "x"}`},
+		{"card/link", `{"speed": "64GT/s"}`}, {"port/down", ``}} {
+		ask(h, "POST", c[0], c[1])
+	}
+	ask(h, "GET", "status", "")
+	var got []string
+	for line := range strings.Lines(log.String()) {
+		_, says, _ := strings.Cut(line, "msg=")
+		got = append(got, strings.TrimSpace(says))
+	}
+	want := []string{`act path=port/lose-frames body="{\"count\":1000}"`, `act path=port/down body=null`}
+	if !slices.Equal(got, want) {
+		t.Errorf("the log has %q", got)
+	}
+}
+
+func TestAllowNamesTheMethods(t *testing.T) {
+	h := handlerOf(t, "connectx-7-ethernet")
+	for _, c := range [][3]string{{"DELETE", "status", "GET, HEAD"}, {"GET", "port/up", "POST"}} {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(c[0], "http://cuckoo/v0/"+c[1], nil))
+		if got := w.Header().Get("Allow"); got != c[2] || w.Header().Get("Content-Type") != jsonType {
+			t.Errorf("%s allows %q", c[1], got)
+		}
+	}
+}
+
+func TestReference(t *testing.T) {
+	h, _ := newAPI(info(), groups, calls(nil, nil), nil)
+	status, text := ask(h, "GET", "openapi.json", "")
+	if status != http.StatusOK {
+		t.Fatal(status, text)
+	}
+	var document any
+	if err := json.Unmarshal([]byte(text), &document); err != nil {
+		t.Fatal(err)
+	}
+	var b strings.Builder
+	out := json.NewEncoder(&b)
+	out.SetEscapeHTML(false)
+	out.SetIndent("", "  ")
+	if err := out.Encode(document); err != nil {
+		t.Fatal(err)
+	}
+	reference.Is(t, "operator-api.json", b.String())
+}
+
+// The guide has every act, and what it shows is so: each call is made in its order, and answered as it says.
+func TestGuide(t *testing.T) {
+	text, err := os.ReadFile("../../docs/guides/control.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range calls(nil, nil) {
+		if !strings.Contains(string(text), "`"+c.path+"`") {
+			t.Errorf("the guide does not name %s", c.path)
+		}
+	}
+	for word, r := range refusals {
+		if !strings.Contains(string(text), "| `"+word+"` | "+strconv.Itoa(r.status)+" |") {
+			t.Errorf("the guide does not say what %s is", word)
+		}
+	}
+	h, asked := handlerOf(t, "connectx-7-ethernet"), 0
+	lines := strings.Split(string(text), "\n")
+	for i, line := range lines {
+		command, is := strings.CutPrefix(line, "$ card ")
+		if !is {
+			continue
+		}
+		asked++
+		command, piped, filtered := strings.Cut(command, " | ")
+		path, body, act := strings.Cut(command, " -d ")
+		method := "GET"
+		if act {
+			method = "POST"
+		}
+		var shown strings.Builder
+		for _, more := range lines[i+1:] {
+			if strings.HasPrefix(more, "```") || strings.HasPrefix(more, "$") {
+				break
+			}
+			shown.WriteString(more)
+		}
+		status, answer := ask(h, method, path, strings.Trim(body, "'"))
+		if filtered {
+			members, is := strings.CutPrefix(piped, "jq -c .")
+			for _, member := range strings.Split(members, ".") {
+				var all map[string]json.RawMessage
+				if json.Unmarshal([]byte(answer), &all); !is || all[member] == nil {
+					t.Fatalf("%s: only a member can be asked for", line)
+				}
+				answer = string(all[member])
+			}
+		}
+		if (status >= 400) != strings.Contains(shown.String(), "reason") || answer != shown.String() {
+			t.Errorf("%s: %d %s, and the guide shows %s", line, status, answer, &shown)
+		}
+	}
+	if asked < 8 {
+		t.Errorf("the guide shows only %d calls", asked)
+	}
+}

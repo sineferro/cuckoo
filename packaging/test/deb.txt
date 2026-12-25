@@ -1,0 +1,51 @@
+Package: cuckoo-pib
+Architecture: ARCH
+Depends: dkms, kmod
+./postinst ./postrm ./prerm 
+drwxr-xr-x root/root ./etc/
+drwxr-xr-x root/root ./etc/cuckoo-pib/
+drwxr-xr-x root/root ./usr/
+drwxr-xr-x root/root ./usr/bin/
+-rwxr-xr-x root/root ./usr/bin/cuckoo-pib
+drwxr-xr-x root/root ./usr/lib/
+drwxr-xr-x root/root ./usr/lib/systemd/
+drwxr-xr-x root/root ./usr/lib/systemd/system/
+-rw-r--r-- root/root ./usr/lib/systemd/system/cuckoo-pib.service
+drwxr-xr-x root/root ./usr/lib/systemd/system/multi-user.target.wants/
+l--------- root/root ./usr/lib/systemd/system/multi-user.target.wants/cuckoo-pib.service -> ../cuckoo-pib.service
+drwxr-xr-x root/root ./usr/share/
+drwxr-xr-x root/root ./usr/share/cuckoo-pib/
+-rw-r--r-- root/root ./usr/share/cuckoo-pib/cards.example.yaml
+drwxr-xr-x root/root ./usr/share/doc/
+drwxr-xr-x root/root ./usr/share/doc/cuckoo-pib/
+-rw-r--r-- root/root ./usr/share/doc/cuckoo-pib/README.md
+-rw-r--r-- root/root ./usr/share/doc/cuckoo-pib/WIRE.md
+-rw-r--r-- root/root ./usr/share/doc/cuckoo-pib/copyright
+drwxr-xr-x root/root ./usr/src/
+drwxr-xr-x root/root ./usr/src/cuckoo-pib-VERSION/
+-rw-r--r-- root/root ./usr/src/cuckoo-pib-VERSION/LICENSE
+-rw-r--r-- root/root ./usr/src/cuckoo-pib-VERSION/Makefile
+-rw-r--r-- root/root ./usr/src/cuckoo-pib-VERSION/dkms.conf
+-rw-r--r-- root/root ./usr/src/cuckoo-pib-VERSION/pib.h
+-rw-r--r-- root/root ./usr/src/cuckoo-pib-VERSION/pib_ah.c
+-rw-r--r-- root/root ./usr/src/cuckoo-pib-VERSION/pib_compat.h
+-rw-r--r-- root/root ./usr/src/cuckoo-pib-VERSION/pib_cq.c
+-rw-r--r-- root/root ./usr/src/cuckoo-pib-VERSION/pib_lib.c
+-rw-r--r-- root/root ./usr/src/cuckoo-pib-VERSION/pib_mad.c
+-rw-r--r-- root/root ./usr/src/cuckoo-pib-VERSION/pib_mad.h
+-rw-r--r-- root/root ./usr/src/cuckoo-pib-VERSION/pib_mad_pma.c
+-rw-r--r-- root/root ./usr/src/cuckoo-pib-VERSION/pib_main.c
+-rw-r--r-- root/root ./usr/src/cuckoo-pib-VERSION/pib_mr.c
+-rw-r--r-- root/root ./usr/src/cuckoo-pib-VERSION/pib_multicast.c
+-rw-r--r-- root/root ./usr/src/cuckoo-pib-VERSION/pib_packet.h
+-rw-r--r-- root/root ./usr/src/cuckoo-pib-VERSION/pib_pd.c
+-rw-r--r-- root/root ./usr/src/cuckoo-pib-VERSION/pib_qp.c
+-rw-r--r-- root/root ./usr/src/cuckoo-pib-VERSION/pib_rc.c
+-rw-r--r-- root/root ./usr/src/cuckoo-pib-VERSION/pib_spinlock.h
+-rw-r--r-- root/root ./usr/src/cuckoo-pib-VERSION/pib_srq.c
+-rw-r--r-- root/root ./usr/src/cuckoo-pib-VERSION/pib_thread.c
+-rw-r--r-- root/root ./usr/src/cuckoo-pib-VERSION/pib_trace.h
+-rw-r--r-- root/root ./usr/src/cuckoo-pib-VERSION/pib_ucontext.c
+-rw-r--r-- root/root ./usr/src/cuckoo-pib-VERSION/pib_ud.c
+-rw-r--r-- root/root ./usr/src/cuckoo-pib-VERSION/pib_wire.h
+

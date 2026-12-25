@@ -1,0 +1,272 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package main
+
+import (
+	"bufio"
+	"context"
+	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"reflect"
+	"runtime"
+	"strings"
+	"syscall"
+	"testing"
+
+	"github.com/sineferro/cuckoo/internal/cardfile"
+	"github.com/sineferro/cuckoo/internal/hca"
+	"github.com/sineferro/cuckoo/internal/infiniband"
+	"github.com/sineferro/cuckoo/internal/program"
+)
+
+const asCuckoo = "CUCKOO_TEST_ARGUMENTS"
+
+// TestMain has the binary of the tests be cuckoo itself where a test needs a process.
+func TestMain(m *testing.M) {
+	if args, is := os.LookupEnv(asCuckoo); is {
+		os.Args = append(os.Args[:1], strings.Fields(args)...)
+		main()
+		return
+	}
+	os.Exit(m.Run())
+}
+
+// served is a card that runs beside a test, in this process.
+type served struct {
+	t     *testing.T
+	dir   string
+	log   *bufio.Reader
+	stop  func()
+	ended chan program.Code
+}
+
+// serveBeside gives a card once it is served. Its socket and its control socket are in dir.
+func serveBeside(t *testing.T, args string) *served {
+	t.Helper()
+	ctx, stop := context.WithCancel(t.Context())
+	s := &served{t: t, dir: t.TempDir(), stop: stop, ended: make(chan program.Code, 1)}
+	out, stdout := io.Pipe()
+	log, stderr, err := os.Pipe() // whose room is for what no test waits for
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.log = bufio.NewReader(log)
+	args = "serve --flash DIR/flash --socket DIR/socket --listen unix:DIR/control" + args
+	go func() {
+		s.ended <- program.Run(ctx, commands(), strings.Fields(strings.ReplaceAll(args, "DIR", s.dir)), stdout, stderr)
+		stdout.Close()
+		stderr.Close()
+	}()
+	t.Cleanup(func() { stop(); log.Close() })
+	if err := json.NewDecoder(out).Decode(new(any)); err != nil {
+		text, _ := io.ReadAll(s.log)
+		t.Fatalf("%v: %s", err, text)
+	}
+	return s
+}
+
+// says waits for a line of the log, and tells whether there is one.
+func (s *served) says(what string) bool {
+	for {
+		line, err := s.log.ReadString('\n')
+		if strings.Contains(line, what) {
+			return true
+		} else if err != nil {
+			return false
+		}
+	}
+}
+
+func (s *served) ends() {
+	s.t.Helper()
+	if s.stop(); <-s.ended != program.Done {
+		s.t.Error("it does not end well")
+	}
+}
+
+func (s *served) port() (p struct {
+	Type          string
+	Up, Connected bool
+}) {
+	s.t.Helper()
+	client := http.Client{Transport: &http.Transport{DisableKeepAlives: true,
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return new(net.Dialer).DialContext(ctx, "unix", s.dir+"/control")
+		}}}
+	a, err := client.Get("http://cuckoo/v0/status")
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	defer a.Body.Close()
+	var status struct{ Port any }
+	status.Port = &p
+	if err := json.NewDecoder(a.Body).Decode(&status); err != nil {
+		s.t.Fatal(err)
+	}
+	return p
+}
+
+// attach is a machine that has greeted the card, and does no more.
+func (s *served) attach() net.Conn {
+	s.t.Helper()
+	c, err := net.Dial("unix", s.dir+"/socket")
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	s.t.Cleanup(func() { c.Close() })
+	const version = 1
+	ask(s.t, c, version, []byte{0, 0, 1, 0, '{', '}', 0})
+	return c
+}
+
+// ask sends a message of vfio-user, and waits for the answer.
+func ask(t *testing.T, c net.Conn, command uint16, body []byte) {
+	t.Helper()
+	const head = 16
+	le := binary.LittleEndian
+	m := le.AppendUint32(le.AppendUint16([]byte{1, 0}, command), uint32(head+len(body)))
+	if _, err := c.Write(append(append(m, make([]byte, 8)...), body...)); err != nil {
+		t.Fatal(err)
+	}
+	answer := make([]byte, head)
+	if _, err := io.ReadFull(c, answer); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.CopyN(io.Discard, c, int64(le.Uint32(answer[4:]))-head); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAnEthernetCable(t *testing.T) {
+	s := serveBeside(t, ethernet+" --wire DIR/wire --peer DIR/peer")
+	if !s.says("the cable has no other end") || s.port().Connected {
+		t.Error("there is somebody at the other end")
+	}
+	peer, err := net.ListenUnixgram("unixgram", &net.UnixAddr{Name: s.dir + "/peer", Net: "unixgram"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer peer.Close()
+	if !s.says("the cable has its other end") {
+		t.Error("it does not look again")
+	}
+	if p := s.port(); p.Type != "ethernet" || !p.Up || !p.Connected {
+		t.Errorf("%+v", p)
+	}
+	s.ends()
+}
+
+// The switch hears of the port by its GUID, and that it goes when the program ends.
+func TestAnInfiniBandCable(t *testing.T) {
+	far, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer far.Close()
+	s := serveBeside(t, infiniBand+" --switch "+far.LocalAddr().String())
+	s.attach()
+	const guid = 0x0200000300008101
+	heard := func() (infiniband.Command, *net.UDPAddr) {
+		t.Helper()
+		b := make([]byte, 1<<12)
+		n, from, err := far.ReadFromUDP(b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, _ := infiniband.Parse(b[:n])
+		if !strings.HasSuffix(string(b[:n]), string(binary.BigEndian.AppendUint64(nil, guid))) {
+			t.Errorf("a datagram of another: % x", b[:n])
+		}
+		return p.Command, from
+	}
+	command, card := heard()
+	if command != infiniband.Connect {
+		t.Error("the first word is", command)
+	}
+	if _, err := far.WriteToUDP(infiniband.Link(infiniband.Connected, 1), card); err != nil {
+		t.Fatal(err)
+	}
+	for !s.port().Connected {
+		runtime.Gosched()
+	}
+	s.ends()
+	for command == infiniband.Connect {
+		command, _ = heard()
+	}
+	if command != infiniband.Disconnect {
+		t.Error("the last word is", command)
+	}
+}
+
+func TestVerbose(t *testing.T) {
+	const unknown = 99
+	for more, want := range map[string]bool{"": false, "--verbose": true} {
+		s := serveBeside(t, ethernet+" "+more)
+		ask(t, s.attach(), unknown, nil)
+		s.ends()
+		if s.says("msg=refused") != want {
+			t.Errorf("with %q the log is otherwise", more)
+		}
+	}
+}
+
+func TestAdapter(t *testing.T) {
+	c, family, err := cardfile.Read("../../examples/connectx-7-ethernet.yaml", cardfile.Unit{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := hca.Config{Hardware: 0x218, Device: 0x1021, PSID: "SIM0000000001", MAC: 0x020000007101, GUID: 0x0200000300007101,
+		VFs: 8, Speed: 400, Lanes: 4}
+	if got := adapter(c, family); !reflect.DeepEqual(got, want) {
+		t.Errorf("%+v, want %+v", got, want)
+	}
+}
+
+func TestCoded(t *testing.T) {
+	for want, err := range map[program.Code]error{
+		program.Internal: fmt.Errorf("%w: %w", errServing, net.ErrClosed), program.Usage: os.ErrNotExist, program.Done: nil,
+	} {
+		if got := program.CodeOf(coded(err)); got != want {
+			t.Errorf("%v: %d, want %d", err, got, want)
+		}
+	}
+}
+
+// Whoever reads the output may go, as a tee that is killed. The machine keeps its card.
+func TestNobodyReadsTheOutput(t *testing.T) {
+	s := &served{t: t, dir: t.TempDir()}
+	program, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := exec.Command(program)
+	c.Env = append(os.Environ(), asCuckoo+"=serve"+ethernet+" --flash "+s.dir+"/flash --socket "+s.dir+"/socket --listen unix:"+
+		s.dir+"/control")
+	stdout, err := c.StdoutPipe()
+	stderr, err2 := c.StderrPipe()
+	if err := errors.Join(err, err2, c.Start()); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.NewDecoder(stdout).Decode(new(any)); err != nil {
+		t.Error(err)
+	}
+	stdout.Close()
+	stderr.Close()
+	s.attach().Close() // of which the log has a line
+	if !t.Failed() {
+		s.port()
+	}
+	if err := c.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Error(err)
+	}
+	if err := c.Wait(); err != nil {
+		t.Error("it does not end well:", err)
+	}
+}
