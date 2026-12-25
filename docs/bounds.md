@@ -1,0 +1,143 @@
+# Bounds
+
+What cuckoo takes in at most, and what happens past it. A driver, a peer or a switch may send nonsense or nothing, and no input
+is to end the process or take its memory. [Security](security.md) says against whom. Files that you write yourself are trusted.
+
+Each bound is named by the constant that holds it, package and name; those of `hca` are in `internal/hca` and so on. Many are
+sizes that the card tells its driver. Those are [invented](stand-ins.md), as a real card's are others.
+
+## The machine: vfio-user
+
+Package `vfiouser`. A message over its limit has the client cut off. A request over its limit is refused.
+
+| What | At most | Constant | Past it |
+| --- | --- | --- | --- |
+| A message | 64 KiB of data, and 256 bytes | `vfiouser.maxMessage` | The client is cut off |
+| Descriptors with a message | 8 | `vfiouser.maxFDs` | The client is cut off |
+| Data in one access | 64 KiB, inside of its region | `vfiouser.MaxTransfer` | EINVAL |
+| Pieces of the machine's memory | 1024, which do not overlap | `vfiouser.maxMaps` | ENOSPC, and EEXIST for an overlap |
+| Interrupts of a function | 2048 of any device; the card has 64 | `vfiouser.maxVectors`, `device.vectors` | EINVAL |
+| A saved function, each way | 256 MiB | `vfiouser.MaxState` | EFBIG, and EIO where it is to be saved |
+
+A piece of memory has to lie inside of its file. Where a page of it cannot be had later, as the file has shrunk or the computer
+has no memory left for it, the access fails and the process goes on. One machine is served at a time for each function, and a
+second waits. The machine's memory is mapped here and is not the program's own.
+
+A function near the bounds below can hold more than may be saved. The machine cannot be saved or moved then, and goes on where it
+is. In a saved state all lists of memory keys at their longest are 192 MiB of pages in the lowest terabyte, some 128 GiB in pages
+of 4 KiB, or 320 MiB of parts. The firmware images of the card are beside them, and up to 400 KiB for each queue pair with all
+its requests under way.
+
+## The card file
+
+| What | At most | Constant | Past it |
+| --- | --- | --- | --- |
+| The file | 1 MiB | `cardfile.maxBytes` | It is refused |
+
+## The driver: commands and doorbells
+
+| What | At most | Constant | Past it |
+| --- | --- | --- | --- |
+| A command, each way | 256 KiB | `hca.maxCommand` | It is not delivered, with an error for its length |
+| Doorbells that nobody has heard yet, of a function | 8192, one for each queue and kind, of which it can have 7231. Those for commands and for a restart always have room | `hca.maxBells` | They are lost |
+| Kinds of complaints in the log, each said once | 1024 | in `hca`'s `complain` | Nothing is said |
+
+## The driver: objects
+
+Of each function. Past a number the driver gets the status for "no resources", and past a size that for a bad parameter.
+
+| What | At most | Constant |
+| --- | --- | --- |
+| Send queues, receive queues, shared queues, receivers, tables of receive queues | 1024 of each | `hca.logQueues` |
+| Completion queues | 2048 | `hca.logQueues`, doubled |
+| Protection domains, transport domains and interfaces, and what else is only a number | 4096 together | `hca.logQueues`, times four |
+| Event queues | 63 | `hca.logEQs` |
+| Entries of an event or completion queue | 4194304 | `hca.logQueueSize` |
+| Pages of all queues together, 4 GiB of the smallest | 1048576 | `hca.maxPages` |
+| Requests of a work queue | 32768 | `hca.logWorkSize` |
+| A request to send | 1024 bytes, of which its own length can tell 1008 | `hca.maxRequest` |
+| A request to receive | 2048 bytes | `hca.maxStride` |
+| Receive queues that a hash chooses among | 256 | `hca.logTable` |
+| Sets of counters | 255 | `hca.maxCounters` |
+| Addresses of a port's own, and of groups | 128 of each | `hca.logUnicast`, `hca.logMulticast` |
+| Queue pairs | 4096 | `hca.logPairs` |
+| Memory keys | 131072 | `hca.logKeys` |
+| Pages or parts of a key, and of all keys together: they are kept here, in 256 MiB at most | 16777216 | `hca.logUnits` |
+| Keys that are made of other keys | 4 deep | `hca.maxDepth` |
+| Parts of keys that are passed for one piece of memory, of all depths together | 16777216 | `hca.maxUnits` |
+| RDMA addresses of a port, where one past it is a bad index | 256 | `hca.maxAddresses` |
+| Groups, and members of one | 256 and 256 | `hca.logGroups`, `hca.maxMembers` |
+| A message of RDMA | 1 GiB | `transport.MaxMessage` |
+| Flow tables, and groups in one | 1024 of each | `steering.maxTables` |
+| Entries of a flow table | 65536 | `steering.maxEntries` |
+| Groups of all flow tables together, their entries, and where these lead | 16384, 131072 and 262144 | `steering.maxAllGroups`, `steering.maxAllEntries`, `steering.maxAllDestinations` |
+
+A key whose list no longer has room beside the others gets the status for "no resources", or, where a request in a queue makes
+it longer, an error for that request. A key past its depth, or with more parts on the way, is refused as a wrong key is.
+A longer message ends in an error, on whichever side it is asked for, and a longer buffer counts as one of 1 GiB. The queues lie
+in the machine's memory, and the card keeps only where each of their pages is.
+
+Linux's driver stays far below what all queues and all tables have together, by reckoning and not by a test: also with its longest
+rings, a channel for each event queue and eight classes of traffic, or with every VLAN, many rules of `ethtool` and all virtual
+functions.
+
+## Frames and packets
+
+| What | At most | Constant | Past it |
+| --- | --- | --- | --- |
+| What a socket takes for one frame | 16 KiB | `wire.MaxFrame` | It is cut off |
+| A frame that comes, with its checksum | the port's MTU, 9022 bytes at first | `hca.maxMTU` | Dropped and counted |
+| A frame before it is cut into segments | 525312 bytes | `hca.maxPacket` | The queue ends with an error |
+| Flow tables that a frame goes through, on all ways that it takes together | 64 | `steering.maxSteps` | It goes only where those before have led |
+| Pieces of one | 65536 | `offload.MaxSegments` | Dropped, and counted as `failedOffloads` |
+| The packet in a piece | 65535 bytes, without the header if it is IPv6 | the length in its header | The same |
+| Frames that wait for the cable, each way | 512 | `wire.depth` | Who sends waits, or the kernel's queue fills |
+| Frames that wait in the kernel for the socket at an end of an Ethernet cable | `net.unix.max_dgram_qlen`, as it is where and when the socket is made: 512 where systemd has raised it, [10 in a new container](guides/container.md) | the kernel's | As for an end that does not take frames, below |
+| Frames that wait for a function that stands still | 1024, and none more once they have 2 MiB | `hca.maxHeld`, `hca.maxHeldBytes` | Dropped |
+| Frames that `port/delay-frames` keeps on their way | 32 MiB, and one second | `hca.maxLateBytes`, `hca.maxDelay` | Lost; a longer delay is refused |
+| Data of a packet of RDMA | 4096 bytes | `transport.MaxMTU` | A pair that is made for more has this |
+| Requests of a pair under way | 256 | `transport.maxQueue` | The next waits |
+| Packets of a pair that are not acknowledged | 128 | `transport.window` | The next waits |
+| READs and atomics that a pair owes an answer | 64 | `transport.maxAnswers` | Dropped, and the other side asks again |
+| Partitions of an InfiniBand port | 128 | `hca.maxPartitions` | The manager's request is invalid |
+| GUIDs of one | 8 | `hca.maxGUIDs` | They are not looked at |
+
+A request to send stays here until it is acknowledged, with the places of its data, of which the longest request has room
+for 62. No bound of its own holds what that comes to. A program that fills all pairs of a function with such requests, against
+another end that is silent, would have it take some GiB. That is an estimate and was not measured. It ends as the pairs give up.
+
+An end of a cable that does not take frames is waited for once, for a millisecond, or a second where it is a switch. Then its
+frames are dropped until it takes one again.
+
+## The firmware
+
+| What | At most | Constant | Past it |
+| --- | --- | --- | --- |
+| An image | 32 MiB | `image.MaxSize` | The update is refused |
+| Sections of one | 64 | `image.maxSections` | The rest is not looked at |
+| A piece of a download | 128 bytes | `registers.maxDownload` | The register is refused |
+
+## The control socket
+
+Only the user who runs the program can connect, and root. The bounds are for a client that hangs, or a script that starts too
+many.
+
+| What | At most | Constant | Past it |
+| --- | --- | --- | --- |
+| Connections | 64 | `control.maxClients` | The next waits until one ends |
+| The head of a call | 8 KiB, and 4 KiB that net/http adds | `control.maxHeader` | Status 431, without a reason |
+| A body | 4096 bytes | `control.maxBody` | `too-large` |
+| Time for the head | 5 s | `control.headerIn` | The client is cut off |
+| Time for the body | 5 s | `control.bodyIn` | `too-late` |
+| Time for both, also where no call takes the body | 10 s | `control.callIn` | The client is cut off |
+| Time for the act and its answer | 30 s from the head on | `control.answerIn` | The client is cut off. The act is done nevertheless |
+| Time between two calls of a connection | 10 s | `control.idleFor` | The client is cut off |
+
+## The cards in the guest
+
+| What | At most | Constant | Past it |
+| --- | --- | --- | --- |
+| The file of the cards | 1 MiB | `guest.maxBytes` | The file is refused |
+| Cards in the file | 32 | `guest.maxCards` | The file is refused |
+
+The kernel module has bounds of its own: [its page](../third_party/pib/README.md) has them.

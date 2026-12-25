@@ -1,0 +1,104 @@
+# What the server's BMC shows: one computer with two disks and a network card. All of it is invented.
+apiVersion: roost/v1
+kind: Machine
+family: simple
+platformId: server
+platform: server
+styles:
+  bmc:
+    etag: {digits: 16, quoted: true}
+    contentType: application/json
+    headers:
+      - [Content-Type, "${type}"]
+      - [Content-Length, "${length}"]
+      - [ETag, "${etag}"]
+      - [Allow, "${allow}"]
+      - [OData-Version, "4.0"]
+      - [Date, "${date}"]
+errors:
+  empty: {headers: [[Content-Length, "${length}"], [Date, "${date}"]]}
+answers:
+  missing: [{under: "", form: empty}]
+resources:
+  - path: /redfish/v1
+    style: bmc
+    allow: GET
+    build: ServiceRoot
+    version: v1_22_0
+    body:
+      Id: RootService
+      Name: Root Service
+      Systems: {"@odata.id": /redfish/v1/Systems}
+      Managers: {"@odata.id": /redfish/v1/Managers}
+      Links: {Sessions: {"@odata.id": /redfish/v1/SessionService/Sessions}}
+  - path: /redfish/v1/SessionService/Sessions
+    style: bmc
+    allow: GET, POST
+    collection: {type: SessionCollection, name: Sessions}
+  - path: /redfish/v1/Systems
+    style: bmc
+    allow: GET
+    collection: {type: ComputerSystemCollection, name: Systems, members: [/redfish/v1/Systems/1]}
+  - path: /redfish/v1/Systems/1
+    style: bmc
+    allow: GET, PATCH
+    build: ComputerSystem
+    version: v1_29_0
+    body:
+      Name: System
+      Manufacturer: Example Maker
+      Model: Example Server
+      SerialNumber: EXAMPLE-0001
+      UUID: 0b0f7a52-6c1e-4d0a-9a3e-5d1c2b3a4f50
+      PowerState: "Off"
+      Links: {ManagedBy: [{"@odata.id": /redfish/v1/Managers/1}]}
+      Storage: {"@odata.id": /redfish/v1/Systems/1/Storage}
+      EthernetInterfaces: {"@odata.id": /redfish/v1/Systems/1/EthernetInterfaces}
+      Actions:
+        "#ComputerSystem.Reset":
+          target: /redfish/v1/Systems/1/Actions/ComputerSystem.Reset
+          ResetType@Redfish.AllowableValues: ["On", ForceOff, GracefulShutdown]
+  - path: /redfish/v1/Systems/1/EthernetInterfaces
+    style: bmc
+    allow: GET
+    collection: {type: EthernetInterfaceCollection, name: Interfaces, members: [/redfish/v1/Systems/1/EthernetInterfaces/1]}
+  - path: /redfish/v1/Systems/1/EthernetInterfaces/1
+    style: bmc
+    allow: GET
+    build: EthernetInterface
+    version: v1_12_4
+    body: {Name: Interface, Id: "1", MACAddress: "02:00:00:00:00:C1", LinkStatus: LinkUp}
+  - path: /redfish/v1/Systems/1/Storage
+    style: bmc
+    allow: GET
+    collection: {type: StorageCollection, name: Storage, members: [/redfish/v1/Systems/1/Storage/1]}
+  - path: /redfish/v1/Systems/1/Storage/1
+    style: bmc
+    allow: GET
+    build: Storage
+    version: v1_18_0
+    body:
+      Name: Storage
+      Drives: [{"@odata.id": /redfish/v1/Systems/1/Storage/1/Drives/1}, {"@odata.id": /redfish/v1/Systems/1/Storage/1/Drives/2}]
+  - path: /redfish/v1/Systems/1/Storage/1/Drives/1
+    style: bmc
+    allow: GET
+    build: Drive
+    version: v1_20_0
+    body: {Name: Drive 1, SerialNumber: EXAMPLE-D1, Status: {State: Enabled}}
+  - path: /redfish/v1/Systems/1/Storage/1/Drives/2
+    style: bmc
+    allow: GET
+    build: Drive
+    version: v1_20_0
+    body: {Name: Drive 2, SerialNumber: EXAMPLE-D2, Status: {State: Enabled}}
+  - path: /redfish/v1/Managers
+    style: bmc
+    allow: GET
+    collection: {type: ManagerCollection, name: Managers, members: [/redfish/v1/Managers/1]}
+  - path: /redfish/v1/Managers/1
+    style: bmc
+    allow: GET
+    build: Manager
+    version: v1_25_0
+    body: {Name: Manager, ManagerType: BMC, FirmwareVersion: "1.00", DateTime: "2026-01-01T00:00:00+00:00"}

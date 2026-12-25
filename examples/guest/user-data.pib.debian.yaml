@@ -1,0 +1,28 @@
+#cloud-config
+# Has cloud-init give a virtual machine with Debian or Ubuntu InfiniBand cards with verbs, by the kernel module of cuckoo-pib. Put
+# the address where your packages are in the place of http://packages.example, and that of your switch in the place of 192.0.2.1.
+# Each machine has GUIDs of its own. Secure Boot has to be off, as docs/guides/guest.md says.
+package_update: true
+packages: [curl, dkms, ibverbs-providers, rdma-core, infiniband-diags]
+write_files:
+  - path: /etc/cuckoo-pib/cards.yaml
+    content: |
+      apiVersion: cuckoo/v0
+      kind: GuestCards
+      switch: {address: 192.0.2.1}
+      cards:
+        - {name: mlx5_0, guid: "02:ab:cd:ff:fe:00:01:01", speed: 400Gb/s, type: MT4131, firmware: 40.99.1000, revision: "0",
+           psid: SIM0000000002}
+runcmd:
+  # The first step that fails is then the last: `cloud-init status --long` says so, and /var/log/cloud-init-output.log why.
+  - set -e
+  - mkdir -p /run/packages
+  # The headers are those of the kernel that runs. On Ubuntu a small image lacks the modules for InfiniBand.
+  - apt-get install -y linux-headers-$(uname -r)
+  - '! grep -q ^ID=ubuntu /etc/os-release || apt-get install -y linux-modules-extra-$(uname -r)'
+  - curl -fsS -o /run/packages/cuckoo-pib.deb http://packages.example/cuckoo-pib_amd64.deb
+  # The module is built, which takes a minute, and loaded.
+  - dpkg -i /run/packages/cuckoo-pib.deb
+  # The package is there also where no module could be built.
+  - systemctl is-active cuckoo-pib
+  - sync

@@ -1,0 +1,28 @@
+[Unit]
+Description=InfiniBand cards of the driver pib
+Documentation=https://github.com/sineferro/cuckoo
+# Without the file the module's options are yours to write, for modprobe, and this unit does nothing.
+ConditionPathExists=/etc/cuckoo-pib/cards.yaml
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# A real card, if there is one, has its name first. Then cuckoo-pib refuses that name.
+ExecStartPre=-/usr/bin/udevadm settle --timeout=30
+# A module may be there from before: a stop does not unload one that is in use, and systemd takes the unit for ended all the same.
+# While it is in use this fails, and the old cards stay.
+ExecStartPre=/sbin/modprobe -r pib
+ExecStart=/bin/sh -c 'options=$(/usr/bin/cuckoo-pib options --cards /etc/cuckoo-pib/cards.yaml) && exec /sbin/modprobe pib $options'
+# For all of this machine's IPv4, until the next boot. A packet is cut in three where the network's MTU is 1500. Parts whose
+# others were lost wait for them for 30 seconds in 4 MB. At this driver's rates that is soon full, and no large packet comes
+# through. Who has set more room or less time keeps it.
+ExecStartPost=-/bin/sh -c 'cd /proc/sys/net/ipv4 && { \
+  [ $(cat ipfrag_high_thresh) -ge 67108864 ] || echo 67108864 > ipfrag_high_thresh; \
+  [ $(cat ipfrag_time) -le 2 ] || echo 2 > ipfrag_time; }'
+# For opensm and ibstat, for connections by address, and for IP. rdma-core loads not all of them for this card, and a small image
+# may lack one, without which the rest still works.
+ExecStartPost=-/sbin/modprobe ib_umad
+ExecStartPost=-/sbin/modprobe rdma_ucm
+ExecStartPost=-/sbin/modprobe ib_ipoib
+# Where this fails the unit has failed, and the journal says why.
+ExecStop=/sbin/modprobe -r pib

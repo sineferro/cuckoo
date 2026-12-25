@@ -1,0 +1,22 @@
+# The InfiniBand cards of a guest by the driver pib, of the package cuckoo-pib: two. Here nothing but this file says what they
+# are, so it has their GUIDs and speeds too. The names, GUIDs, firmware and PSID are invented.
+apiVersion: cuckoo/v0
+kind: GuestCards
+switch:
+  address: 192.0.2.1                # where the switch is. IPv4
+  #port: 8432
+cards:
+  - name: mlx5_0                    # as programs call it. No device of the kernel's may have it: beside a real mlx5_0 take mlx5_8
+    guid: "02:ab:cd:ff:fe:00:01:01" # of the port, once on a fabric
+    speed: 400Gb/s                  # what the link says of itself: 10, 20, 40, 56, 100, 200 or 400Gb/s. It is far slower
+    type: MT4131
+    firmware: 40.99.1000
+    revision: "0"
+    psid: SIM0000000002
+  - name: mlx5_1
+    guid: "02:ab:cd:ff:fe:00:02:01"
+    speed: 400Gb/s
+    type: MT4131
+    firmware: 40.99.1000
+    revision: "0"
+    psid: SIM0000000002

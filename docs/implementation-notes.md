@@ -1,0 +1,115 @@
+# How it works, and why this way
+
+What the mechanisms guarantee that a contributor is most likely to trip on, and what breaks if they are made simpler.
+[Design decisions](design-decisions.md) has the choices behind them.
+
+## One lock for the work, and doorbells that only leave a note
+
+**Guarantee.** An access of the BAR never waits for work. A doorbell leaves a note and wakes the worker.
+
+**How.** The adapter has two locks. The one of the front is for what an access needs: the segment and the notes. The other is for
+all else, and whoever holds it may work. Mostly that is the worker. `Quiesce` does what is left of a function's commands and
+requests on the goroutine that calls it, a reset may send a last word on the cable, and a fault of the port writes events. A
+doorbell that rings again before it was heard is still one note.
+
+**Trap.** So an access can wait for work after all: one of the configuration space that resets the function. It waits for
+the worker's turn, which has a bound, and then for what the function had left to do. A sane driver's requests take no time
+to speak of. But one can ask for 65536 pieces, and a full queue of such requests can take longer than QEMU waits for the
+card. That is safe because nothing under the lock waits for the machine: its memory is mapped, an interrupt is a write to an
+eventfd, and the cable drops what it has no room for. A `hca.Host` that asked the machine and waited would never have its
+answer.
+
+**Trap.** The locks have an order. The adapter's comes before its front, and before the card's, since a command may reach the
+card's registers. So the card asks nothing of an adapter with its own lock held, with one exception: `Master` takes no lock, and
+is called under the card's, or the adapter could hear last of a command register that is no longer there. What tells an adapter
+to stop or to go on has a lock for each function, which comes before all of these.
+
+**Trap.** The card's lock is held while an image is checked and written. So an access of the BAR does not take it: whether the
+card is on the bus is an atomic value of its own.
+
+## Time
+
+**Guarantee.** Nothing that the card does goes by the machine's clock but through `internal/clock`. The adapter is given the
+time, its ticks and its alarms, and a test drives all three. Only `internal/program` has a timer of its own, for the second in
+which another signal does not yet cut the clean-up short.
+
+**Trap.** The worker looks at the time between any two turns, since its work has no end while a driver asks for it faster than it
+is done.
+
+## The cable
+
+**Guarantee.** A peer that has stopped does not stop the card. The first frame that it does not take is waited for, and those
+after it are not, until one is taken again.
+
+**How.** `Send` puts a frame into a queue, and a goroutine sends from there. `Busy` tells that the queue is more than half
+full, and `Ready` that there is room again, so the worker does something else meanwhile.
+
+**Trap.** Frames that come are not taken from the kernel while the card is busy. The other end then notices, as it would with a
+wire.
+
+## The flash
+
+**Guarantee.** A server that is killed at any moment leaves in the card's directory either what was before a change or what is
+after it.
+
+**How.** A file is written beside its place and renamed. An image has its checksum for a name, and `flash.json` names the
+images that count. So the images are written first, then `flash.json`, and what it no longer names is removed last.
+
+**Trap.** To check an image takes its whole length, for the longest tens of milliseconds and more, and a start of the card asks
+for its version once for each function. So the flash holds an `image.Image`, which only a parse makes, and what it says of itself
+is kept in it. Bytes that somebody would have to parse again have no place there.
+
+**Trap.** Nothing is synced to the disk. The guest waits for the card's answer, and QEMU gives up a card that takes longer than
+5 seconds, which a busy disk can. So a crash of the computer itself, unlike one of the server, may damage the flash. Then
+delete the directory, and the card is as new.
+
+**Trap.** The settings outlast the card file that they were made with. One that the file no longer allows, as more virtual
+functions than there are, is left out at the start and logged. A saved state with such a setting is refused, as the machine has
+already seen the card that goes with it.
+
+**Trap.** An update takes the room of the pending image. So from its first moment there is none, whether the update ends well or
+not.
+
+## The state of a snapshot
+
+**Guarantee.** A state that was damaged on its way is refused, and one of another version, card or function too, before the card
+has changed.
+
+**How.** What is saved is encoded by `encoding/gob`. Before it stand its version and a CRC-32C over that and all the rest, the
+adapter's part included. The checksum is looked at first, then the version, and only then does gob see the state. So an old state
+is told as such, whatever its fields were. The card's part and the adapter's each have a version (`stateVersion` in
+`internal/device`, `version` in `internal/hca`), and the adapter has a check of its own, `sound`, for the lengths of its queues.
+
+**Trap.** What says that a state is sound is the checksum. `sound` does not look at everything, so a state that somebody makes up,
+with a checksum that fits, may end the process.
+
+**Trap.** gob leaves out a field that it does not know, and says nothing. So whatever is saved for a snapshot changes the number
+of the version, or an old state loads with zeros. `TestSavedForm` of both packages holds the fields that are saved, down to those
+of a connection in `internal/transport`, to that number. It also finds a field that gob does not save at all, as one with a small
+letter.
+
+## Turns
+
+**Guarantee.** A function cannot keep the others from the cable.
+
+**How.** A function does a part of its work and then the next has its turn, and the one that filled the cable's queue is behind
+the others the next time.
+
+## The version of a build
+
+**Guarantee.** A program says the commit that it was built from, after its tag if it has one.
+
+**How.** `scripts/version.sh` asks git, or in an archive the file `scripts/archived.txt`, which git fills in. The build hands
+that to the linker, as `stamped` of `internal/program`. Without it the program says what Go knows.
+
+**Trap.** `-trimpath` keeps `-ldflags` out of what a program tells of its build. A stamp whose name is wrong is lost in
+silence, so `scripts/check-release-binary.sh` looks for the version in the program itself.
+
+## The driver pib
+
+**Guarantee.** `third_party/pib/changes.patch` is what was changed in upstream's files.
+
+**How.** `make pib-changes` takes upstream's files from the last commit, by undoing the patch there, and compares them with those
+that are here. `TestPibChanges` fails where the patch and the files differ.
+
+**Trap.** So a change to the driver and its patch belong in one commit.

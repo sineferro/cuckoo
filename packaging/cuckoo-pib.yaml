@@ -1,0 +1,71 @@
+# nFPM's description of the package cuckoo-pib, which has the driver's source, that DKMS builds, and the program that tells the
+# module its cards. scripts/build-packages.sh sets the variables, and writes the version into the files that need it.
+name: cuckoo-pib
+arch: ${ARCH}
+version: ${VERSION}
+section: kernel
+maintainer: Nick Cammorato <1749347+cammoraton@users.noreply.github.com>
+description: |
+  Software InfiniBand card for Linux, pib, changed for cuckoo
+  For a virtual machine, and not for one with a real card. A kernel module, built
+  by DKMS, gives it InfiniBand cards with verbs. They send over UDP to a program that is their switch. It is a stand-in
+  for tests, and slow. The program cuckoo-pib makes its options of a file of cards.
+homepage: https://github.com/sineferro/cuckoo
+# The first two are the driver's. What its text calls the OpenIB.org BSD license is SPDX's BSD-2-Clause, word for word but for
+# one, and not its Linux-OpenIB, whose disclaimer is another. The rest are those of the program, with what is linked in, and of
+# the unit, the scripts and the example.
+license: (GPL-2.0-only OR BSD-2-Clause) AND Apache-2.0 AND BSD-3-Clause AND MIT
+umask: 0o022
+# Else the name of the computer that builds it is in the package.
+rpm: {buildhost: localhost}
+contents:
+  - src: ${BUILT}/cuckoo-pib
+    dst: /usr/bin/cuckoo-pib
+    expand: true
+  - dst: /etc/cuckoo-pib
+    type: dir
+  - src: ${PIB}/source/
+    dst: /usr/src/cuckoo-pib-${PIB_VERSION}
+    expand: true
+    type: tree
+  - src: ${PIB}/cuckoo-pib.service
+    dst: /usr/lib/systemd/system/cuckoo-pib.service
+    expand: true
+  - dst: /usr/lib/systemd/system/multi-user.target.wants
+    type: dir
+  - src: ../cuckoo-pib.service
+    dst: /usr/lib/systemd/system/multi-user.target.wants/cuckoo-pib.service
+    type: symlink
+  - dst: /usr/share/cuckoo-pib
+    type: dir
+  - src: internal/guest/testdata/pib.yaml
+    dst: /usr/share/cuckoo-pib/cards.example.yaml
+  - dst: /usr/share/doc/cuckoo-pib
+    type: dir
+  - src: third_party/pib/README.md
+    dst: /usr/share/doc/cuckoo-pib/README.md
+  - src: third_party/pib/WIRE.md
+    dst: /usr/share/doc/cuckoo-pib/WIRE.md
+  - src: ${BUILT}/cuckoo-pib.licenses
+    expand: true
+    dst: /usr/share/doc/cuckoo-pib/copyright
+    packager: deb
+  - dst: /usr/share/licenses/cuckoo-pib
+    type: dir
+    packager: rpm
+  - src: ${BUILT}/cuckoo-pib.licenses
+    expand: true
+    dst: /usr/share/licenses/cuckoo-pib/LICENSE
+    packager: rpm
+    type: license
+overrides:
+  deb:
+    depends: [dkms, kmod]
+    recommends: ["linux-headers-generic | linux-headers-amd64 | linux-headers-arm64"]
+  rpm:
+    depends: [dkms, kmod]
+    recommends: [kernel-devel]
+scripts:
+  postinstall: PIB_DIR/postinstall.sh
+  preremove: PIB_DIR/preremove.sh
+  postremove: PIB_DIR/postremove.sh

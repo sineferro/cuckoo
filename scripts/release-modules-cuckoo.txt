@@ -1,0 +1,5 @@
+# Modules that the program beside QEMU may link, one path a line. With one that is not here a release fails.
+github.com/danielgtaylor/huma/v2
+github.com/spf13/cobra
+github.com/spf13/pflag
+go.yaml.in/yaml/v3
