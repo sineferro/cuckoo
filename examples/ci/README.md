@@ -14,7 +14,7 @@ as a start for your own job: put your installer, agent or test in the place of [
 | --- | --- |
 | `tyto`, v0.9.0 or newer | Its [release](https://github.com/sineferro/tyto/releases) has the program. No older one was tried |
 | A cloud image of Debian 13, amd64, `genericcloud` | `cloud.debian.org`, with its checksum beside it |
-| QEMU 10.1 or newer, with `vfio-user-pci`, and its firmware for UEFI | That of Debian 13 itself is too old; its backports have 11.1. The script says so if yours will not do |
+| QEMU 11.1, with `vfio-user-pci`, and its firmware for UEFI | Those of Debian 13 itself and of Ubuntu 26.04 are too old for tyto; Debian's backports have 11.1. The script says so if yours will not do |
 | Go 1.27, `mtools`, `curl`, `qemu-img` | The distribution, or Go's own site |
 
 ```sh
