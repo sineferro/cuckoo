@@ -66,26 +66,33 @@ fails where a page is not what the code gives.
 
 ## CI and releases
 
-Every push gets `check.yml`: `make lint spdx syntax`. Every pull request and every push to `main` gets that and these, and on a
-pull request the job `full suite` passes only when all do:
+Every push gets `check.yml`: `make lint spdx syntax`, and `scripts/test-image-names.sh`. Every pull request and every push to
+`main` gets that and these, and on a pull request the job `full suite` passes only when all do:
 
 - `unit.yml`: `make build test test-pib test-modes`
 - `race.yml`: `make race`
-- `build.yml`: `make cross` for each system, `make dist` and `make test-image`
+- `build.yml`: `make cross` for each system, `make dist`, and `make test-image` on amd64 and on arm64
 - `packages.yml`: `make test-packages test-pib-package`
 
 A release starts with a pushed tag, `vX.Y.Z`. `release.yml` runs no test again, but refuses a commit that is not on `main` or
-has not passed all five there. It builds the programs, the packages and the container image, and puts them on a draft release,
-with an SBOM for each build of `cuckoo`, the licences and the checksums. The draft is published by hand. A run that failed can be
-run again: it replaces the draft that it left. A tag such as `vX.Y.Z-rc.1` rehearses all of it.
+has not passed all five there. It builds the programs and the packages, and puts them on a draft release, with an SBOM for each
+build of `cuckoo`, the licences and the checksums. It builds the container image too and pushes none, so that what can fail in it
+fails before there is a draft. The draft is published by hand. A run that failed can be run again: it replaces the draft that it
+left. A tag such as `vX.Y.Z-rc.1` rehearses it. Publish that draft too, as the pre-release that it is marked as, to rehearse the
+image.
 
-Do not move a tag. If it is moved while `release.yml` runs, that run pushes no image and makes no draft. If it is moved later, the
-image and the draft have the files of the commit that the tag was at.
+Do not move a tag. If it is moved while `release.yml` runs, that run makes no draft. If it is moved later, the draft has the files
+of the commit that the tag was at, and no image is pushed, as its programs would be others.
 
-**The image** is not in the draft but at `ghcr.io/sineferro/cuckoo`, and `IMAGES.txt` in the draft has its digest. It has the
-version for its name before the draft is published, and whoever may pull can have it then. `scripts/publish-image.sh` gives it
-that name only if its programs are those of the release, byte by byte. No image is named `latest`: a user names a release, or
-better its digest.
+**The image** is pushed when the release is published, by `container.yml`, to `ghcr.io/sineferro/cuckoo` under the release's tag.
+`scripts/release-image.sh` builds it from that tag, and pushes it only if its programs are those of the release, byte by byte.
+Then the workflow attests it, and puts `latest` on the same digest if GitHub calls that release the latest: so not for a
+pre-release, nor for a repair of an older line, which is published with "Set as the latest release" cleared. A release's image is
+pushed once. Run the workflow by hand, on `main`, for a release that has none, or whose run failed: an image that is there is left
+as it is, and only what is missing is done. `scripts/image-names.sh` decides that.
+
+Nothing else pushes an image, and the registry holds the releases' tags and `latest` alone, with an entry without a tag for each
+of a release's two architectures. Nothing of ours relies on `latest`: files that a program or a lab reads name a release.
 
 **After a release is published**, see by hand that anybody can pull its image. No workflow does it, and the settings of the
 package at GitHub can stop it:
@@ -95,7 +102,7 @@ docker logout ghcr.io && docker pull ghcr.io/sineferro/cuckoo:v0.1.0
 ```
 
 **Attestations** say which workflow made a file, of which commit. The programs, packages, SBOMs, checksums and the image have
-them, once the repository is public:
+them, once the repository is public. GitHub keeps them, and nothing of them is in the registry:
 
 ```sh
 gh attestation verify cuckoo-linux-amd64 --repo sineferro/cuckoo
@@ -106,8 +113,9 @@ gh attestation verify oci://ghcr.io/sineferro/cuckoo:v0.1.0 --repo sineferro/cuc
 `scripts/check-release-binary.sh` refuses a program that links another, and `TestReleaseModules` a list that has more than is
 linked. A new dependency goes into the list of its program.
 
-**What dependabot does not see**: the versions of golangci-lint and nFPM in the `Makefile`, that of BuildKit in `release.yml`, and
-the `toolchain` of `go.mod`. When it raises Go in the `Dockerfile`, `TestImageHasTheToolchain` fails until `go.mod` has the same.
+**What dependabot does not see**: the versions of golangci-lint and nFPM in the `Makefile`, that of BuildKit in `release.yml` and
+`container.yml`, and the `toolchain` of `go.mod`. When it raises Go in the `Dockerfile`, `TestImageHasTheToolchain` fails until
+`go.mod` has the same.
 
 ### Before the first release
 
@@ -118,5 +126,5 @@ The workflows and [SECURITY.md](../SECURITY.md) count on settings of the reposit
 - **A rule for tags** `v*`: only maintainers may make, move or delete one. Whoever may push such a tag starts a release.
 - **Private vulnerability reporting** is on. SECURITY.md sends people there.
 - **The image is public.** GitHub makes a new one private, whatever the repository is, and `docker run` then says `denied`. Push a
-  rehearsal such as `v0.1.0-rc.1` first, make the package `cuckoo` public in its settings, which cannot be undone, and pull it
-  without a login: `docker logout ghcr.io && docker pull ghcr.io/sineferro/cuckoo:v0.1.0-rc.1`.
+  rehearsal such as `v0.1.0-rc.1` and publish it first, make the package `cuckoo` public in its settings, which cannot be
+  undone, and pull it without a login: `docker logout ghcr.io && docker pull ghcr.io/sineferro/cuckoo:v0.1.0-rc.1`.

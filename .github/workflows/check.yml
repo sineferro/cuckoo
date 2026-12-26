@@ -31,3 +31,5 @@ jobs:
       - run: make lint
       - run: make spdx
       - run: make syntax
+      - name: the script that says where latest goes
+        run: scripts/test-image-names.sh

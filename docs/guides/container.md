@@ -8,10 +8,15 @@ docker run --rm --name card --volume cards:/cards ghcr.io/sineferro/cuckoo:v0.1.
     --card /usr/share/cuckoo/connectx-7-ethernet.yaml --flash /cards/state --socket /cards/card --listen unix:/cards/control
 ```
 
-`v0.1.0` is the release. There is no image `latest`, so a release has to be named, or better its digest, which always gives the
-same image: `ghcr.io/sineferro/cuckoo@sha256:...`. The file `IMAGES.txt` of a release has it.
+`v0.1.0` is the release. To try the newest, `ghcr.io/sineferro/cuckoo:latest` is the image of the latest one. That name moves, so
+in a file write a release, or better its digest, which always gives the same image: `ghcr.io/sineferro/cuckoo@sha256:...`. This
+prints it:
 
-To see which workflow made an image, and of which commit, ask for its attestation, with GitHub's own `gh`. The programs and the
+```sh
+docker buildx imagetools inspect ghcr.io/sineferro/cuckoo:v0.1.0
+```
+
+To see which workflow made an image, and of which commit, ask GitHub for its attestation, with its own `gh`. The programs and the
 packages of a release have one too:
 
 ```sh
