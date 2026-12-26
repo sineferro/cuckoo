@@ -1,10 +1,10 @@
 name: release
 # On a pushed tag vX.Y.Z, or vX.Y.Z-rc.N to rehearse one: the tagged commit must be on main and have passed every check there,
-# so no test runs again. It builds the program beside QEMU for each system, its image and the package cuckoo-pib, makes an
-# SBOM of the program beside QEMU, and puts them on a draft release with their checksums, all of it attested when the
-# repository is public. The draft is published by hand, so nothing is attached to a published release. A run that failed can
-# be run again: it replaces the draft and the image that it left. The image has the tag's name before that, and never the name
-# latest. A run whose tag was moved meanwhile pushes no image and makes no draft.
+# so no test runs again. It builds the program beside QEMU for each system and the package cuckoo-pib, makes an SBOM of the
+# program beside QEMU, and puts them on a draft release with their checksums, all of it attested when the repository is public.
+# The draft is published by hand, so nothing is attached to a published release. It builds the image too, to see that it can be
+# built, and pushes none: container.yml does that when the release is published. A run that failed can be run again: it replaces
+# the draft that it left. A run whose tag was moved meanwhile makes no draft.
 on:
   push:
     tags: ['v*']
@@ -130,59 +130,27 @@ jobs:
           path: local/packages
           if-no-files-found: error
           retention-days: 7
+  # Built and checked as container.yml does it once the release is published, and not pushed: what can fail in it fails here,
+  # while there is no draft yet.
   image:
     needs: [stamp, build]
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     permissions:
       contents: read
-      packages: write
-      id-token: write
-      attestations: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0 # the version is from the tags
-      # Docker's own builder cannot push by digest.
-      - name: builder and registry
-        env:
-          TOKEN: ${{ github.token }}
-        run: |
-          docker buildx create --use --driver docker-container \
-            --driver-opt image=moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
-          docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$TOKEN"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: dist-programs
           path: local/dist
-      - name: the tag was not moved
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
-          COMMIT: ${{ needs.stamp.outputs.commit }}
-        run: |
-          now=$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$TAG" --jq .sha)
-          [ "$now" = "$COMMIT" ] || { echo "$TAG was moved from $COMMIT to $now while this ran"; exit 1; }
-      # In local, which git ignores: with a file beside the source the version would end in -dirty.
-      - id: push
-        run: |
-          mkdir local/images
-          scripts/publish-image.sh "ghcr.io/$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" local/dist > local/images/IMAGES.txt
-          sed 's/.*@/digest=/' local/images/IMAGES.txt >> "$GITHUB_OUTPUT"
-      # GitHub stores attestations only for a public repository on this plan, so a private one releases without them.
-      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        if: ${{ !github.event.repository.private }}
-        with:
-          subject-name: ghcr.io/${{ github.repository }}
-          subject-digest: ${{ steps.push.outputs.digest }}
-          push-to-registry: true
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: dist-images
-          path: local/images
-          if-no-files-found: error
-          retention-days: 7
+      - run: |
+          docker buildx create --use --driver-opt \
+            image=moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
+          scripts/release-image.sh "$GITHUB_REF_NAME" local/dist
   draft:
     needs: [stamp, build, packages, image]
     runs-on: ubuntu-26.04

@@ -52,7 +52,13 @@ jobs:
       - name: the program for each system, with only allowlisted modules and the right version
         run: make dist
   image:
-    runs-on: ubuntu-26.04
+    # Each on a machine of its own kind, which can run it.
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-26.04, ubuntu-26.04-arm]
+    name: image on ${{ matrix.runner }}
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

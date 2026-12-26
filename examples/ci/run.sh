@@ -11,7 +11,9 @@ QEMU=$(command -v "${QEMU:-qemu-system-x86_64}")
 CODE=${CODE:-/usr/share/OVMF/OVMF_CODE_4M.fd}
 VARS=${VARS:-/usr/share/OVMF/OVMF_VARS_4M.fd}
 grep -q '"vfio-user-pci"' <<< "$("$QEMU" -device help)" ||
-  { echo "$QEMU has no vfio-user-pci: QEMU 10.1 or newer is needed" >&2; exit 2; }
+  { echo "$QEMU has no vfio-user-pci, which the card needs: QEMU 11.1 has it" >&2; exit 2; }
+grep -qw monitor-qmp <<< "$("$QEMU" -object help)" ||
+  { echo "$QEMU has no monitor-qmp, which tyto needs: QEMU 11.1 has it" >&2; exit 2; }
 IMAGE=$(realpath "$IMAGE") TYTO=$(realpath "$TYTO") here=$(realpath "$(dirname "$0")")
 mkdir -p "$1"
 work=$(realpath "$1")

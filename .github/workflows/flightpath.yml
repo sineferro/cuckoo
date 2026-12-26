@@ -1,0 +1,45 @@
+name: flightpath with this card
+# The latest release of flightpath, which can be the switch at the other end of this card's cable, with the card at hand: on every
+# pull request, on every push to main and by hand. A change may need another flightpath on purpose, so no other workflow waits for
+# this one, and branch protection does not require it. Red says what the next flightpath must change.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: flightpath-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  flightpath:
+    name: the released flightpath
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: the latest release of flightpath
+        id: latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh release view -R sineferro/flightpath --json tagName --jq .tagName)
+          echo "flightpath $tag"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: sineferro/flightpath
+          ref: refs/tags/${{ steps.latest.outputs.tag }}
+          path: flightpath
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            flightpath/go.sum
+      - name: this card at a cable of it
+        run: scripts/check-flightpath.sh flightpath
