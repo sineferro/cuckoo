@@ -117,6 +117,17 @@ linked. A new dependency goes into the list of its program.
 `container.yml`, and the `toolchain` of `go.mod`. When it raises Go in the `Dockerfile`, `TestImageHasTheToolchain` fails until
 `go.mod` has the same.
 
+### The projects around it
+
+Two workflows try this card with a project that it plugs into: on every pull request, on every push to `main` and by hand. A
+change may need others there on purpose, so they are no part of `full suite` and no release waits for them. Red says what that
+project must change. Each runs a script, to which you can give any source of the project, as a clone beside this one:
+
+| Workflow | Script | What it does |
+| --- | --- | --- |
+| `tyto.yml` | `scripts/check-tyto.sh ../tyto` | The latest release of tyto has the card in a slot of its machine, and powers that on and off. It needs a QEMU that tyto takes |
+| `flightpath.yml` | `scripts/check-flightpath.sh ../flightpath` | The latest release of flightpath has the card at a cable, which is pulled and put back. The datagrams of InfiniBand have to be the same on both sides |
+
 ### Before the first release
 
 The workflows and [SECURITY.md](../SECURITY.md) count on settings of the repository at GitHub, which no file here makes:
