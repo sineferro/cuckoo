@@ -151,7 +151,7 @@ func (v *version) UnmarshalYAML(n *yaml.Node) error {
 	if m == nil {
 		return fmt.Errorf("line %d: %q is no version such as 28.99.1000", n.Line, n.Value)
 	}
-	part := func(i int) uint16 { p, _ := strconv.Atoi(m[i]); return uint16(p) }
+	part := func(i int) uint16 { p, _ := strconv.ParseUint(m[i], 10, 16); return uint16(p) }
 	v.Version = image.Version{Major: part(1), Minor: part(2), Sub: part(3)}
 	return nil
 }

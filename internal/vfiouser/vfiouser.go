@@ -164,7 +164,7 @@ func reply(c *net.UnixConn, m message, body []byte, errno syscall.Errno) error {
 	if errno != 0 {
 		flags, body = flags|flagError, nil
 	}
-	b := make([]byte, headerSize, headerSize+len(body))
+	b := make([]byte, headerSize)
 	le.PutUint16(b, m.id)
 	le.PutUint16(b[2:], m.command)
 	le.PutUint32(b[4:], uint32(headerSize+len(body)))
