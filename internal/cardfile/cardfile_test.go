@@ -29,7 +29,8 @@ func parsed(text string, unit Unit) (Card, Family, error) {
 
 func TestExamples(t *testing.T) {
 	files, _ := filepath.Glob("../../examples/connectx-*.yaml")
-	if len(files) != 2 {
+	files = append(files, "../../examples/bluefield-3-ethernet.yaml")
+	if len(files) != 3 {
 		t.Fatal(files)
 	}
 	for _, path := range files {

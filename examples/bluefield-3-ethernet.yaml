@@ -1,0 +1,36 @@
+# The network controller of a BlueField-3, as the host that it is plugged into sees it: Ethernet, by the usual driver. It is the
+# host's side only: there is no Arm system on the card, and no DPU mode. The vendor's and the device's number are from the public
+# list pci.ids. The product and all of its other numbers are invented. The chip's number and the firmware are of the family
+# connectx-7, where a real one has its own, so firmware tools take it for a ConnectX-7.
+apiVersion: cuckoo/v0
+kind: Card
+family: connectx-7
+name: SIM-BF3-1E
+description: Simulated BlueField-3 network controller, one Ethernet port, PCIe 5.0 x16
+partNumber: SIM-BF3-1E
+boardRevision: A1
+vpd:
+  - {key: V0, value: PCIeGen5 x16}
+pci:
+  id: "15b3:a2dc"
+  vfId: "15b3:101e"
+  subsystem: "15b3:f004"
+  revision: "00"
+  maxLink: {width: 16, speed: 32GT/s}
+firmware:
+  version: 28.99.1000
+  built: 2026-01-31
+  psid: SIM0000000003
+port:
+  type: ethernet
+  speed: 400Gb/s
+  lanes: 4
+sriov:
+  enabled: true
+  defaultVfs: 2
+  maxVfs: 8
+# What is this one card's. The options --serial-number, --mac and --guid win over it, so that one file does for many cards.
+unit:
+  serialNumber: SIM0000004
+  mac: 02:00:00:00:a2:01
+  guid: 02:00:00:03:00:00:a2:01

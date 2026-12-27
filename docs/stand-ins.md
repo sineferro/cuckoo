@@ -10,9 +10,11 @@ the guest.
 
 Identities, in the example files:
 
-- Names, part, serial and revision numbers, board configurations (`SIM...`), subsystem numbers (f001, f002), and
+- Names, part, serial and revision numbers, board configurations (`SIM...`), subsystem numbers (f001, f002, f004), and
   firmware versions (x.99.y) and dates. MAC addresses and GUIDs are of the locally administered kind.
 - The vendor and device numbers are the real ones, since drivers and tools go by them.
+- That the network controller of a BlueField-3 has the chip's number and the firmware of the family `connectx-7`. A real one has
+  its own. The example is what a host sees of it: there is no Arm system and no DPU mode.
 
 - Of the listed device: its name, serial number, revision, subsystem number (f003), vital product data, and the ranges of memory
   with their sizes. The numbers of the vendor and the device are the real ones, since tools name it by them.

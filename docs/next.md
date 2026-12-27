@@ -28,6 +28,11 @@ What is not done yet, and what is known to be too small. What the card has and d
 - An unloading that is safe at any moment: a switch that pulls the cable while the card is taken away may have the driver raise an
   event for a card that is going. This was read in the code, and not seen.
 
+## What a BlueField has not
+
+- Its own side: the Arm system, its console and its management, and the mode in which that system rules the port (DPU mode). The
+  example is the host's side alone, by the family `connectx-7`.
+
 ## What a listed device has not
 
 - Anything behind its memory, interrupts, a boot ROM, ranges of I/O ports, or a second function, as a GPU's for sound.

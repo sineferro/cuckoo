@@ -27,6 +27,7 @@ it.
 | `tools.py` | lspci, mstvpd, mstflint and mstconfig: query, set, reset, burn, a burn that is killed, a server that is killed |
 | `listed.py` | a listed device, the example of a GPU: lspci, lshw, a driver that finds nothing, each fault, a snapshot, unplugged and plugged in |
 | `infiniband.py` | the ConnectX-8 example, whose port has no switch there |
+| `bluefield.py` | the example of a BlueField-3's network controller: the driver knows it and has a port, a virtual function |
 | `lifetimes.py` | unplugged and plugged in five times, a function reset, two virtual functions and a snapshot with them |
 | `faults.py` | one fault of each kind |
 | `snapshots.py` | ten snapshots in a chain while settings are written and read |

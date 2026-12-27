@@ -111,6 +111,7 @@ The numbers of devices, in the examples and the tests:
 | What | Where |
 | --- | --- |
 | A vendor and a device: `10de:2330`, a GPU | [pci.ids](https://pci-ids.ucw.cz/), "GH100 [H100 SXM5 80GB]" |
+| `15b3:a2dc`, a BlueField-3's network controller | There too, "MT43244 BlueField-3 integrated ConnectX-7 network controller", and the driver's table `mlx5_core_pci_table` in `drivers/net/ethernet/mellanox/mlx5/core/main.c` of Linux |
 | The class `0302`, a 3D controller | `include/linux/pci_ids.h` of Linux (`PCI_CLASS_DISPLAY_3D`) |
 
 What the card does was compared with these, by reading them:
