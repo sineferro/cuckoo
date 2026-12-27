@@ -196,6 +196,7 @@ type driver struct {
 	cqBell uint64
 	domain uint32
 	key    uint32
+	told   []uint64 // what an InfiniBand port has said that it has sent
 }
 
 func (l *lab) driver(t testing.TB, number int) *driver {

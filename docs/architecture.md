@@ -30,8 +30,13 @@ From the top down. `layers_test.go` has what each package may import, and fails 
 - **The command.** `cmd/cuckoo` opens what its options name, and serves until a signal. `internal/program` is what its command
   line has in common with those of other projects.
 - **What others reach.** `internal/vfiouser` serves one PCI function over the vfio-user protocol, and knows no card.
-  `internal/control` serves the operator API at the control socket. `internal/cardfile` reads the card file.
+  `internal/control` serves the operator API at the control socket. `internal/cardfile` reads the card file, and
+  `internal/listedfile` that of a listed device.
 - **The card.** `internal/device` puts its functions together, with what they share.
+- **The listed device.** `internal/listed` is all of it: a configuration space, and memory with nothing behind it. It uses
+  nothing of the network card's, whose packages are those below but for `internal/pci`.
+- **What both kinds use.** `internal/pcitext` has the words for the bus in a file and at the operator API, such as `32GT/s`, and
+  `internal/state` the form of a saved state.
 - **The configuration space.** `internal/pci` has its registers, capabilities, vital product data and errors.
 - **The firmware's management side.** `internal/gateway` is the way there from the configuration space, and `internal/registers`
   has the registers by which tools ask, set and burn. `internal/flash` keeps what outlasts the power, and `internal/image` reads

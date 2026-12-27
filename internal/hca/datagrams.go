@@ -88,10 +88,11 @@ const (
 // sendDatagrams does what waits in the queue of a pair for datagrams, and tells if there is more.
 func (f *Function) sendDatagrams(q *pair) bool {
 	h := q.at(f)
-	for range burst {
+	for ; q.turn[itsRequests] < burst; q.turn[itsRequests]++ {
 		if h.Busy() {
 			return true
 		}
+		before := q.Sent
 		b, r, there := h.request()
 		if !there {
 			return false
@@ -104,6 +105,10 @@ func (f *Function) sendDatagrams(q *pair) bool {
 		default:
 			s = f.sendDatagram(h, b)
 		}
+		if q.held {
+			q.Sent = before
+			return true
+		}
 		h.Done(&r, s)
 		if s != transport.Fine {
 			f.stop(q)
@@ -113,10 +118,11 @@ func (f *Function) sendDatagrams(q *pair) bool {
 	return true
 }
 
+// sendDatagram sends one, unless the link holds the pair back.
 func (f *Function) sendDatagram(h *pairHost, b []byte) transport.Status {
 	const (
-		path = 16
-		data = path + 48
+		pathAt = 16
+		data   = pathAt + 48
 
 		ownKey = 1 << 31 // to use the pair's
 	)
@@ -142,10 +148,11 @@ func (f *Function) sendDatagram(h *pairHost, b []byte) transport.Status {
 	if s != transport.Fine || int(size) > most {
 		return transport.LocalLength
 	}
-	x := b[path:data]
+	x := b[pathAt:data]
+	var way path
 	var send func(size int)
 	if f.nic.port.InfiniBand {
-		way := datagramPath(x)
+		way = datagramPath(x)
 		send = func(size int) { f.launch(&way, q.Kind == kindSubnet, size) }
 	} else {
 		route, there := f.routeTo(x)
@@ -169,6 +176,9 @@ func (f *Function) sendDatagram(h *pairHost, b []byte) transport.Status {
 	packet := p.Append(h.Buffer(), int(size))
 	start := len(packet)
 	packet = packet[:start+int(size+3)&^3]
+	if q.held = p.Pair&indexMask > management && !f.nic.fits(&way, len(packet)); q.held {
+		return transport.Fine
+	}
 	clear(packet[start+int(size):])
 	if s := h.Gather(list, 0, packet[start:][:size]); s != transport.Fine {
 		return s

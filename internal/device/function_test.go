@@ -17,7 +17,9 @@ import (
 	"github.com/sineferro/cuckoo/internal/image"
 	"github.com/sineferro/cuckoo/internal/image/imagetest"
 	"github.com/sineferro/cuckoo/internal/pci"
+	"github.com/sineferro/cuckoo/internal/pcitext"
 	"github.com/sineferro/cuckoo/internal/savedtest"
+	"github.com/sineferro/cuckoo/internal/state"
 )
 
 func TestSavedForm(t *testing.T) { savedtest.Is(t, stateVersion, saved{}, nil) }
@@ -66,7 +68,7 @@ func TestStateWithSettingsThatDoNotFit(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := o.Functions()[0].Load(b); !errors.Is(err, ErrState) || o.Status().Settings != 0 || o.Status().VFs != 2 {
+		if err := o.Functions()[0].Load(b); !errors.Is(err, state.Err) || o.Status().Settings != 0 || o.Status().VFs != 2 {
 			t.Errorf("%s: %v, %+v", name, err, o.Status())
 		}
 	}
@@ -123,7 +125,7 @@ func TestSnapshot(t *testing.T) {
 	r.put(0, 0, 0x14, 0x00700000)
 	r.put(0, config, 0x48, 0x00040000) // vital product data, half read
 	img := imagetest.Parsed(image.Info{Version: image.Version{Major: 28, Minor: 99, Sub: 7}}, 4096)
-	if err := errors.Join(r.flash.SetPending(img), r.SetLink(Link{4, 8})); err != nil {
+	if err := errors.Join(r.flash.SetPending(img), r.SetLink(pcitext.Link{Speed: 4, Width: 8})); err != nil {
 		t.Fatal(err)
 	}
 	r.register(0x9062, 1, 0, 9, 0, 0)     // an update that has just locked its handle
@@ -187,7 +189,7 @@ func TestStateThatDoesNotFit(t *testing.T) {
 		t.Fatal(err)
 	}
 	older := bytes.Clone(saved)
-	seal(older, stateVersion-1)
+	state.Seal(older, stateVersion-1)
 	flipped := func(at int) []byte {
 		b := bytes.Clone(saved)
 		b[at] ^= 1
@@ -198,16 +200,16 @@ func TestStateThatDoesNotFit(t *testing.T) {
 		want  string
 	}{
 		"nothing":            {nil, "it is damaged"},
-		"less than its head": {saved[:stateHead-1], "it is damaged"},
+		"less than its head": {saved[:state.Head-1], "it is damaged"},
 		"cut short":          {saved[:len(saved)/2], "it is damaged"},
 		"another sum":        {flipped(0), "it is damaged"},
-		"a damaged version":  {flipped(stateHead - 1), "it is damaged"},
+		"a damaged version":  {flipped(state.Head - 1), "it is damaged"},
 		"a damaged end":      {flipped(len(saved) - 1), "it is damaged"},
 		"another version's":  {older, fmt.Sprintf("version %d of its form, not %d", stateVersion-1, stateVersion)},
 		"another card's":     {theirs, `it is of "SIM-CX7-1E SIM0000009", and this is "SIM-CX7-1E SIM0000001"`},
 		"another function's": {virtual, "it is of function 1, and this is function 0"},
 	} {
-		if err := pf.Load(c.state); !errors.Is(err, ErrState) || !strings.Contains(err.Error(), c.want) {
+		if err := pf.Load(c.state); !errors.Is(err, state.Err) || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
@@ -261,8 +263,8 @@ func TestSnapshotWhileThePowerGoes(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		s, err := unseal(b)
-		if err != nil {
+		var s saved
+		if err := state.Decode(b, stateVersion, &s); err != nil {
 			t.Fatal(err)
 		}
 		whole(s.Space[command], s.HCA)
@@ -374,13 +376,13 @@ func FuzzLoad(f *testing.F) {
 		f.Add(b[:len(b)/2])
 	}
 	f.Fuzz(func(t *testing.T, b []byte) {
-		if len(b) < stateHead {
-			b = make([]byte, stateHead)
+		if len(b) < state.Head {
+			b = make([]byte, state.Head)
 		}
 		for _, function := range r.Functions()[:2] {
 			_ = function.Load(b)
 			sealed := bytes.Clone(b)
-			seal(sealed, stateVersion)
+			state.Seal(sealed, stateVersion)
 			_ = function.Load(sealed)
 			if _, err := function.Save(); err != nil {
 				t.Fatal(err)

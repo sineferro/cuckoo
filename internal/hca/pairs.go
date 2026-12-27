@@ -38,8 +38,16 @@ type pair struct {
 	Link        transport.Connection
 
 	host pairHost
-	due  bool // it is in the function's list
+	due  bool   // it is in the function's list
+	held bool   // the link did not take its next packet, so there it stays
+	turn [2]int // packets that it has sent since its turn began, by what they are: answers and requests
+	part int    // which of these it is at
 }
+
+const (
+	itsAnswers = iota
+	itsRequests
+)
 
 // Kinds of pairs. The one for keys is a driver's own, and sends nothing.
 const (
@@ -385,16 +393,32 @@ func (f *Function) wants(q *pair) {
 
 const burst = 16 // packets of a pair before others have their turn
 
-// serve goes on with the pairs that have something to do, and tells if there is more that can be done now.
+// serve goes on with the pairs that have something to do, and tells if there is more that can be done now. Those that the link
+// holds back stay before the others, in their order and with what is left of their turn, so that however credits come they are
+// shared.
 func (f *Function) serve() bool {
+	var held []*pair
 	for n := len(f.due); n > 0 && !f.busy(); n-- {
 		q := f.due[0]
-		f.due, q.due = f.due[1:], false
-		if f.state.Pairs[q.Number] == q && f.serveOne(q) {
+		f.due, q.due, q.held = f.due[1:], false, false
+		more := f.state.Pairs[q.Number] == q && f.serveOne(q)
+		if q.held {
+			q.due, held = true, append(held, q)
+			continue
+		}
+		if q.turn = [2]int{}; more {
 			f.wants(q)
 		}
 	}
-	return len(f.due) > 0 && !f.busy()
+	if len(held) > 0 {
+		f.due = append(held, f.due...)
+	}
+	return f.ready()
+}
+
+// ready tells if a pair has something to do that can be done now.
+func (f *Function) ready() bool {
+	return !f.busy() && slices.ContainsFunc(f.due, func(q *pair) bool { return !q.held })
 }
 
 func (f *Function) serveOne(q *pair) (more bool) {
@@ -408,9 +432,10 @@ func (f *Function) serveOne(q *pair) (more bool) {
 		return q.State == pairSends && f.sendDatagrams(q)
 	}
 	h, l := q.at(f), &q.Link
-	owes := l.Respond(h, burst)
-	if q.State == pairSends && !l.Dead {
-		more = l.Transmit(h, burst)
+	q.part = itsAnswers
+	owes := l.Respond(h, burst-q.turn[itsAnswers])
+	if q.part = itsRequests; q.State == pairSends && !l.Dead {
+		more = l.Transmit(h, burst-q.turn[itsRequests])
 	}
 	if owes {
 		return true
@@ -456,6 +481,7 @@ func (n *NIC) expire() {
 		}
 	}
 	n.release()
+	n.askAgain()
 }
 
 // alert sets the alarm if there is one to be earlier than the last. 0 is never.

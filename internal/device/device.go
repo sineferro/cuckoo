@@ -4,9 +4,6 @@
 package device
 
 import (
-	"cmp"
-	"errors"
-	"fmt"
 	"log/slog"
 	"sync"
 	"sync/atomic"
@@ -17,6 +14,7 @@ import (
 	"github.com/sineferro/cuckoo/internal/hca"
 	"github.com/sineferro/cuckoo/internal/image"
 	"github.com/sineferro/cuckoo/internal/pci"
+	"github.com/sineferro/cuckoo/internal/pcitext"
 	"github.com/sineferro/cuckoo/internal/registers"
 )
 
@@ -97,14 +95,15 @@ func (c *Card) space(function int) *pci.Space {
 	f := pci.Function{
 		Vendor: c.file.PCI.ID.Vendor, Device: c.file.PCI.ID.Device,
 		SubsystemVendor: c.file.PCI.Subsystem.Vendor, Subsystem: c.file.PCI.Subsystem.Device,
-		Revision: uint8(c.file.PCI.Revision), Class: ethernetController, BAR: physicalBAR, Vectors: vectors,
+		Revision: uint8(c.file.PCI.Revision), Class: ethernetController, Vectors: vectors,
 		Speed: int(c.file.PCI.MaxLink.Speed), Width: c.file.PCI.MaxLink.Width,
 	}
 	if c.registers.InfiniBand() {
 		f.Class = infiniBandController
 	}
+	size := uint64(physicalBAR)
 	if function > 0 {
-		f.Device, f.BAR = c.file.PCI.VFID.Device, virtualBAR
+		f.Device, size = c.file.PCI.VFID.Device, virtualBAR
 	} else {
 		f.Serial, f.VendorSpecific = uint64(c.file.Unit.GUID), true
 		f.VPD = pci.VPD(c.file.Description, c.vpd())
@@ -112,6 +111,7 @@ func (c *Card) space(function int) *pci.Space {
 			f.VFs = &pci.VFs{Count: n, Device: c.file.PCI.VFID.Device, BAR: virtualBAR}
 		}
 	}
+	f.BARs = []pci.BAR{{Size: size, Wide: true, Prefetchable: true}}
 	s := pci.New(f)
 	s.SetLink(c.speed, c.width)
 	return s
@@ -156,31 +156,11 @@ func (c *Card) restart() {
 	c.log.Info("firmware started", "version", c.registers.Firmware().Version)
 }
 
-// ErrFault is a fault that the card cannot have.
-var ErrFault = errors.New("no such fault")
-
-// Link is how fast and how wide a link of PCI Express is.
-type Link struct {
-	Speed cardfile.Speed
-	Width int
-}
-
 // SetLink has the link run slower or narrower than it could. A zero is the best.
-func (c *Card) SetLink(l Link) error {
-	switch l.Width {
-	case 0, 1, 2, 4, 8, 16:
-	default:
-		return fmt.Errorf("%w: a link of %d lanes", ErrFault, l.Width)
-	}
-	best := c.file.PCI.MaxLink
-	if l.Speed < 0 || l.Speed > best.Speed || l.Width > best.Width {
-		return fmt.Errorf("%w: the link has %s and %d lanes at most", ErrFault, best.Speed, best.Width)
-	}
-	if l.Speed == best.Speed {
-		l.Speed = 0
-	}
-	if l.Width == best.Width {
-		l.Width = 0
+func (c *Card) SetLink(l pcitext.Link) error {
+	l, err := pcitext.Link(c.file.PCI.MaxLink).Fault(l)
+	if err != nil {
+		return err
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -234,16 +214,16 @@ type Status struct {
 	GUID         cardfile.GUID
 	Attached     bool // a machine has the physical function
 
-	Firmware   string // that runs
-	Pending    string // that will after the next start, or ""
-	Settings   int    // how many groups of them differ from their defaults
-	VFs        int    // that the firmware offers
-	InfiniBand bool   // the port's kind
-	Link       Link   // as it runs
+	Firmware   string       // that runs
+	Pending    string       // that will after the next start, or ""
+	Settings   int          // how many groups of them differ from their defaults
+	VFs        int          // that the firmware offers
+	InfiniBand bool         // the port's kind
+	Link       pcitext.Link // as it runs
 
 	// The faults that are in force.
 	OffBus       bool
-	Degraded     Link // with a zero for what is the best
+	Degraded     pcitext.Link // with a zero for what is the best
 	FlashFailing bool
 	FlashAfter   int // bytes that go well before that
 }
@@ -252,13 +232,14 @@ type Status struct {
 func (c *Card) Status() Status {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	best, unit := c.file.PCI.MaxLink, c.file.Unit
+	unit := c.file.Unit
 	s := Status{
 		Name: c.file.Name, SerialNumber: unit.SerialNumber, MAC: unit.MAC, GUID: unit.GUID, Attached: c.functions[0].attached,
 		Firmware: c.registers.Firmware().Version.String(), Settings: len(c.flash.Settings), VFs: c.registers.VFs(),
-		InfiniBand: c.registers.InfiniBand(), OffBus: c.off.Load(), Degraded: Link{cardfile.Speed(c.speed), c.width},
+		InfiniBand: c.registers.InfiniBand(), OffBus: c.off.Load(),
+		Degraded: pcitext.Link{Speed: pcitext.Speed(c.speed), Width: c.width},
 	}
-	s.Link = Link{cmp.Or(s.Degraded.Speed, best.Speed), cmp.Or(c.width, best.Width)}
+	s.Link = s.Degraded.Or(pcitext.Link(c.file.PCI.MaxLink))
 	s.FlashAfter, s.FlashFailing = c.flash.Failing()
 	if p, pending := c.registers.Pending(); pending {
 		s.Pending = p.Version.String()

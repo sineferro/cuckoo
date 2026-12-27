@@ -15,11 +15,19 @@ import (
 
 func TestSavedForm(t *testing.T) {
 	savedtest.Is(t, version, saved{}, map[string]string{
-		"hca.state.listed": "it is counted anew of the keys",
-		"hca.pair.host":    "it is made anew at each use",
-		"hca.port.logged":  "a process that loads a state has a log of its own",
-		"hca.port.quiet":   "the same",
-		"hca.pair.due":     "the list that it tells of is made anew by Resume",
+		"hca.state.listed":          "it is counted anew of the keys",
+		"hca.pair.host":             "it is made anew at each use",
+		"hca.port.logged":           "a process that loads a state has a log of its own",
+		"hca.port.quiet":            "the same",
+		"hca.pair.due":              "the list that it tells of is made anew by Resume",
+		"hca.pair.held":             "each turn finds it out anew",
+		"hca.pair.turn":             "a turn is no longer than the machine is at work",
+		"hca.pair.part":             "the same",
+		"hca.credits.held":          "a pair that is still held back finds it out anew",
+		"hca.credits.again":         "it is of what is held",
+		"hca.credits.until":         "the same",
+		"hca.credits.told":          "a process that loads a state has a cable of its own",
+		"transport.Connection.held": "the next packet finds it out anew",
 	})
 }
 

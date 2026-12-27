@@ -140,6 +140,9 @@ type Host interface {
 	Invalidate(key uint32) bool
 	// Buffer is room for a packet, which Emit sends. Busy is true when it is better not to.
 	Buffer() []byte
+	// Fits tells if the link takes a packet now, of so many bytes from the base header on. If not, the connection keeps it, and
+	// is to be called again when more may be sent.
+	Fits(size int) bool
 	Emit(packet []byte)
 	Busy() bool
 	Now() uint64 // in nanoseconds
@@ -180,6 +183,7 @@ type Connection struct {
 	Deadline     uint64    // 0 while nothing is waited for
 	Until        uint64    // not before this
 	AskedAgain   bool      // answers are missing, and asked for again
+	held         bool      // the link did not take the last packet, so no time runs
 
 	// The side that answers.
 	Expected uint32
@@ -258,7 +262,7 @@ func (c *Connection) patience() uint64 {
 
 func (c *Connection) watch(h Host) {
 	c.Deadline = 0
-	if c.Timeout != 0 && after(c.position(), c.Acked) > 1 {
+	if c.Timeout != 0 && !c.held && after(c.position(), c.Acked) > 1 {
 		c.Deadline = h.Now() + c.patience()
 	}
 }
@@ -378,7 +382,11 @@ func (c *Connection) Transmit(h Host, most int) bool {
 			if r.Operation == Read {
 				next = partEnd(c.Offset, r.Packets)
 			}
-			if r.Status = c.send(h, r); r.Status == Fine {
+			if r.Status, c.held = c.send(h, r); c.held {
+				c.Deadline = 0
+				return true
+			}
+			if r.Status == Fine {
 				c.Offset = next
 			}
 			if r.Status == Fine && next == r.Packets {
@@ -425,7 +433,7 @@ func (c *Connection) room(r *Request) bool {
 	return after(c.position()-numbers, c.Acked) <= window
 }
 
-func (c *Connection) send(h Host, r *Request) Status {
+func (c *Connection) send(h Host, r *Request) (s Status, held bool) {
 	k, first, last := c.Offset, c.Offset == 0, c.Offset+1 == r.Packets
 	p := Header{
 		Pair: c.Remote, PSN: r.First + k, Immediate: r.Immediate, Address: r.Address, Key: r.Key, Size: r.Size,
@@ -451,12 +459,15 @@ func (c *Connection) send(h Host, r *Request) Status {
 	b := p.Append(h.Buffer(), int(payload))
 	start := len(b)
 	b = b[:start+int(payload+3)&^3]
+	if !h.Fits(len(b)) {
+		return Fine, true
+	}
 	clear(b[start+int(payload):])
 	if s := h.Gather(r.Segments, k*c.MTU, b[start:][:payload]); payload > 0 && s != Fine {
-		return s
+		return s, false
 	}
 	h.Emit(b)
-	return Fine
+	return Fine, false
 }
 
 func opcodeOf(o Operation, first, last bool) byte {

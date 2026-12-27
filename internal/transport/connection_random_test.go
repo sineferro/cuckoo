@@ -71,7 +71,7 @@ type flying struct {
 	packet []byte
 }
 
-// Two sides ask each other for anything at once, over a line that loses, delays and stalls.
+// Two sides ask each other for anything at once, over a line that loses, delays and stalls, and refuses some packets at first.
 func TestAnything(t *testing.T) {
 	for seed := range int64(400) {
 		if anything(t, seed); t.Failed() {
@@ -87,6 +87,9 @@ func anything(t *testing.T, seed int64) {
 	settings.Reads, settings.WaitCode = 1<<r.Intn(5), byte(r.Intn(20)+1)
 	a, b := couple(settings)
 	sides, loads := []*side{a, b}, []*load{loaded(r, a), loaded(r, b)}
+	for _, s := range sides {
+		s.fits = func(int) bool { return r.Intn(8) != 0 }
+	}
 	lost, stalls := r.Float64()*0.03, r.Float64()*0.0002
 	var lines [2][]flying
 	var stalled [2]uint64

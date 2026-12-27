@@ -3,12 +3,7 @@
 package device
 
 import (
-	"bytes"
-	"encoding/binary"
-	"encoding/gob"
-	"errors"
 	"fmt"
-	"hash/crc32"
 	"sync"
 
 	"github.com/sineferro/cuckoo/internal/flash"
@@ -16,10 +11,9 @@ import (
 	"github.com/sineferro/cuckoo/internal/hca"
 	"github.com/sineferro/cuckoo/internal/pci"
 	"github.com/sineferro/cuckoo/internal/registers"
+	"github.com/sineferro/cuckoo/internal/state"
 	"github.com/sineferro/cuckoo/internal/vfiouser"
 )
-
-var be = binary.BigEndian
 
 // Function is one of the card's functions, as a machine attaches it.
 type Function struct {
@@ -193,33 +187,6 @@ func (f *Function) Resume() {
 // as where a capability moves in the configuration space.
 const stateVersion = 5
 
-// A saved state begins with a checksum of what follows, and the version. Both stand outside of what gob makes, so that they can
-// be read of a state in any form.
-const stateHead = 8
-
-var castagnoli = crc32.MakeTable(crc32.Castagnoli)
-
-// seal writes the head of a saved state.
-func seal(b []byte, version uint32) {
-	be.PutUint32(b[4:], version)
-	be.PutUint32(b, crc32.Checksum(b[4:], castagnoli))
-}
-
-// unseal gives what was saved. The files of a machine have no checksum of their own, and with an intact one of ours a state of
-// this version is one that this program wrote.
-func unseal(b []byte) (s saved, err error) {
-	if len(b) < stateHead || be.Uint32(b) != crc32.Checksum(b[4:], castagnoli) {
-		return s, fmt.Errorf("%w: it is damaged", ErrState)
-	}
-	if v := be.Uint32(b[4:]); v != stateVersion {
-		return s, fmt.Errorf("%w: another cuckoo saved it, with version %d of its form, not %d", ErrState, v, stateVersion)
-	}
-	if err := gob.NewDecoder(bytes.NewReader(b[stateHead:])).Decode(&s); err != nil {
-		return s, fmt.Errorf("%w: %w", ErrState, err)
-	}
-	return s, nil
-}
-
 type saved struct {
 	Card     string
 	Function int
@@ -253,28 +220,20 @@ func (f *Function) Save() ([]byte, error) {
 	if f.physical() {
 		s.Shared = &shared{c.flash.Contents, c.registers.State, c.gateway.State, c.off.Load(), c.speed, c.width}
 	}
-	b := bytes.NewBuffer(make([]byte, stateHead))
-	if err := gob.NewEncoder(b).Encode(s); err != nil {
-		return nil, err
-	}
-	seal(b.Bytes(), stateVersion)
-	return b.Bytes(), nil
+	return state.Encode(stateVersion, s)
 }
-
-// ErrState is a saved state that is damaged, or not of this card, function or version.
-var ErrState = errors.New("a state that does not fit")
 
 // Load implements [vfiouser.Device]. What was saved takes the place of all that the card holds, its flash included.
 func (f *Function) Load(b []byte) error {
-	s, err := unseal(b)
-	if err != nil {
+	var s saved
+	if err := state.Decode(b, stateVersion, &s); err != nil {
 		return err
 	}
 	if name := f.card.name(); s.Card != name {
-		return fmt.Errorf("%w: it is of %q, and this is %q", ErrState, s.Card, name)
+		return fmt.Errorf("%w: it is of %q, and this is %q", state.Err, s.Card, name)
 	}
 	if s.Function != f.number {
-		return fmt.Errorf("%w: it is of function %d, and this is function %d", ErrState, s.Function, f.number)
+		return fmt.Errorf("%w: it is of function %d, and this is function %d", state.Err, s.Function, f.number)
 	}
 	if err := f.hca.Check(s.HCA); err != nil {
 		return err
@@ -293,7 +252,7 @@ func (f *Function) load(s *saved) error {
 	defer c.mu.Unlock()
 	if h := s.Shared; h != nil {
 		if len(c.registers.Misfits(h.Flash.Settings))+len(c.registers.Misfits(h.Registers.Current)) > 0 {
-			return fmt.Errorf("%w: it has settings that the card file does not allow", ErrState)
+			return fmt.Errorf("%w: it has settings that the card file does not allow", state.Err)
 		}
 		if err := c.flash.Replace(h.Flash); err != nil {
 			return err

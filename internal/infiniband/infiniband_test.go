@@ -90,7 +90,7 @@ func TestWhatIsNone(t *testing.T) {
 
 // The switch's side of the format has the same file, and the sum is to have who changes it here think of the one there.
 func TestDatagramsThatBothSidesHave(t *testing.T) {
-	const sum = "3e94fbf190d53351cf86e35b9199e576cef428795382dd740c8ab7d8d3a59a3e"
+	const sum = "6186d3331f18a525c9f7d1aa354ab20b82037924ecf6b9e3a81e44c490e02684"
 	file, err := os.ReadFile("testdata/datagrams.txt")
 	if err != nil {
 		t.Fatal(err)
@@ -122,6 +122,9 @@ func TestDatagramsThatBothSidesHave(t *testing.T) {
 		case p.Version != Version:
 			got = "another version"
 		case !known:
+		case p.Command == Waits || p.Command == Credit:
+			got = fmt.Sprintf("command %x bytes %016x guid %016x", uint32(p.Command), p.Total, sender)
+			again = Total(p.Command, p.Total, sender)
 		case p.Command != 0:
 			got = fmt.Sprintf("command %x guid %016x", uint32(p.Command), sender)
 			again = Link(p.Command, sender)
@@ -130,6 +133,16 @@ func TestDatagramsThatBothSidesHave(t *testing.T) {
 				be.Uint32(p.Payload[4:]), sender)
 			room := append(make([]byte, Room, Room+len(p.Payload)+Behind), p.Payload...)
 			again = p.Wrap(room, sender)
+			want := uint64(len(b) - guidSize)
+			if be.Uint32(p.Payload[4:])&(1<<24-1) <= 1 {
+				want = 0
+			}
+			if got := Counted(b); got != want {
+				t.Errorf("%s: it counts %d bytes, not %d", name, got, want)
+			}
+			if got := Size(p.Global != nil, len(p.Payload)); got != uint64(len(b)-guidSize) {
+				t.Errorf("%s: it has %d bytes, not %d", name, got, len(b)-guidSize)
+			}
 		}
 		if got != is {
 			t.Errorf("%s: it is %q, want %q", name, got, is)
@@ -138,7 +151,7 @@ func TestDatagramsThatBothSidesHave(t *testing.T) {
 			t.Errorf("%s: it is written as\n%x, want\n%x", name, again, b)
 		}
 	}
-	if want := map[string]int{"command": 5, "packet": 5, "another": 2, "none": 5}; !maps.Equal(kinds, want) {
+	if want := map[string]int{"command": 8, "packet": 5, "another": 2, "none": 8}; !maps.Equal(kinds, want) {
 		t.Errorf("the file has %v, want %v", kinds, want)
 	}
 }
@@ -147,9 +160,22 @@ func FuzzParse(f *testing.F) {
 	f.Add(Link(Connect, guid))
 	f.Add(wrap(&Route{To: 1}, packet))
 	f.Add(wrap(&Route{To: 1, Global: &Global{}}, packet))
+	f.Add(Total(Waits, 1<<40, guid))
+	f.Add(Total(Credit, NoLimit, guid))
+	f.Add(Link(Credit, guid))
 	f.Fuzz(func(t *testing.T, b []byte) {
 		p, known := Parse(b)
-		if !known || p.Command != 0 {
+		if !known {
+			return
+		}
+		if p.Command != 0 {
+			again, sender := Link(p.Command, be.Uint64(b[len(b)-guidSize:])), b[len(b)-guidSize:]
+			if p.Command >= Waits {
+				again = Total(p.Command, p.Total, be.Uint64(sender))
+			}
+			if q, known := Parse(again); !known || q.Command != p.Command || q.Total != p.Total || len(again) != len(b) {
+				t.Errorf("%+v is %+v", p, q)
+			}
 			return
 		}
 		again, known := Parse(wrap(&p.Route, string(p.Payload)))

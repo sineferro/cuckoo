@@ -21,10 +21,11 @@ import (
 	"github.com/sineferro/cuckoo/internal/image"
 	"github.com/sineferro/cuckoo/internal/image/imagetest"
 	"github.com/sineferro/cuckoo/internal/pci"
+	"github.com/sineferro/cuckoo/internal/pcitext"
 	"github.com/sineferro/cuckoo/internal/vfiouser"
 )
 
-var le = binary.LittleEndian
+var le, be = binary.LittleEndian, binary.BigEndian
 
 // adapter keeps the order of what is asked of it, and the last word that was written, which it shows at 0x1fc.
 type adapter struct {
@@ -297,7 +298,7 @@ func TestImagesAreReadOnce(t *testing.T) {
 
 func TestLinkFault(t *testing.T) {
 	r := start(t, t.TempDir()).attach()
-	if err := r.SetLink(Link{3, 8}); err != nil {
+	if err := r.SetLink(pcitext.Link{Speed: 3, Width: 8}); err != nil {
 		t.Fatal(err)
 	}
 	r.PowerCycle() // which mends no slot
@@ -306,18 +307,18 @@ func TestLinkFault(t *testing.T) {
 			t.Errorf("function %d: %#x", n, got)
 		}
 	}
-	for _, c := range []Link{{6, 0}, {0, 3}, {0, 32}, {-1, 0}} {
-		if err := r.SetLink(c); !errors.Is(err, ErrFault) {
+	for _, c := range []pcitext.Link{{Speed: 6}, {Width: 3}, {Width: 32}, {Speed: -1}} {
+		if err := r.SetLink(c); !errors.Is(err, pcitext.ErrFault) {
 			t.Error(c, err)
 		}
 	}
-	if s := r.Status(); s.Link != (Link{3, 8}) || s.Degraded != s.Link {
+	if s := r.Status(); s.Link != (pcitext.Link{Speed: 3, Width: 8}) || s.Degraded != s.Link {
 		t.Errorf("%+v", s)
 	}
-	if err := r.SetLink(Link{5, 4}); err != nil {
+	if err := r.SetLink(pcitext.Link{Speed: 5, Width: 4}); err != nil {
 		t.Fatal(err)
 	}
-	if s := r.Status(); s.Link != (Link{5, 4}) || s.Degraded != (Link{0, 4}) {
+	if s := r.Status(); s.Link != (pcitext.Link{Speed: 5, Width: 4}) || s.Degraded != (pcitext.Link{Width: 4}) {
 		t.Errorf("with the best speed: %+v", s)
 	}
 }

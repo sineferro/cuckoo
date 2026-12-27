@@ -443,6 +443,11 @@ func (n *NIC) managed(a *infiniband.Packet, h *transport.Header, mad []byte) boo
 		way.Bits = a.To ^ l.lid() // whoever asked one of the port's LIDs hears from that
 	}
 	f := n.functions[0]
-	f.launch(&way, subnet, len(append(to.Append(f.buffer(), madSize), out...)))
+	packet := append(to.Append(f.buffer(), madSize), out...)
+	if to.Pair > management && !n.fits(&way, len(packet)) { // it has no queue to wait in, and who asked will ask again
+		f.state.Vport.Dropped++
+		return true
+	}
+	f.launch(&way, subnet, len(packet))
 	return true
 }

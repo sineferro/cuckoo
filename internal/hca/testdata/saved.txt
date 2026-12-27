@@ -1,4 +1,4 @@
-version 8
+version 9
 hca.Boot.Firmware image.Version
 hca.Boot.InfiniBand bool
 hca.address.IP [16]uint8
@@ -20,6 +20,9 @@ hca.completionQueue.Notified uint32
 hca.completionQueue.Produced uint32
 hca.completionQueue.Ring hca.ring
 hca.completionQueue.Solicited bool
+hca.credits.Limited bool
+hca.credits.May uint64
+hca.credits.Sent uint64
 hca.eventQueue.Armed bool
 hca.eventQueue.Consumed uint32
 hca.eventQueue.Context []uint8
@@ -50,6 +53,7 @@ hca.late.Due uint64
 hca.late.Frame []uint8
 hca.link.Asked bool
 hca.link.Changes uint16
+hca.link.Credits hca.credits
 hca.link.GUIDs [8]uint64
 hca.link.Heard uint64
 hca.link.Info [64]uint8

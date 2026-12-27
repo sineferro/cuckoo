@@ -59,6 +59,8 @@ fails where a page is not what the code gives.
 | [cli.md](reference/cli.md), [exit-codes.md](reference/exit-codes.md) | `cmd/cuckoo` |
 | [card-file.md](reference/card-file.md) | `internal/cardfile` |
 | [operator-api.json](reference/operator-api.json) | `internal/control` |
+| [listed-device-file.md](reference/listed-device-file.md) | `internal/listedfile` |
+| [listed-device-api.json](reference/listed-device-api.json) | `internal/control` |
 | [pib-cli.md](reference/pib-cli.md), [pib-exit-codes.md](reference/pib-exit-codes.md) | `cmd/cuckoo-pib` |
 | [guest-cards-file.md](reference/guest-cards-file.md) | `internal/guest` |
 
@@ -98,7 +100,7 @@ of a release's two architectures. Nothing of ours relies on `latest`: files that
 package at GitHub can stop it:
 
 ```sh
-docker logout ghcr.io && docker pull ghcr.io/sineferro/cuckoo:v0.1.0
+docker logout ghcr.io && docker pull ghcr.io/sineferro/cuckoo:v0.2.0
 ```
 
 **Attestations** say which workflow made a file, of which commit. The programs, packages, SBOMs, checksums and the image have
@@ -106,7 +108,7 @@ them, once the repository is public. GitHub keeps them, and nothing of them is i
 
 ```sh
 gh attestation verify cuckoo-linux-amd64 --repo sineferro/cuckoo
-gh attestation verify oci://ghcr.io/sineferro/cuckoo:v0.1.0 --repo sineferro/cuckoo
+gh attestation verify oci://ghcr.io/sineferro/cuckoo:v0.2.0 --repo sineferro/cuckoo
 ```
 
 **Each program has its list of modules**, `scripts/release-modules-cuckoo.txt` and `scripts/release-modules-cuckoo-pib.txt`.

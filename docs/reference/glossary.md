@@ -12,6 +12,7 @@ Words as cuckoo uses them. [names.md](../names.md) has what Linux's driver calls
 | Cold start | The card gets power, and starts with the new settings and firmware |
 | Completion | What the card writes to tell a driver that a request is done |
 | Control socket | A Unix socket with the operator API. [Its guide](../guides/control.md) |
+| Credit | How many bytes an InfiniBand port may have sent in all, as a switch with a limit tells it |
 | Doorbell | A write to the BAR by which a driver tells that there is work |
 | Fabric | InfiniBand ports with their switches and a subnet manager |
 | Family | What the cards of a generation have in common: `connectx-7` or `connectx-8` |
@@ -26,6 +27,7 @@ Words as cuckoo uses them. [names.md](../names.md) has what Linux's driver calls
 | Invented | What was made up, as no public source says it. [The list](../stand-ins.md) |
 | Key | What names a part of the machine's memory for RDMA |
 | Level | Not used here. In roost and tyto it is the version of a controller's firmware, and in flightpath and parliament how far up a switch is in its network |
+| Listed device | A device that a machine lists and that does nothing. [Its guide](../guides/listed-device.md) |
 | Machine | The virtual machine that the card is in. In tyto it is the simulated server |
 | MAD | A management datagram of InfiniBand |
 | Operator API | The calls by which a person or a program looks at the card and breaks it: [the document](operator-api.json) |

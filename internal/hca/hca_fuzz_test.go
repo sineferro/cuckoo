@@ -185,6 +185,8 @@ func FuzzFabric(f *testing.F) {
 	h.Pair, h.QKey = 1, management<<16|1<<31
 	f.Add(around(infiniband.Route{To: ownLID, Global: &infiniband.Global{}}, h, make([]byte, madSize)))
 	f.Add(command(infiniband.Shutdown))
+	f.Add(infiniband.Total(infiniband.Credit, 100, ownGUID))
+	f.Add(infiniband.Total(infiniband.Waits, 100, ownGUID))
 	f.Fuzz(func(t *testing.T, b []byte) {
 		d := newLab(t).infiniband(t).active()
 		special := d.pair(kindManagement).over(0)

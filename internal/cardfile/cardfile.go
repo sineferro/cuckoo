@@ -5,7 +5,6 @@ package cardfile
 
 import (
 	"cmp"
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -21,6 +20,7 @@ import (
 
 	"github.com/sineferro/cuckoo/internal/hca"
 	"github.com/sineferro/cuckoo/internal/image"
+	"github.com/sineferro/cuckoo/internal/pcitext"
 	"github.com/sineferro/cuckoo/internal/yamlfile"
 )
 
@@ -93,7 +93,7 @@ type PCI struct {
 		// The lanes of the link at best.
 		Width int `yaml:"width"`
 		// The transfer rate of the link at best: `2.5GT/s`, `5GT/s`, `8GT/s`, `16GT/s`, `32GT/s` or `64GT/s`.
-		Speed Speed `yaml:"speed"`
+		Speed speed `yaml:"speed"`
 	} `yaml:"maxLink"`
 }
 
@@ -121,7 +121,7 @@ type Unit struct {
 type Family struct {
 	Hardware uint16 // the chip, as its registers name it
 	Firmware uint16 // the major version of all of its firmware
-	MaxSpeed Speed
+	MaxSpeed speed
 }
 
 var families = map[string]Family{
@@ -137,11 +137,7 @@ const (
 
 var (
 	versionForm   = regexp.MustCompile(`^(\d{1,3})\.(\d{1,2})\.(\d{1,4})$`)
-	idForm        = regexp.MustCompile(`^([0-9a-f]{4}):([0-9a-f]{4})$`)
-	byteForm      = regexp.MustCompile(`^[0-9a-f]{2}$`)
 	portSpeedForm = regexp.MustCompile(`^([1-9]\d{0,3})Gb/s$`)
-	addressForm   = regexp.MustCompile(`^[0-9a-f]{2}(:[0-9a-f]{2})*$`)
-	keyForm       = regexp.MustCompile(`^[A-Z][A-Z0-9]$`)
 )
 
 type version struct{ image.Version }
@@ -165,49 +161,15 @@ func (d *date) UnmarshalYAML(n *yaml.Node) (err error) {
 	return nil
 }
 
-type id struct{ Vendor, Device uint16 }
+// What a card has as other PCI devices do. The names are for the reference, which reads this file.
+type (
+	id       = pcitext.ID
+	revision = pcitext.Revision
+	speed    = pcitext.Speed
 
-func (i *id) UnmarshalYAML(n *yaml.Node) error {
-	m := idForm.FindStringSubmatch(n.Value)
-	if m == nil {
-		return fmt.Errorf("line %d: %q is not a vendor and a number in small letters, such as 15b3:1021", n.Line, n.Value)
-	}
-	part := func(i int) uint16 { p, _ := strconv.ParseUint(m[i], 16, 16); return uint16(p) }
-	*i = id{part(1), part(2)}
-	return nil
-}
-
-type revision uint8
-
-func (r *revision) UnmarshalYAML(n *yaml.Node) error {
-	if !byteForm.MatchString(n.Value) {
-		return fmt.Errorf("line %d: %q is not two hexadecimal digits in small letters, such as 00", n.Line, n.Value)
-	}
-	v, err := strconv.ParseUint(n.Value, 16, 8)
-	*r = revision(v)
-	return err
-}
-
-// Speed is a generation of PCI Express, which is written as its transfer rate.
-type Speed int
-
-var speeds = []string{"", "2.5GT/s", "5GT/s", "8GT/s", "16GT/s", "32GT/s", "64GT/s"}
-
-// Speeds are all of them as they are written, the slowest first.
-func Speeds() []string { return slices.Clone(speeds[1:]) }
-
-// ParseSpeed is the speed that is written so, or 0.
-func ParseSpeed(s string) Speed { return Speed(max(slices.Index(speeds, s), 0)) }
-
-func (s Speed) String() string { return speeds[s] }
-
-// UnmarshalYAML reads it from the file.
-func (s *Speed) UnmarshalYAML(n *yaml.Node) error {
-	if *s = ParseSpeed(n.Value); *s == 0 {
-		return fmt.Errorf("line %d: %q is none of %s", n.Line, n.Value, strings.Join(speeds[1:], ", "))
-	}
-	return nil
-}
+	// GUID is the fixed name of a port.
+	GUID = pcitext.GUID
+)
 
 // PortSpeed is that of a port, in Gbit/s.
 type PortSpeed int
@@ -223,69 +185,23 @@ func (s *PortSpeed) UnmarshalYAML(n *yaml.Node) error {
 	return err
 }
 
-// MAC is an address of Ethernet. It and GUID are values of options too.
+// MAC is an address of Ethernet. It is a value of options too.
 type MAC uint64
 
 // Set takes the address as it is written.
 func (m *MAC) Set(s string) error {
-	v, err := address(s, 6, "six bytes in small letters, such as 02:00:00:00:00:0a")
+	v, err := pcitext.Address(s, 6, "six bytes in small letters, such as 02:00:00:00:00:0a")
 	*m = MAC(v)
 	return err
 }
 
-func (m *MAC) String() string { return written(uint64(*m), 6) }
+func (m *MAC) String() string { return pcitext.Written(uint64(*m), 6) }
 
 // Type is what the help calls it.
 func (*MAC) Type() string { return "address" }
 
 // UnmarshalYAML reads it from the file.
-func (m *MAC) UnmarshalYAML(n *yaml.Node) error { return at(n, m.Set(n.Value)) }
-
-// GUID is the fixed name of a port.
-type GUID uint64
-
-// Set takes the GUID as it is written.
-func (g *GUID) Set(s string) error {
-	v, err := address(s, 8, "eight bytes in small letters, such as 02:00:00:03:00:00:00:0a")
-	*g = GUID(v)
-	return err
-}
-
-func (g *GUID) String() string { return written(uint64(*g), 8) }
-
-// Type is what the help calls it.
-func (*GUID) Type() string { return "guid" }
-
-// UnmarshalYAML reads it from the file.
-func (g *GUID) UnmarshalYAML(n *yaml.Node) error { return at(n, g.Set(n.Value)) }
-
-func at(n *yaml.Node, err error) error {
-	if err != nil {
-		return fmt.Errorf("line %d: %w", n.Line, err)
-	}
-	return nil
-}
-
-// written is an address as address reads it, and nothing for none.
-func written(v uint64, size int) string {
-	if v == 0 {
-		return ""
-	}
-	b := binary.BigEndian.AppendUint64(nil, v)
-	return strings.ReplaceAll(fmt.Sprintf("% x", b[8-size:]), " ", ":")
-}
-
-// address reads one of so many bytes, of which want says how they are written. All zeros stand for none here.
-func address(s string, size int, want string) (uint64, error) {
-	if !addressForm.MatchString(s) || len(s) != 3*size-1 {
-		return 0, fmt.Errorf("%q is not %s", s, want)
-	}
-	v, err := strconv.ParseUint(strings.ReplaceAll(s, ":", ""), 16, 64)
-	if err == nil && v == 0 {
-		err = fmt.Errorf("%q is nobody's: it is all zeros", s)
-	}
-	return v, err
-}
+func (m *MAC) UnmarshalYAML(n *yaml.Node) error { return pcitext.At(n, m.Set(n.Value)) }
 
 // Read reads a card file, and tells all that is wrong with it. What the unit given has wins over the file's.
 func Read(path string, unit Unit) (Card, Family, error) {
@@ -294,6 +210,11 @@ func Read(path string, unit Unit) (Card, Family, error) {
 		return Card{}, Family{}, err
 	}
 	defer file.Close()
+	return From(file, path, unit)
+}
+
+// From reads a card file that is open already, whose path is for what is wrong with it.
+func From(file io.Reader, path string, unit Unit) (Card, Family, error) {
 	c, f, errs := parse(file, unit)
 	for i, err := range errs {
 		errs[i] = yamlfile.At(path, err)
@@ -319,17 +240,9 @@ func parse(r io.Reader, unit Unit) (c Card, f Family, errs []error) {
 }
 
 // check names a place as yamlfile does.
-func (c *Card) check(f Family) (errs []error) {
-	need := func(ok bool, format string, args ...any) {
-		if !ok {
-			errs = append(errs, fmt.Errorf(format, args...))
-		}
-	}
-	text := func(name, s string, most int) {
-		plain := strings.IndexFunc(s, func(r rune) bool { return r < ' ' || r > '~' }) < 0
-		need(s != "" && len(s) <= most && plain, "%s: wants 1 to %d plain characters", name, most)
-	}
-	const field = 255
+func (c *Card) check(f Family) (errs pcitext.Mistakes) {
+	need, text := errs.Need, errs.Text
+	const field = pcitext.MaxField
 	text("/name", c.Name, 64)
 	text("/description", c.Description, 255)
 	text("/partNumber", c.PartNumber, field)
@@ -337,20 +250,15 @@ func (c *Card) check(f Family) (errs []error) {
 	text("/firmware/psid", c.Firmware.PSID, 16)
 	total := 0
 	for i, v := range c.VPD {
-		need(keyForm.MatchString(v.Key), "/vpd/%d/key: a key is two capitals or digits", i)
-		text(fmt.Sprintf("/vpd/%d/value", i), v.Value, field)
+		errs.Field(fmt.Sprintf("/vpd/%d", i), v.Key, v.Value)
 		total += len(v.Value)
 	}
-	need(total < 16<<10, "/vpd: too much for its place")
+	errs.Fields("/vpd", total)
 	need(c.PCI.ID.Vendor != 0 && c.PCI.ID.Device != 0, "/pci/id: wants a vendor and a device")
 	need(c.PCI.Subsystem != id{}, "/pci/subsystem: wants a vendor and a number")
 	link := c.PCI.MaxLink
 	need(link.Speed >= 1 && link.Speed <= f.MaxSpeed, "/pci/maxLink/speed: wants one, up to %s", f.MaxSpeed)
-	switch link.Width {
-	case 1, 2, 4, 8, 16:
-	default:
-		need(false, "/pci/maxLink/width: wants 1, 2, 4, 8 or 16")
-	}
+	need(pcitext.HasWidth(link.Width), "/pci/maxLink/width: wants 1, 2, 4, 8 or 16")
 	need(c.Firmware.Version.Major == f.Firmware, "/firmware/version: this family has %d", f.Firmware)
 	need(!c.Firmware.Built.IsZero(), "/firmware/built: wants a date")
 	need(c.Port.Type == Ethernet || c.Port.Type == InfiniBand, "/port/type: wants %s or %s", Ethernet, InfiniBand)

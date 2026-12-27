@@ -38,8 +38,16 @@ the major version of its firmware. A file that said it otherwise would describe 
 **The program that serves a function knows no card.** `internal/vfiouser` speaks the protocol, and asks a `Device` for the rest.
 So the protocol is tested without a card, and the card without QEMU.
 
-**The ConnectX family is the first, and others may follow.** Until one does, the card file, the settings and the operator API are
-that family's, and do not pretend to be for any device: what two kinds have in common shows only when there is a second.
+**The ConnectX family is the first, and others may follow.** The card file, the settings and the operator API are that family's,
+and do not pretend to be for any device.
+
+**A second kind is a model of its own.** The listed device has a file with keys of its own, and a document of its API. It shares
+with the network card what both really have: the configuration space, how numbers and links are written, the acts of the bus, and
+the form of a saved state. An option or an act of the other kind is refused, and does not do nothing.
+
+**It is called a listed device, and not a GPU.** Being listed is all that it does. The name of a GPU would promise that a driver
+of one may work, and nothing in the program is about GPUs: the class and the numbers in the file say what it passes for. So it
+does for an accelerator or a storage controller too.
 
 ## The threat model
 
@@ -62,7 +70,8 @@ always.
 seconds, which a busy disk can. The price is that a crash of the computer may damage the card's state, which is made new by
 deleting it. A crash of the program does not.
 
-**A saved state is of one version alone.** Another is refused, and not converted: a snapshot is a test's, and is made anew.
+**A saved state is not converted.** One of another version is refused, as a snapshot is a test's, and is made anew. The adapter
+reads the version before its own too, where what that lacks is right as zeros: a port without a limit.
 
 **One line of JSON says that it serves.** Whoever starts it waits for that, and not for files to appear. It comes once all
 sockets are there.
@@ -99,6 +108,17 @@ switch can be written from [that](../third_party/pib/WIRE.md).
 
 **The errors of PCI Express stay in the registers.** vfio-user has no message for a root port, so the guest's kernel does not hear
 of one.
+
+**A card without a credit waits in its queue pairs.** InfiniBand holds a packet back before it leaves, so nothing is lost for want
+of room. Here a packet is not even made: its request stays in the program's queue, which fills up as a real one does, and what
+waits takes no memory. Dropping it would leave the rest to the connections, which send again after a time and end when that
+happens too often.
+
+**Who waits goes on with the rest of its turn.** Credits come in pieces of any size. If a pair that ran out of them went behind
+the others, or began a new turn, its share would hang on that size.
+
+**The answer to a manager's question does not wait.** Where it needs a credit, as who asked did not use queue pair 1, and there is
+none, it is dropped. It has no queue, and whoever asks for counters asks again.
 
 **The wait for a lost packet is 16 ms at least**, whatever the program chose, for a machine whose processors have other work.
 

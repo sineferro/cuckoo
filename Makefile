@@ -47,6 +47,8 @@ fuzz:
 	$(GO) test -run '^$$' -fuzz '^FuzzRequests$$' -fuzztime $(FUZZTIME) -fuzzminimizetime 20x ./internal/hca
 	$(GO) test -run '^$$' -fuzz '^FuzzLoad$$' -fuzztime $(FUZZTIME) -fuzzminimizetime 20x ./internal/hca
 	$(GO) test -run '^$$' -fuzz '^FuzzLoad$$' -fuzztime $(FUZZTIME) -fuzzminimizetime 20x ./internal/device
+	$(GO) test -run '^$$' -fuzz '^FuzzLoad$$' -fuzztime $(FUZZTIME) -fuzzminimizetime 20x ./internal/listed
+	$(GO) test -run '^$$' -fuzz '^FuzzFile$$' -fuzztime $(FUZZTIME) ./internal/listedfile
 	$(GO) test -run '^$$' -fuzz '^FuzzPairs$$' -fuzztime $(FUZZTIME) -fuzzminimizetime 20x ./internal/hca
 	$(GO) test -run '^$$' -fuzz '^FuzzFabric$$' -fuzztime $(FUZZTIME) -fuzzminimizetime 20x ./internal/hca
 	$(GO) test -run '^$$' -fuzz '^FuzzParse$$' -fuzztime $(FUZZTIME) ./internal/infiniband
@@ -89,7 +91,7 @@ syntax:
 ## reference: docs/reference, of the code. The tests fail where it is not what this writes
 reference:
 	$(GO) test -count=1 -run '^TestReference$$' ./cmd/cuckoo ./cmd/cuckoo-pib ./internal/cardfile ./internal/control \
-		./internal/guest -update
+		./internal/guest ./internal/listedfile -update
 
 ## check: the checks that need no container and no virtual machine. With COUNT=1 the tests run again, as they do in CI
 check: build lint cross spdx syntax test race test-pib test-modes dist
@@ -103,6 +105,8 @@ bin:
 e2e: bin
 	python3 e2e/tools.py
 	python3 e2e/infiniband.py
+	python3 e2e/listed.py
+	python3 e2e/bluefield.py
 	python3 e2e/lifetimes.py
 	python3 e2e/faults.py
 	python3 e2e/snapshots.py

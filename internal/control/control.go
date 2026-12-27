@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// Package control serves the operator API of a card, by which a person or a program looks at it and breaks it: HTTP over a Unix
-// socket. It decides nothing. The table in calls.go is all that the API has, and api.go makes the calls and their document of it.
+// Package control serves the operator API of a card or a listed device, by which a person or a program looks at it and breaks
+// it: HTTP over a Unix socket. It decides nothing. The tables in calls.go and listed.go are all that the API has, and api.go
+// makes the calls and their document of it.
 package control
 
 import (
@@ -13,6 +14,7 @@ import (
 
 	"github.com/sineferro/cuckoo/internal/device"
 	"github.com/sineferro/cuckoo/internal/hca"
+	"github.com/sineferro/cuckoo/internal/listed"
 )
 
 // What one client can take, and all together. A client that is one too many waits until another goes, which one that does nothing
@@ -30,8 +32,17 @@ const (
 
 // Serve answers all who come, until the listener closes.
 func Serve(l net.Listener, c *device.Card, n *hca.NIC, log *slog.Logger) error {
+	return serve(l, handler(c, n, log), log)
+}
+
+// ServeListed is Serve for a listed device.
+func ServeListed(l net.Listener, d *listed.Device, log *slog.Logger) error {
+	return serve(l, listedHandler(d, log), log)
+}
+
+func serve(l net.Listener, h http.Handler, log *slog.Logger) error {
 	s := &http.Server{
-		Handler: handler(c, n, log), MaxHeaderBytes: maxHeader, ReadHeaderTimeout: headerIn, ReadTimeout: callIn,
+		Handler: h, MaxHeaderBytes: maxHeader, ReadHeaderTimeout: headerIn, ReadTimeout: callIn,
 		WriteTimeout: answerIn, IdleTimeout: idleFor, ErrorLog: slog.NewLogLogger(log.Handler(), slog.LevelWarn),
 	}
 	defer s.Close()

@@ -29,6 +29,10 @@ How data goes through the card beside QEMU. [Architecture](architecture.md) has 
 The worker does at most 64 requests of a queue or 16 packets of a queue pair before others have their turn, and stops while the
 cable's queue is more than half full. The function that filled it is behind the others the next time.
 
+An InfiniBand port whose switch has a limit also needs a credit for each packet, which `fits` looks at before the packet is made.
+Without one the queue pair keeps it, and has the rest of its turn when there are more credits. All others whose packets leave the
+port wait behind it.
+
 ## A frame that comes
 
 1. A goroutine reads it from the socket, and waits while the card is busy. So frames wait in the kernel then, where the other end

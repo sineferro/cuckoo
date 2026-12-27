@@ -24,14 +24,19 @@ func IsGroup(lid uint16) bool { return lid >= Multicast && lid != Permissive }
 // Command is one of the link.
 type Command uint32
 
-// The commands. A port connects and disconnects, and the rest is the switch's.
+// The commands. A port connects, disconnects and says that it waits for credits, and the rest is the switch's.
 const (
 	Connect Command = 1 + iota
 	Connected
 	Disconnect
 	Disconnected
 	Shutdown
+	Waits  // with how much the port has sent
+	Credit // with how much it may have sent
 )
+
+// NoLimit is the total of a Credit that sets none.
+const NoLimit = 1<<64 - 1
 
 // Address is a GID.
 type Address = [16]byte
@@ -57,6 +62,7 @@ const (
 	baseSize   = 12 // of the header that each packet starts with
 	checkSize  = 4  // the invariant CRC's place, where nobody has one
 	guidSize   = 8  // the sender's, in the place of the variant CRC
+	totalSize  = 8  // of the commands about credits
 
 	// Room is what has to be free before a packet, and Behind after it.
 	Room   = localSize + globalSize
@@ -104,10 +110,39 @@ func Link(c Command, guid uint64) []byte {
 	return be.AppendUint64(be.AppendUint32(b, uint32(c)), guid)
 }
 
+// Total is a datagram with a command about credits.
+func Total(c Command, total, guid uint64) []byte {
+	b := Link(c, total)
+	b[7] += totalSize / 4
+	return be.AppendUint64(b, guid)
+}
+
+// Size is what a packet counts of the credits, from its base header on: all but the sender's GUID.
+func Size(global bool, packet int) uint64 {
+	if global {
+		packet += globalSize
+	}
+	return uint64(localSize + packet + checkSize) //nolint:gosec // it is no less than 0
+}
+
+// Counted is what one that Wrap has made counts. One for management counts nothing.
+func Counted(b []byte) uint64 {
+	const lastManager, pairMask = 1, 1<<24 - 1
+	base := localSize
+	if b[3]&3 == withGRH {
+		base += globalSize
+	}
+	if be.Uint32(b[base+4:])&pairMask <= lastManager {
+		return 0
+	}
+	return uint64(len(b) - guidSize)
+}
+
 // Packet is a datagram that has come: a command, or a packet and what was around it.
 type Packet struct {
 	Version byte // in another than ours nothing else is told
 	Command Command
+	Total   uint64 // of one about credits
 	Route
 	Header  []byte // the global one as it came, or nil
 	Payload []byte // from the base header on
@@ -126,8 +161,15 @@ func Parse(b []byte) (p Packet, known bool) {
 	rest := b[localSize:size]
 	switch b[3] & 3 {
 	case noTransport:
-		p.Command = Command(be.Uint32(rest))
-		return p, len(rest) == 4 && p.Command >= Connect && p.Command <= Shutdown
+		p.Command, rest = Command(be.Uint32(rest)), rest[4:]
+		if p.Command == Waits || p.Command == Credit {
+			if len(rest) != totalSize {
+				return p, false
+			}
+			p.Total = be.Uint64(rest)
+			return p, true
+		}
+		return p, len(rest) == 0 && p.Command >= Connect && p.Command <= Shutdown
 	case withGRH:
 		if len(rest) < globalSize {
 			return p, false

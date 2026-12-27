@@ -12,7 +12,7 @@ import (
 
 var full = Function{
 	Vendor: 0x15b3, Device: 0x1021, SubsystemVendor: 0x15b3, Subsystem: 0x40, Revision: 1, Class: 0x020000,
-	BAR: 32 << 20, Vectors: 64, Speed: 5, Width: 16, Serial: 0x0011223344556677,
+	BARs: []BAR{{32 << 20, true, true}}, Vectors: 64, Speed: 5, Width: 16, Serial: 0x0011223344556677,
 	VPD: VPD("A card", []Field{{"PN", "P-1"}, {"SN", "S-1"}}), VendorSpecific: true,
 	VFs: &VFs{Count: 8, Device: 0x101e, BAR: 2 << 20},
 }
@@ -89,6 +89,32 @@ func TestRegisters(t *testing.T) {
 		if got := s.get(c.at, c.n); got != c.after {
 			t.Errorf("%s: %#x after a write, want %#x", c.name, got, c.after)
 		}
+	}
+}
+
+// A range tells its size by the bits that take no write, and its kind by the lowest four.
+func TestRanges(t *testing.T) {
+	few := full
+	few.BARs = []BAR{{Size: 16 << 20}, {64 << 30, true, true}, {},
+		{Size: 4 << 10, Prefetchable: true}, {Size: 8 << 10, Wide: true}}
+	s := New(few)
+	for i, c := range []struct{ before, after uint32 }{
+		{0, 0xff000000}, {0xc, 0xc}, {0, 0xfffffff0}, {8, 0xfffff008}, {4, 0xffffe004}, {0, 0xffffffff},
+	} {
+		at := 0x10 + 4*i
+		before := s.get(at, 4)
+		if s.put(at, 4, 0xffffffff); before != c.before || s.get(at, 4) != c.after {
+			t.Errorf("register %d: %#x, and %#x after a write", i, before, s.get(at, 4))
+		}
+	}
+}
+
+// Without vectors there is no table for them, which would be in a range that may not be there.
+func TestNoInterrupts(t *testing.T) {
+	few := full
+	few.Vectors = 0
+	if plain, _ := walk(t, New(few)); !reflect.DeepEqual(plain, []uint32{0x10, 3, 9, 1}) {
+		t.Errorf("%x", plain)
 	}
 }
 

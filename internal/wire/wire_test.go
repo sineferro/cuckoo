@@ -72,7 +72,7 @@ func TestBothWays(t *testing.T) {
 	}
 }
 
-// A word of the link that nobody takes is no frame that was lost.
+// A word of the link that nobody takes is no frame that was lost. It never overtakes one, as it may tell what has been sent.
 func TestSignal(t *testing.T) {
 	dir := t.TempDir()
 	open := func(local, remote string) *Wire {
@@ -96,7 +96,16 @@ func TestSignal(t *testing.T) {
 	if !a.Connected() {
 		t.Fatal("not connected")
 	}
-	if a.Signal([]byte("somebody")); string(<-b.Frames()) != "somebody" {
+	for range 100 {
+		a.Send([]byte("a frame"))
+	}
+	a.Signal([]byte("somebody"))
+	for range 100 {
+		if got := string(<-b.Frames()); got != "a frame" {
+			t.Fatal("before the frames came", got)
+		}
+	}
+	if string(<-b.Frames()) != "somebody" {
 		t.Error("another word came")
 	}
 }

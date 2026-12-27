@@ -1,0 +1,698 @@
+{
+  "components": {
+    "schemas": {
+      "EmptyBody": {
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "ErrorBody": {
+        "additionalProperties": false,
+        "properties": {
+          "error": {
+            "description": "The error, by its name.",
+            "enum": [
+              "receiver-error",
+              "bad-tlp",
+              "bad-dllp",
+              "replay-rollover",
+              "replay-timeout",
+              "data-link",
+              "surprise-down",
+              "poisoned-tlp",
+              "flow-control",
+              "completion-timeout",
+              "completer-abort",
+              "unexpected-completion",
+              "receiver-overflow",
+              "malformed-tlp",
+              "ecrc",
+              "unsupported-request"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "error"
+        ],
+        "type": "object"
+      },
+      "Link": {
+        "properties": {
+          "speed": {
+            "description": "The transfer rate that the link of PCI Express runs at.",
+            "enum": [
+              "2.5GT/s",
+              "5GT/s",
+              "8GT/s",
+              "16GT/s",
+              "32GT/s",
+              "64GT/s"
+            ],
+            "type": "string"
+          },
+          "width": {
+            "description": "The lanes that it runs at.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "speed",
+          "width"
+        ],
+        "type": "object"
+      },
+      "LinkBody": {
+        "additionalProperties": false,
+        "properties": {
+          "speed": {
+            "description": "The transfer rate of a generation of PCI Express. Without it, the best.",
+            "enum": [
+              "2.5GT/s",
+              "5GT/s",
+              "8GT/s",
+              "16GT/s",
+              "32GT/s",
+              "64GT/s"
+            ],
+            "type": "string"
+          },
+          "width": {
+            "description": "The lanes. Without it, the best.",
+            "enum": [
+              1,
+              2,
+              4,
+              8,
+              16
+            ],
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "LinkFault": {
+        "properties": {
+          "speed": {
+            "description": "The transfer rate that was asked for, if it is not the best.",
+            "enum": [
+              "2.5GT/s",
+              "5GT/s",
+              "8GT/s",
+              "16GT/s",
+              "32GT/s",
+              "64GT/s"
+            ],
+            "type": "string"
+          },
+          "width": {
+            "description": "The lanes that were asked for, if they are not the best.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "ListedFaults": {
+        "properties": {
+          "cardFallOff": {
+            "description": "Whether the device fell off the bus.",
+            "type": "boolean"
+          },
+          "cardLink": {
+            "$ref": "#/components/schemas/LinkFault"
+          }
+        },
+        "type": "object"
+      },
+      "ListedStatus": {
+        "properties": {
+          "attached": {
+            "description": "Whether a machine has the device. Without one it has no power.",
+            "type": "boolean"
+          },
+          "faults": {
+            "$ref": "#/components/schemas/ListedFaults"
+          },
+          "name": {
+            "description": "The name of the device, of its file.",
+            "type": "string"
+          },
+          "pci": {
+            "$ref": "#/components/schemas/PciBus"
+          },
+          "unit": {
+            "$ref": "#/components/schemas/ListedUnit"
+          }
+        },
+        "required": [
+          "name",
+          "unit",
+          "attached",
+          "pci",
+          "faults"
+        ],
+        "type": "object"
+      },
+      "ListedUnit": {
+        "properties": {
+          "pciSerialNumber": {
+            "description": "That of PCI Express, eight bytes, if it has one.",
+            "type": "string"
+          },
+          "serialNumber": {
+            "description": "The board's serial number.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "serialNumber"
+        ],
+        "type": "object"
+      },
+      "PciBus": {
+        "properties": {
+          "link": {
+            "$ref": "#/components/schemas/Link"
+          }
+        },
+        "required": [
+          "link"
+        ],
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "description": "The operator API of a listed device: one that a machine lists and that does nothing. `cuckoo serve --listen unix:PATH` serves it over a Unix socket, which only its user and root can open: whoever can open it needs no token. [The guide](https://github.com/sineferro/cuckoo/blob/main/docs/guides/listed-device.md) has examples. The calls are those of a network card's API that are of the bus, and it has none of the others.\n\nA body may have no members but those that are here, and one that is null counts as left out. An answer may have members that this document does not. A refusal is `{\"reason\": \"...\"}` with a fixed word, and has changed nothing. It may have a `detail` for a person, whose text may change. Beside those of each call, a path that the API does not have is answered with 404 `no-route`, and a method that a path does not take with 405 `no-method`.",
+    "license": {
+      "identifier": "Apache-2.0",
+      "name": "Apache-2.0"
+    },
+    "title": "cuckoo operator API of a listed device",
+    "version": "v0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/v0/card/error": {
+      "post": {
+        "description": "The error is recorded in the registers of the device, until the guest clears it or the device loses power.",
+        "operationId": "card-error",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "example": {
+                "error": "bad-tlp"
+              },
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "It is done. There is no body."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "detail": {
+                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
+                      "type": "string"
+                    },
+                    "reason": {
+                      "description": "Why it came to nothing, a fixed word.",
+                      "enum": [
+                        "bad-body"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "reason"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Bad Request, with one of these reasons:\n\n- `bad-body`: The body is not as this document has it: a member is missing, unknown, of another type, or has a value that is out of its range."
+          },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "detail": {
+                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
+                      "type": "string"
+                    },
+                    "reason": {
+                      "description": "Why it came to nothing, a fixed word.",
+                      "enum": [
+                        "too-late"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "reason"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Request Timeout, with one of these reasons:\n\n- `too-late`: The body did not come within 5 seconds."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "detail": {
+                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
+                      "type": "string"
+                    },
+                    "reason": {
+                      "description": "Why it came to nothing, a fixed word.",
+                      "enum": [
+                        "too-large"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "reason"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Request Entity Too Large, with one of these reasons:\n\n- `too-large`: The body has more than 4096 bytes."
+          }
+        },
+        "summary": "Record an error of PCI Express",
+        "tags": [
+          "Card"
+        ],
+        "x-max-body-bytes": 4096
+      }
+    },
+    "/v0/card/fall-off": {
+      "post": {
+        "description": "All reads give ones, until a power cycle.",
+        "operationId": "card-fall-off",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "example": {},
+              "schema": {
+                "$ref": "#/components/schemas/EmptyBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "It is done. There is no body."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "detail": {
+                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
+                      "type": "string"
+                    },
+                    "reason": {
+                      "description": "Why it came to nothing, a fixed word.",
+                      "enum": [
+                        "bad-body"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "reason"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Bad Request, with one of these reasons:\n\n- `bad-body`: The body is not as this document has it: a member is missing, unknown, of another type, or has a value that is out of its range."
+          },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "detail": {
+                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
+                      "type": "string"
+                    },
+                    "reason": {
+                      "description": "Why it came to nothing, a fixed word.",
+                      "enum": [
+                        "too-late"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "reason"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Request Timeout, with one of these reasons:\n\n- `too-late`: The body did not come within 5 seconds."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "detail": {
+                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
+                      "type": "string"
+                    },
+                    "reason": {
+                      "description": "Why it came to nothing, a fixed word.",
+                      "enum": [
+                        "too-large"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "reason"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Request Entity Too Large, with one of these reasons:\n\n- `too-large`: The body has more than 4096 bytes."
+          }
+        },
+        "summary": "Take the device off the bus",
+        "tags": [
+          "Card"
+        ],
+        "x-max-body-bytes": 4096
+      }
+    },
+    "/v0/card/link": {
+      "post": {
+        "description": "The link runs at that speed and those lanes, and as the file has it in what is left out: `{}` ends it. A speed or a width above the file's is refused with `unsupported`.",
+        "operationId": "card-link",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "example": {
+                "speed": "8GT/s",
+                "width": 8
+              },
+              "schema": {
+                "$ref": "#/components/schemas/LinkBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "It is done. There is no body."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "detail": {
+                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
+                      "type": "string"
+                    },
+                    "reason": {
+                      "description": "Why it came to nothing, a fixed word.",
+                      "enum": [
+                        "bad-body"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "reason"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Bad Request, with one of these reasons:\n\n- `bad-body`: The body is not as this document has it: a member is missing, unknown, of another type, or has a value that is out of its range."
+          },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "detail": {
+                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
+                      "type": "string"
+                    },
+                    "reason": {
+                      "description": "Why it came to nothing, a fixed word.",
+                      "enum": [
+                        "too-late"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "reason"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Request Timeout, with one of these reasons:\n\n- `too-late`: The body did not come within 5 seconds."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "detail": {
+                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
+                      "type": "string"
+                    },
+                    "reason": {
+                      "description": "Why it came to nothing, a fixed word.",
+                      "enum": [
+                        "too-large"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "reason"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Request Entity Too Large, with one of these reasons:\n\n- `too-large`: The body has more than 4096 bytes."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "detail": {
+                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
+                      "type": "string"
+                    },
+                    "reason": {
+                      "description": "Why it came to nothing, a fixed word.",
+                      "enum": [
+                        "unsupported"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "reason"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Unprocessable Entity, with one of these reasons:\n\n- `unsupported`: The body is as this document has it, but this card cannot do it."
+          }
+        },
+        "summary": "Have the link of PCI Express run slower or narrower",
+        "tags": [
+          "Card"
+        ],
+        "x-max-body-bytes": 4096
+      }
+    },
+    "/v0/card/power-cycle": {
+      "post": {
+        "description": "The device is on the bus again, and recorded errors are gone.",
+        "operationId": "card-power-cycle",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "example": {},
+              "schema": {
+                "$ref": "#/components/schemas/EmptyBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "It is done. There is no body."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "detail": {
+                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
+                      "type": "string"
+                    },
+                    "reason": {
+                      "description": "Why it came to nothing, a fixed word.",
+                      "enum": [
+                        "bad-body"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "reason"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Bad Request, with one of these reasons:\n\n- `bad-body`: The body is not as this document has it: a member is missing, unknown, of another type, or has a value that is out of its range."
+          },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "detail": {
+                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
+                      "type": "string"
+                    },
+                    "reason": {
+                      "description": "Why it came to nothing, a fixed word.",
+                      "enum": [
+                        "too-late"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "reason"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Request Timeout, with one of these reasons:\n\n- `too-late`: The body did not come within 5 seconds."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "detail": {
+                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
+                      "type": "string"
+                    },
+                    "reason": {
+                      "description": "Why it came to nothing, a fixed word.",
+                      "enum": [
+                        "too-large"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "reason"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Request Entity Too Large, with one of these reasons:\n\n- `too-large`: The body has more than 4096 bytes."
+          }
+        },
+        "summary": "Take the device's power and give it back",
+        "tags": [
+          "Card"
+        ],
+        "x-max-body-bytes": 4096
+      }
+    },
+    "/v0/openapi.json": {
+      "get": {
+        "description": "Gives the OpenAPI document of the API as this program has it.",
+        "operationId": "openapi",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "It is so."
+          }
+        },
+        "summary": "This document",
+        "tags": [
+          "Card"
+        ]
+      }
+    },
+    "/v0/status": {
+      "get": {
+        "description": "Gives what tells the device from others, its link, and the faults in force. Each member of `faults` is an act by its name: without faults it is `{}`. A slower link stays until its own act ends it, by `{}`, also over a power cycle and for the next machine. A power cycle ends `card/fall-off`. An error of PCI Express is in the device's registers and not here.",
+        "operationId": "status",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListedStatus"
+                }
+              }
+            },
+            "description": "It is so."
+          }
+        },
+        "summary": "What the device is and how it is",
+        "tags": [
+          "Card"
+        ]
+      }
+    }
+  },
+  "tags": [
+    {
+      "description": "What the device is and how it is, its power, and its link of PCI Express.",
+      "name": "Card"
+    }
+  ]
+}

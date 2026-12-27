@@ -10,6 +10,7 @@ one for a second machine, or one is given as the argument. The environment has:
 - `DISK`: a qcow2 disk of a guest that boots by UEFI and has mstflint, pciutils, iproute2, ethtool, iperf3, tcpdump,
   python3 and an ssh server. `rdma.py` also needs rdma-core with its programs, rdmacm-utils, perftest, gcc, libibverbs-dev and
   the module `rdma_rxe`, and `ucx.py` OpenMPI and UCX's programs. It is not written to.
+  `listed.py` needs lshw, and a kernel with nouveau: Debian's cloud kernels have it not.
   `virtual.py` needs a kernel with `CONFIG_MLX5_ESWITCH`: Debian's cloud kernels have it not.
 - `KEY`: an ssh key with which root may log in there.
 
@@ -24,7 +25,9 @@ it.
 | Script | What |
 | --- | --- |
 | `tools.py` | lspci, mstvpd, mstflint and mstconfig: query, set, reset, burn, a burn that is killed, a server that is killed |
+| `listed.py` | a listed device, the example of a GPU: lspci, lshw, a driver that finds nothing, each fault, a snapshot, unplugged and plugged in |
 | `infiniband.py` | the ConnectX-8 example, whose port has no switch there |
+| `bluefield.py` | the example of a BlueField-3's network controller: the driver knows it and has a port, a virtual function |
 | `lifetimes.py` | unplugged and plugged in five times, a function reset, two virtual functions and a snapshot with them |
 | `faults.py` | one fault of each kind |
 | `snapshots.py` | ten snapshots in a chain while settings are written and read |

@@ -1,7 +1,8 @@
 # The card file
 
 A card is described by a YAML file. The program knows how a family behaves; what tells one product or one card from another is
-here. Unknown keys and a second document are errors. [examples](../../examples) has two.
+here. Unknown keys and a second document are errors. [examples](../../examples) has some: those whose `kind` is `Card`. This
+page is about network cards. [A listed device](listed-device.md) has a file of its own.
 
 [reference/card-file.md](../reference/card-file.md) has all keys.
 
@@ -24,6 +25,11 @@ cuckoo serve --card examples/connectx-7-ethernet.yaml --flash card2 --socket car
 
 One that neither gives is an error. The GUIDs go by two, as a switch such as flightpath gives the adapter behind a port the number
 before its port's, and refuses two cards whose numbers follow each other.
+
+## A BlueField's network controller
+
+[An example](../../examples/bluefield-3-ethernet.yaml) has the number of a BlueField-3's network controller, and Linux's driver
+takes it. It is a card of the family `connectx-7` with that number, as the host sees it: no Arm system, no DPU mode.
 
 ## Firmware
 

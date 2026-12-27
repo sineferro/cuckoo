@@ -259,7 +259,11 @@ func (c *Connection) Respond(h Host, most int) bool {
 			return true
 		}
 		a := &c.Answers[0]
-		if !c.answer(h, a) {
+		there, held := c.answer(h, a)
+		if held {
+			return true
+		}
+		if !there {
 			c.refuse(nakAccess, RemoteAccess)
 			p.PSN, p.Syndrome = a.First+a.Sent, nakAccess
 			c.Answers, c.OwesNak, c.OwesAck = nil, 0, false
@@ -278,17 +282,26 @@ func (c *Connection) Respond(h Host, most int) bool {
 	default:
 		return false
 	}
+	b := p.Append(h.Buffer(), 0)
+	if !h.Fits(len(b)) {
+		return true
+	}
 	c.OwesNak, c.OwesAck = 0, false
-	h.Emit(p.Append(h.Buffer(), 0))
+	h.Emit(b)
 	return false
 }
 
-func (c *Connection) answer(h Host, a *answer) bool {
+// answer sends the next packet of one, unless the data is no longer there or the link does not take it yet.
+func (c *Connection) answer(h Host, a *answer) (there, held bool) {
 	p := Header{Pair: c.Remote, PSN: a.First + a.Sent, Syndrome: acked, Count: c.Count}
 	if a.Atomic {
 		p.Opcode, p.Swap = atomicAnswer, a.Before
-		h.Emit(p.Append(h.Buffer(), 0))
-		return true
+		b := p.Append(h.Buffer(), 0)
+		if !h.Fits(len(b)) {
+			return true, true
+		}
+		h.Emit(b)
+		return true, false
 	}
 	first, last := a.Sent == 0, a.Sent+1 == a.Packets
 	switch {
@@ -305,10 +318,13 @@ func (c *Connection) answer(h Host, a *answer) bool {
 	b := p.Append(h.Buffer(), int(size))
 	start := len(b)
 	b = b[:start+int(size+3)&^3]
+	if !h.Fits(len(b)) {
+		return true, true
+	}
 	clear(b[start+int(size):])
 	if size > 0 && !h.Load(a.Key, a.Address+uint64(a.Sent)*uint64(c.MTU), b[start:][:size]) {
-		return false
+		return false, false
 	}
 	h.Emit(b)
-	return true
+	return true, false
 }

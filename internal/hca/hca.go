@@ -227,7 +227,7 @@ func (n *NIC) turn() (more bool) {
 		}
 	}
 	for _, f := range n.functions { // one may have given work to another whose turn was before
-		more = more || !f.quiet && !f.busy() && len(f.due) > 0
+		more = more || !f.quiet && f.ready()
 	}
 	return more
 }
@@ -527,6 +527,7 @@ func (f *Function) Resume() {
 
 func (f *Function) resume() {
 	f.quiet = false
+	f.nic.port.Link.Credits.held = false // the time in which it stood still is none that the switch was silent
 	for _, n := range inOrder(f.state.Pairs) {
 		f.wants(f.state.Pairs[n])
 	}

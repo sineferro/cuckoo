@@ -11,6 +11,9 @@ That is with the card started as in [its guide](attach.md), a machine that has i
 host in the address can be any, and no token is asked for: who can open the socket may do all. Scripts should know
 [what v0 promises](attach.md#what-v0-promises).
 
+This page is about the network card. [A listed device](listed-device.md#break-it) has the calls that are of the bus, in the same
+form.
+
 ## Look at it
 
 ```console

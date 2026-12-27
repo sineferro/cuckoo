@@ -60,6 +60,7 @@ class Lab:
     def __init__(self, port, vfs=0, card=EXAMPLE, accel="kvm", unit=()):
         self.dir = tempfile.mkdtemp(prefix="card-e2e-")
         self.port, self.vfs, self.card, self.accel, self.unit = port, vfs, card, accel, unit  # the last are options
+        self.flash = ["--flash", self.dir + "/state"]
         self.wire = ["--wire", self.dir + "/wire", "--peer", self.dir + "/peer"]
         self.disk = self.dir + "/disk.qcow2"
         subprocess.run([QEMU + "/bin/qemu-img", "create", "-q", "-f", "qcow2", "-b", DISK, "-F", "qcow2", self.disk], check=True)
@@ -86,7 +87,7 @@ class Lab:
     def serve(self):
         with open(self.dir + "/card.log", "a") as log:
             self.server = subprocess.Popen(
-                [CARD, "serve", "--verbose", "--card", self.card, "--flash", self.dir + "/state", "--socket", self.dir + "/card.sock",
+                [CARD, "serve", "--verbose", "--card", self.card, *self.flash, "--socket", self.dir + "/card.sock",
                  "--listen", "unix:" + self.dir + "/control", *self.wire, *self.unit],
                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=log, text=True)
         late = threading.Timer(PATIENCE, self.server.kill)

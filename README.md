@@ -4,9 +4,11 @@ Cuckoo simulates PCI Express cards for virtual machines. It is a program that ru
 over vfio-user. The computer that runs QEMU needs no driver, no kernel module and no root for it, and faults can be simulated on
 demand.
 
-The first cards, and so far the only ones, are network cards of the ConnectX family. Linux's own unmodified driver works with
-them, over Ethernet, with virtual functions, or over InfiniBand. They support RDMA, and work with firmware tools such as
-`mstflint`.
+The cards are network cards of the ConnectX family. Linux's own unmodified driver works with them, over Ethernet, with virtual
+functions, or over InfiniBand. They support RDMA, and work with firmware tools such as `mstflint`.
+
+There is a second kind, [the listed device](docs/guides/listed-device.md): one that the machine lists and that does nothing. Its
+example is a GPU, for software that takes stock of a server's hardware. No driver works on it.
 
 **Use it** to test software that depends on such cards, such as driver tools, installers, agents and MPI jobs, when you have no
 card, or need one that fails on command.
@@ -36,9 +38,10 @@ Read [the concepts](docs/concepts.md) first. Then pick what you want to do:
 2. **Have a server with the card in a CI job**: [examples/ci](examples/ci/README.md) is a script that does all of it. It starts
    the server by [tyto](https://github.com/sineferro/tyto), which simulates the server's management controller (BMC).
 3. **Describe another card**: [the card file](docs/guides/card-file.md).
-4. **Break the card**, or look at it: [the control socket](docs/guides/control.md).
-5. **Run the card in a container**: [its image](docs/guides/container.md).
-6. **Give cards to a guest without a PCI device**: [cards in the guest](docs/guides/guest.md).
+4. **Have a machine list a GPU** that is not there: [a listed device](docs/guides/listed-device.md).
+5. **Break the card**, or look at it: [the control socket](docs/guides/control.md).
+6. **Run the card in a container**: [its image](docs/guides/container.md).
+7. **Give cards to a guest without a PCI device**: [cards in the guest](docs/guides/guest.md).
 
 A [release](https://github.com/sineferro/cuckoo/releases) has `cuckoo` for Linux and the BSDs, its container image, and
 `cuckoo-pib` for the guest. Until there is a version 1, names, formats and exit codes may change with a release:
@@ -48,6 +51,7 @@ A [release](https://github.com/sineferro/cuckoo/releases) has `cuckoo` for Linux
 
 ```text
 cuckoo serve --card FILE --flash DIR --socket PATH   serve a card to QEMU, until a signal
+cuckoo serve --card FILE --socket PATH               serve a listed device, which has no flash
 
 cuckoo-pib options --cards FILE                    in the guest: print the options by which the kernel's module pib makes
                                                    the cards of a file, which its unit does by itself
@@ -62,6 +66,8 @@ cuckoo-pib options --cards FILE                    in the guest: print the optio
   [what comes next](docs/next.md), and what it has not; [the driver's names](docs/names.md), and where the facts are from.
 - References: [commands](docs/reference/cli.md), [exit codes](docs/reference/exit-codes.md),
   [the card file's keys](docs/reference/card-file.md), [the operator API](docs/reference/operator-api.json),
+  [the keys of a listed device's file](docs/reference/listed-device-file.md),
+  [a listed device's API](docs/reference/listed-device-api.json),
   [glossary](docs/reference/glossary.md).
 - References for the guest: [commands](docs/reference/pib-cli.md), [exit codes](docs/reference/pib-exit-codes.md),
   [the cards' file](docs/reference/guest-cards-file.md).

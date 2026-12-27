@@ -12,7 +12,10 @@ import (
 
 // version changes with the form of what is saved, to which TestSavedForm holds it, and with its meaning, which no test sees: some
 // numbers that are saved count the constants of a list.
-const version = 8
+const version = 9
+
+// oldest is the first that can be read still. What it lacks is right as zeros: a port without a limit.
+const oldest = 8
 
 type saved struct {
 	Version  int
@@ -104,8 +107,8 @@ func (f *Function) decode(b []byte) (s saved, err error) {
 		s.State.listed += k.units()
 	}
 	switch {
-	case s.Version != version:
-		return s, fmt.Errorf("%w: it has version %d, and not %d", ErrState, s.Version, version)
+	case s.Version < oldest || s.Version > version:
+		return s, fmt.Errorf("%w: it has version %d, and not %d to %d", ErrState, s.Version, oldest, version)
 	case s.Number != f.number:
 		return s, fmt.Errorf("%w: it is of function %d, and not %d", ErrState, s.Number, f.number)
 	case f.physical() != (s.Physical != nil) || s.Physical != nil && !s.Physical.sound() || !s.State.sound():
