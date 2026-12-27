@@ -73,6 +73,14 @@ func (r *rig) runs() pcitext.Link {
 	return pcitext.Link{Speed: pcitext.Speed(v & 0xf), Width: v >> 4 & 0x3f}
 }
 
+func (r *rig) product() (b []byte) {
+	for at := range uint32(32) {
+		r.put(config, 0x48, at*4<<16)
+		b = le.AppendUint32(b, r.get(config, 0x4c))
+	}
+	return b
+}
+
 func (r *rig) must(err error) {
 	r.t.Helper()
 	if err != nil {
@@ -109,11 +117,7 @@ func TestWhatTheMachineSees(t *testing.T) {
 	if got := r.get(config, 0x18); got != 0xfffffff0 {
 		t.Errorf("the size of 64 GiB: %#x", got)
 	}
-	var product []byte
-	for at := range uint32(32) {
-		r.put(config, 0x48, at*4<<16)
-		product = le.AppendUint32(product, r.get(config, 0x4c))
-	}
+	product := r.product()
 	for _, has := range []string{"Simulated GPU that does nothing", "PN\x07SIM-GPU", "EC\x02A1", "SN\x0aSIM0000003"} {
 		if !bytes.Contains(product, []byte(has)) {
 			t.Errorf("no %q in %q", has, product)
@@ -247,7 +251,7 @@ func TestSnapshot(t *testing.T) {
 	r.must(err)
 	older := bytes.Clone(b)
 	state.Seal(older, stateVersion-1)
-	faster, err := state.Encode(stateVersion, saved{Device: "SIM-GPU SIM0000003", Slower: pcitext.Link{Speed: 99}})
+	faster, err := state.Encode(stateVersion, saved{Device: r.name(), Slower: pcitext.Link{Speed: 99}})
 	r.must(err)
 	theirs, err := start(t, "SIM0000003", "SIM0000009").Save()
 	r.must(err)
@@ -258,7 +262,7 @@ func TestSnapshot(t *testing.T) {
 		"cut short":       {b[:len(b)/2], "it is damaged"},
 		"another version": {older, "with version 0 of its form"},
 		"no such link":    {faster, "no such fault"},
-		"another device":  {theirs, `it is of "SIM-GPU SIM0000009", and this is "SIM-GPU SIM0000003"`},
+		"another device":  {theirs, `it is of "SIM-GPU SIM0000009 SIM-GPU 02:00:00:03:00:00:91:01", and this is "SIM-GPU`},
 	} {
 		if err := o.Load(c.state); !errors.Is(err, state.Err) || !strings.Contains(err.Error(), c.want) || !o.Status().OffBus {
 			t.Errorf("%s: %v", name, err)

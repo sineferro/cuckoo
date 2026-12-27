@@ -1,7 +1,8 @@
 # The control socket
 
 With `--listen unix:PATH` the program listens on a Unix socket that only its user and root can open. Its operator API goes over
-that by HTTP, below `/v0/`. A person or a program looks at the card there and breaks it. Give yourself a short word for the calls:
+that by HTTP, below `/v0/`. A person or a program looks at the card there, breaks it, and [says which card it is](#swap-it). Give
+yourself a short word for the calls:
 
 ```console
 $ card() { curl -sS --unix-socket /tmp/cuckoo.control "http://cuckoo/v0/$1" "${@:2}"; }
@@ -83,6 +84,41 @@ purpose.
 [The document of the API](../reference/operator-api.json) has every member and its values, and what the driver makes of each
 fault. The program gives it too, at `openapi.json`.
 
+## Swap it
+
+A slot whose card was swapped has another card of the same kind, with numbers of its own. For that the program need not be started
+again. Take the card out of the machine, say which one it is now, and put it in again:
+
+```console
+$ card card/identity -d '{"serialNumber": "SIM0000002"}'
+{"reason":"attached","detail":"a machine has the device: take it out first"}
+(qemu) device_del card0
+$ card card/identity -d '{"serialNumber": "SIM0000002", "mac": "02:00:00:00:71:03", "guid": "02:00:00:03:00:00:71:03"}'
+$ card status | jq -c .unit
+{"serialNumber":"SIM0000002","mac":"02:00:00:00:71:03","guid":"02:00:00:03:00:00:71:03"}
+```
+
+The next `device_add` gives the machine that card. `card/identity` has these members, and each may be left out, which leaves it as
+it is:
+
+| Member | Where the machine sees it |
+| --- | --- |
+| `serialNumber`, `partNumber` | The vital product data, `SN` and `PN`: `lspci -vvv`, `mstvpd` |
+| `mac` | The port's address: `ip link` |
+| `guid` | The port's GUID: `ibstat`. The PCI Express serial number is made of it: `lspci -vvv` |
+
+- **It is the identity and nothing else.** The flash with its firmware and settings, and the faults, stay as they are.
+- **Nobody changes a card that is in use.** While a machine has any function of it, virtual ones too, another identity is refused
+  with `attached`. The machine lets go some time after `device_del`, so a script tries again. The same identity again is done at
+  any time, and changes nothing.
+- **It is not kept.** A program that is started again has what its file and its options say, until it is told.
+- **A snapshot is one card's.** A state is refused by a card with another identity, so tell a new server the identity before QEMU
+  loads the machine.
+- **On InfiniBand the network has to know the new GUID**, as a switch knows a card by it. Tell it there first, or the link stays
+  down. The card takes its old GUID back from the switch before it asks with the new one.
+
+A port's GUIDs [go by two](card-file.md#many-cards-of-one-kind).
+
 ## What is refused
 
 A call that is wrong changes nothing, and says why in a fixed word:
@@ -102,6 +138,7 @@ A program goes by `reason`. `detail` is for you to read: it is not always there,
 | --- | --- | --- |
 | `bad-body` | 400 | A member is missing, unknown, of another type or out of its range, or the body is no JSON |
 | `unsupported` | 422 | The body is right, but this card cannot do it: no link is faster or wider than its own |
+| `attached` | 409 | A machine has the card, and it is to be another one. Try again when the machine has let go of it |
 | `no-route` | 404 | The API has no such path |
 | `no-method` | 405 | The path does not take this method |
 | `too-late` | 408 | The body did not come within 5 seconds |

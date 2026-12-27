@@ -50,7 +50,7 @@ For a network card of QEMU's own in another machine:
 ```
 
 An InfiniBand port has `--switch 192.0.2.1:8432` in the place of these two: the address of its switch, which can be
-[flightpath](https://github.com/sineferro/flightpath) too. The card asks there for its link by the GUID in its file, which the
+[flightpath](https://github.com/sineferro/flightpath) too. The card asks there for its link by its GUID, which the
 switch has to know. Until a subnet manager says otherwise the port is not active.
 
 Flightpath can [limit its cables](https://github.com/sineferro/flightpath/blob/main/docs/guides/infiniband.md#limit-the-cables).
@@ -129,11 +129,12 @@ the sockets of as many.
   is longer. What a congested cable loses is sent again. If no later packet shows the loss, that takes 0.13 s with the usual
   timeout of 14. A program that chooses less waits 16 ms at least. With seven retries it gives up after 1.1 s, which is
   less than a snapshot of the other machine can take.
-- **Snapshots.** The card first finishes what it was asked, and frames that have arrived are saved with it. What others
-  send while the machine is away is lost, as with any cable that is pulled. The state that QEMU saves holds the flash
-  with its images. A machine that is loaded gets a server with the same card file and options, and a directory of its own,
-  which is overwritten. A card with another name or serial number refuses the state. The faults in force
-  are saved too, all but a failing flash, and take the place of those that were set at the new server.
+- **Snapshots.** The card first finishes what it was asked, and frames that have arrived are saved with it. What others send
+  while the machine is away is lost, as with any cable that is pulled. The state that QEMU saves holds the flash with its images.
+  A machine that is loaded gets a server with the same card file and options, and a directory of its own, which is overwritten. A
+  card with another name, serial number, part number, MAC or GUID refuses the state, so a card that was given [another
+  identity](control.md#swap-it) has to be given it again first. The faults in force are saved too, all but a failing flash, and
+  take the place of those that were set at the new server.
 - **A burn through the configuration space is slow**: less than 10 KB each second. Test images are best small.
 - **One machine at a time.** A second one waits until the first has gone.
 

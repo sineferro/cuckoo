@@ -89,6 +89,12 @@ func (l Link) Or(other Link) Link {
 	return Link{cmp.Or(l.Width, other.Width), cmp.Or(l.Speed, other.Speed)}
 }
 
+// What keeps a device from being another one.
+var (
+	ErrAttached = errors.New("a machine has the device")
+	ErrNoPlace  = errors.New("the device has no place for that")
+)
+
 // ErrFault is a fault that a device cannot have.
 var ErrFault = errors.New("no such fault")
 

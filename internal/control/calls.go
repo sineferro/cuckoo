@@ -4,6 +4,7 @@ package control
 
 import (
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -118,6 +119,13 @@ type (
 		Error pcieError `json:"error" doc:"The error, by its name."`
 	}
 
+	identityBody struct {
+		SerialNumber string `json:"serialNumber,omitempty" minLength:"1" doc:"The board's serial number: plain ASCII, up to 255."`
+		PartNumber   string `json:"partNumber,omitempty" minLength:"1" doc:"The board's part number, in the same form."`
+		MAC          string `json:"mac,omitempty" minLength:"1" doc:"The port's address, six bytes in small letters with colons."`
+		GUID         string `json:"guid,omitempty" minLength:"1" doc:"The port's GUID, eight bytes in small letters with colons."`
+	}
+
 	linkFault struct {
 		Speed speed `json:"speed,omitempty" doc:"The transfer rate that was asked for, if it is not the best."`
 		Width int   `json:"width,omitempty" doc:"The lanes that were asked for, if they are not the best."`
@@ -181,10 +189,22 @@ func calls(c *device.Card, n *hca.NIC) []call {
 			do: does(c.PowerCycle)},
 		{path: "card/fall-off", group: "Card", summary: "Take the card off the bus",
 			text: "All reads give ones, until a power cycle.", do: does(c.FallOff)},
+		{path: "card/identity", group: "Card", summary: "Have the card be another one of its kind",
+			text: "The card has that serial number, part number, MAC and GUID from now on, and keeps what is left out. It " +
+				"is for whoever swaps the card in a machine's slot, and is done before the machine gets it. What the " +
+				"machine reads of the card has them, and `status` has all but the part number. The PCI Express serial " +
+				"number is the GUID. All else stays: the flash with its firmware and settings, and the faults. The " +
+				"program does not keep it: started again, it has what its file and options say. The same identity again " +
+				"is no change, and done at any time. Another is refused with `attached` while a machine has any function " +
+				"of the card. What is no such number, a MAC that is a multicast address among them, is refused with " +
+				"`bad-body`. The switch of an InfiniBand port has to know the new GUID.",
+			example: `{"serialNumber": "SIM0000001", "partNumber": "SIM-CX7-1E", "mac": "02:00:00:00:71:01", ` +
+				`"guid": "02:00:00:03:00:00:71:01"}`,
+			refuses: []string{attached}, do: identify(c.Identify)},
 		{path: "card/link", group: "Card", summary: "Have the link of PCI Express run slower or narrower",
 			text: "The link runs at that speed and those lanes, and at the best of what is left out: `{}` ends it. A " +
 				"speed or a width above the card's own is refused with `unsupported`.",
-			example: `{"speed": "8GT/s", "width": 8}`, limited: true,
+			example: `{"speed": "8GT/s", "width": 8}`, refuses: []string{unsupported},
 			do: setLink(c)},
 		{path: "card/error", group: "Card", summary: "Record an error of PCI Express",
 			text: "The error is recorded in the registers of the physical function, until the guest clears it or the card " +
@@ -260,6 +280,28 @@ func setLink(d onTheBus) doer {
 
 func raiseError(d onTheBus) doer {
 	return takes(func(b errorBody) error { return d.RaiseError(string(b.Error)) })
+}
+
+// identify gives what an identity says. The rules for it are those of the device's file, whose places the detail names.
+func identify(act func(partNumber string, unit cardfile.Unit) error) doer {
+	return takes(func(b identityBody) error {
+		unit := cardfile.Unit{SerialNumber: b.SerialNumber}
+		if b.MAC != "" && unit.MAC.Set(b.MAC) != nil {
+			return refused(badBody, "mac: expected six bytes in small letters, such as 02:00:00:00:71:01, and not all zeros")
+		}
+		if b.GUID != "" && unit.GUID.Set(b.GUID) != nil {
+			return refused(badBody, "guid: expected eight bytes in small letters, such as "+
+				"02:00:00:03:00:00:71:01, and not all zeros")
+		}
+		switch err := act(b.PartNumber, unit); {
+		case err == nil, errors.Is(err, pcitext.ErrNoPlace):
+			return err
+		case errors.Is(err, pcitext.ErrAttached):
+			return refused(attached, err.Error()+": take it out first")
+		default:
+			return refused(badBody, strings.ReplaceAll(err.Error(), "\n", "; "))
+		}
+	})
 }
 
 func busOf(l pcitext.Link) pciBus { return pciBus{link{speed(l.Speed.String()), l.Width}} }

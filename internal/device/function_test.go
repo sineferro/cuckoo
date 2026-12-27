@@ -206,7 +206,7 @@ func TestStateThatDoesNotFit(t *testing.T) {
 		"a damaged version":  {flipped(state.Head - 1), "it is damaged"},
 		"a damaged end":      {flipped(len(saved) - 1), "it is damaged"},
 		"another version's":  {older, fmt.Sprintf("version %d of its form, not %d", stateVersion-1, stateVersion)},
-		"another card's":     {theirs, `it is of "SIM-CX7-1E SIM0000009", and this is "SIM-CX7-1E SIM0000001"`},
+		"another card's":     {theirs, fmt.Sprintf("it is of %q, and this is %q", other.name(), r.name())},
 		"another function's": {virtual, "it is of function 1, and this is function 0"},
 	} {
 		if err := pf.Load(c.state); !errors.Is(err, state.Err) || !strings.Contains(err.Error(), c.want) {

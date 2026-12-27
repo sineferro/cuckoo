@@ -58,6 +58,9 @@ func New(id Identity, f *flash.Flash, log *slog.Logger) *Registers {
 	return &Registers{id: id, flash: f, log: log}
 }
 
+// Identify gives the port other addresses.
+func (r *Registers) Identify(mac, guid uint64) { r.id.MAC, r.id.GUID = mac, guid }
+
 // Restart is the firmware's start. The settings that were made are in force from then on, whether or not a new image can be.
 func (r *Registers) Restart() error {
 	r.State = State{Current: maps.Clone(r.flash.Settings)}

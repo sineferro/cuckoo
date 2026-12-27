@@ -3,12 +3,15 @@
 package control
 
 import (
+	"fmt"
 	"log/slog"
 	"net/http"
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/sineferro/cuckoo/internal/cardfile"
 	"github.com/sineferro/cuckoo/internal/listed"
+	"github.com/sineferro/cuckoo/internal/pcitext"
 )
 
 const listedAbout = "The operator API of a listed device: one that a machine lists and that does nothing. `cuckoo serve " +
@@ -52,13 +55,31 @@ func listedCalls(d *listed.Device) []call {
 			text: "The device is on the bus again, and recorded errors are gone.", do: does(func() { d.PowerCycle() })},
 		{path: "card/fall-off", group: "Card", summary: "Take the device off the bus",
 			text: "All reads give ones, until a power cycle.", do: does(func() { d.FallOff() })},
+		{path: "card/identity", group: "Card", summary: "Have the device be another one of its kind",
+			text: "The device has that serial number and part number from now on, and keeps what is left out. It is for " +
+				"whoever swaps the device in a machine's slot, and is done before the machine gets it. All else stays: " +
+				"the serial number of PCI Express, the link and the faults. The program does not keep it: started again, " +
+				"it has what its file and options say. The same identity again is no change, and done at any time. " +
+				"Another is refused with `attached` while a machine has the device. A `mac` or a `guid` is refused with " +
+				"`unsupported`, and so is a `partNumber` where the file has no vital product data.",
+			example: `{"serialNumber": "SIM0000003", "partNumber": "SIM-GPU"}`,
+			refuses: []string{attached, unsupported}, do: identify(identifyListed(d))},
 		{path: "card/link", group: "Card", summary: "Have the link of PCI Express run slower or narrower",
 			text: "The link runs at that speed and those lanes, and as the file has it in what is left out: `{}` ends it. A " +
 				"speed or a width above the file's is refused with `unsupported`.",
-			example: `{"speed": "8GT/s", "width": 8}`, limited: true, do: setLink(d)},
+			example: `{"speed": "8GT/s", "width": 8}`, refuses: []string{unsupported}, do: setLink(d)},
 		{path: "card/error", group: "Card", summary: "Record an error of PCI Express",
 			text:    "The error is recorded in the registers of the device, until the guest clears it or the device loses power.",
 			example: `{"error": "bad-tlp"}`, do: raiseError(d)},
+	}
+}
+
+func identifyListed(d *listed.Device) func(string, cardfile.Unit) error {
+	return func(partNumber string, unit cardfile.Unit) error {
+		if unit.MAC != 0 || unit.GUID != 0 {
+			return fmt.Errorf("%w: a listed device has no port, and so no mac or guid", pcitext.ErrNoPlace)
+		}
+		return d.Identify(unit.SerialNumber, partNumber)
 	}
 }
 

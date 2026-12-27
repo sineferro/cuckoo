@@ -105,11 +105,7 @@ func (s *served) port() (p struct {
 // status has the operator API's answer read into a value.
 func (s *served) status(into any) {
 	s.t.Helper()
-	client := http.Client{Transport: &http.Transport{DisableKeepAlives: true,
-		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-			return new(net.Dialer).DialContext(ctx, "unix", s.dir+"/control")
-		}}}
-	a, err := client.Get("http://cuckoo/v0/status")
+	a, err := s.operator().Get("http://cuckoo/v0/status")
 	if err != nil {
 		s.t.Fatal(err)
 	}
@@ -117,6 +113,13 @@ func (s *served) status(into any) {
 	if err := json.NewDecoder(a.Body).Decode(into); err != nil {
 		s.t.Fatal(err)
 	}
+}
+
+func (s *served) operator() *http.Client {
+	return &http.Client{Transport: &http.Transport{DisableKeepAlives: true,
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return new(net.Dialer).DialContext(ctx, "unix", s.dir+"/control")
+		}}}
 }
 
 // attach is a machine that has greeted the card, and does no more.
@@ -209,6 +212,53 @@ func TestAnInfiniBandCable(t *testing.T) {
 	if command != infiniband.Disconnect {
 		t.Error("the last word is", command)
 	}
+}
+
+// A swap as a machine's side does it: the machine lets go of the card, which is then another one, and gets it again. The switch
+// hears that the old one goes before the new one comes.
+func TestASwapOnAFabric(t *testing.T) {
+	far, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer far.Close()
+	s := serveBeside(t, infiniBand+" --switch "+far.LocalAddr().String())
+	hears := func(want infiniband.Command, guid uint64) {
+		t.Helper()
+		b := make([]byte, 1<<12)
+		for {
+			n, _, err := far.ReadFromUDP(b)
+			if err != nil {
+				t.Fatal(err)
+			}
+			p, _ := infiniband.Parse(b[:n])
+			from := binary.BigEndian.Uint64(b[n-8:])
+			if p.Command == want && from == guid {
+				return
+			}
+			if p.Command != infiniband.Connect || want == infiniband.Connect { // which it repeats without an answer
+				t.Fatalf("command %d of %x", p.Command, from)
+			}
+		}
+	}
+	machine := s.attach()
+	hears(infiniband.Connect, 0x0200000300008101)
+	machine.Close()
+	for status := 0; status != http.StatusNoContent; {
+		is := strings.NewReader(`{"guid": "02:00:00:03:00:00:81:09"}`)
+		a, err := s.operator().Post("http://cuckoo/v0/card/identity", "", is)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.Body.Close()
+		if status = a.StatusCode; status != http.StatusNoContent && status != http.StatusConflict {
+			t.Fatal(a.Status)
+		}
+	}
+	hears(infiniband.Disconnect, 0x0200000300008101)
+	s.attach()
+	hears(infiniband.Connect, 0x0200000300008109)
+	s.ends()
 }
 
 func TestVerbose(t *testing.T) {

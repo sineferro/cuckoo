@@ -83,6 +83,22 @@ machine too.
 
 [The document of the API](../reference/listed-device-api.json) has every member.
 
+## Swap it
+
+`card/identity` has the program serve another device of the kind, as after a swap. Take it out of the machine first with
+`device_del`:
+
+```console
+$ gpu card/identity -d '{"serialNumber": "SIM0000004", "partNumber": "SIM-GPU"}'
+$ gpu status | jq -c .unit
+{"serialNumber":"SIM0000004","pciSerialNumber":"02:00:00:03:00:00:91:01"}
+```
+
+What is left out stays, and so does the serial number of PCI Express, which only the file and `--pci-serial-number` give. A `mac`
+or a `guid` is refused with `unsupported`, as the device has no port, and so is a `partNumber` where the file has no `vpd`. Where
+`vpd` has no field `PN`, it gets one. The rest is as [for a network card](control.md#swap-it): a device that a machine has is
+refused with `attached`, and a program that is started again has what its file says.
+
 ## Describe another
 
 [All keys of the file](../reference/listed-device-file.md). It is of the kind `ListedDevice`, with keys of its own: those of a
@@ -120,4 +136,5 @@ and the small one comes behind it. In a machine with UEFI (OVMF):
 ## Snapshots
 
 A machine is saved with the device where QEMU can do that for vfio-user: [as for the network card](attach.md#what-to-know). The
-state has the registers and the faults in force. A server whose device has another name or serial number refuses it.
+state has the registers and the faults in force. A server whose device has another name, serial number of either
+kind or part number refuses it.

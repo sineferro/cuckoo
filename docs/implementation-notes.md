@@ -108,10 +108,26 @@ is told as such, whatever its fields were. The card's part and the adapter's eac
 **Trap.** What says that a state is sound is the checksum. `sound` does not look at everything, so a state that somebody makes up,
 with a checksum that fits, may end the process.
 
+**The card is the one that was saved**, by its name in the file and all of its identity, which stand together in the state. A
+machine has read these numbers, and its driver keeps them, so with another MAC or GUID it would go on with half of each. A state
+that has the name and the serial number alone is from before a card could be given another identity, and is taken by these two.
+
 **Trap.** gob leaves out a field that it does not know, and says nothing. So whatever is saved for a snapshot changes the number
 of the version, or an old state loads with zeros. Where zeros are right, `oldest` in `internal/hca` lets the state in.
 `TestSavedForm` of both packages holds the fields that are saved, down to those of a connection in `internal/transport`, to that
 number. It also finds a field that gob does not save at all, as one with a small letter.
+
+## Another identity
+
+**Guarantee.** A machine finds one card or the other, and never the serial number of one with the MAC of the other.
+
+**How.** The numbers stand in the card, the registers and the adapter. `Card.Identify` holds all functions while it changes the
+three, and a function says that it is attached before its adapter has the machine. So a machine that comes meanwhile waits, and
+the power that it brings has the configuration space made anew.
+
+**How, on InfiniBand.** The switch knows a port by its GUID. A port that goes says so, but not if the switch had never answered,
+or if the link was held down. The adapter remembers that it has asked for the switch, and takes that back with the old GUID
+before it has the new one. What the switch had sent to the old one is dropped.
 
 ## Turns
 

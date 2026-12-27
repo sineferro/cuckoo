@@ -33,8 +33,8 @@ type call struct {
 	group   string
 	summary string
 	text    string
-	example string // of the body of an act that has one
-	limited bool   // whether some cards cannot do all that the body may ask for
+	example string   // of the body of an act that has one
+	refuses []string // the words of the refusals that are not of any body
 	do      doer
 }
 
@@ -78,6 +78,7 @@ func does(act func()) doer {
 const (
 	badBody     = "bad-body"
 	unsupported = "unsupported"
+	attached    = "attached"
 	tooLarge    = "too-large"
 	tooLate     = "too-late"
 	noRoute     = "no-route"
@@ -91,6 +92,7 @@ var refusals = map[string]struct {
 	badBody: {http.StatusBadRequest, "The body is not as this document has it: a member is missing, unknown, of another type, " +
 		"or has a value that is out of its range."},
 	unsupported: {http.StatusUnprocessableEntity, "The body is as this document has it, but this card cannot do it."},
+	attached:    {http.StatusConflict, "A machine has the device, and what is asked is not done to one that is in use."},
 	tooLate: {http.StatusRequestTimeout,
 		"The body did not come within " + strconv.Itoa(int(bodyIn/time.Second)) + " seconds."},
 	tooLarge: {http.StatusRequestEntityTooLarge, "The body has more than " + strconv.Itoa(maxBody) + " bytes."},
@@ -222,10 +224,7 @@ func describe(op *huma.Operation, c call, all huma.Registry) {
 	op.Responses["204"].Description = "It is done. There is no body."
 	op.RequestBody.Content[jsonType].Example = example(c.example)
 	op.Extensions = map[string]any{"x-max-body-bytes": maxBody}
-	words := []string{badBody, tooLarge, tooLate}
-	if c.limited {
-		words = append(words, unsupported)
-	}
+	words := append([]string{badBody, tooLarge, tooLate}, c.refuses...)
 	by := map[int][]string{}
 	for _, word := range words {
 		by[refusals[word].status] = append(by[refusals[word].status], word)

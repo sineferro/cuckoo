@@ -82,7 +82,7 @@ func (n *NIC) join() {
 		return
 	}
 	if (l.State == linkDown || l.Asked || l.Repeats && now-l.Heard >= silence) && now >= l.Next {
-		l.Asked, l.Next = true, now+again
+		l.Asked, l.Next, n.known = true, now+again, true
 		n.cable().Signal(infiniband.Link(infiniband.Connect, n.GUID))
 	}
 }
@@ -91,8 +91,13 @@ func (n *NIC) join() {
 func (n *NIC) disconnect() {
 	n.port.Late, n.port.LateBytes = nil, 0
 	if n.port.InfiniBand && n.port.Link.State != linkDown {
-		n.cable().Signal(infiniband.Link(infiniband.Disconnect, n.GUID))
+		n.leave()
 	}
+}
+
+func (n *NIC) leave() {
+	n.known = false
+	n.Fabric.Signal(infiniband.Link(infiniband.Disconnect, n.GUID))
 }
 
 // linkCommand takes a command of the switch.

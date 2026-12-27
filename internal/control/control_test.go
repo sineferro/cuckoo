@@ -241,10 +241,19 @@ func TestAMachineBesideTheActs(t *testing.T) {
 					t.Errorf("round %d, %s: %d, %s", n, act[0], status, answer)
 				}
 			}
+			for _, serial := range []string{"SIM0000009", "SIM0000001"} {
+				status, answer := ask(h, "POST", "card/identity", `{"serialNumber": "`+serial+`"}`)
+				if status != http.StatusNoContent && status != http.StatusConflict {
+					t.Errorf("round %d, identity: %d, %s", n, status, answer)
+				}
+			}
 			ask(h, "GET", "status", "")
 		}
 	})
 	both.Wait()
+	function.Detach()
+	ask(h, "POST", "card/identity", `{"serialNumber": "SIM0000001"}`)
+	function.Attach(&vfiouser.Host{})
 	for _, act := range [][2]string{{"card/link", `{}`}, {"port/up"}, {"card/power-cycle"}} { // a machine may have loaded a fault
 		ask(h, "POST", act[0], act[1])
 	}

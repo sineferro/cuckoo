@@ -10,6 +10,7 @@ import (
 	"io"
 	"math/bits"
 	"regexp"
+	"slices"
 	"strconv"
 
 	"go.yaml.in/yaml/v3"
@@ -159,6 +160,39 @@ func From(file io.Reader, path string, unit Unit) (File, error) {
 		errs[i] = yamlfile.At(path, err)
 	}
 	return f, errors.Join(errs...)
+}
+
+const partNumber = "PN" // among the fields of the vital product data
+
+// PartNumber is the one in the vital product data, or nothing.
+func (f *File) PartNumber() string {
+	if f.VPD != nil {
+		if i := slices.IndexFunc(f.VPD.Fields, isPartNumber); i >= 0 {
+			return f.VPD.Fields[i].Value
+		}
+	}
+	return ""
+}
+
+func isPartNumber(v Field) bool { return v.Key == partNumber }
+
+// With is the device with another serial number and part number. What is empty stays. It is held to what holds for a file.
+func (f File) With(serialNumber, part string) (File, error) {
+	f.Unit.SerialNumber = cmp.Or(serialNumber, f.Unit.SerialNumber)
+	if part != "" {
+		if f.VPD == nil {
+			return f, fmt.Errorf("%w: without vital product data it has no part number", pcitext.ErrNoPlace)
+		}
+		vpd := *f.VPD
+		vpd.Fields = slices.Clone(vpd.Fields)
+		if i := slices.IndexFunc(vpd.Fields, isPartNumber); i >= 0 {
+			vpd.Fields[i].Value = part
+		} else {
+			vpd.Fields = slices.Insert(vpd.Fields, 0, Field{partNumber, part})
+		}
+		f.VPD = &vpd
+	}
+	return f, errors.Join(f.check()...)
 }
 
 // check names a place as yamlfile does.
