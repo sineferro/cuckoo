@@ -200,6 +200,11 @@
             "minLength": 1,
             "type": "string"
           },
+          "nodeGuid": {
+            "description": "The card's own GUID, in the same form.",
+            "minLength": 1,
+            "type": "string"
+          },
           "partNumber": {
             "description": "The board's part number, in the same form.",
             "minLength": 1,
@@ -437,6 +442,10 @@
           },
           "mac": {
             "description": "The port's address, six bytes with colons.",
+            "type": "string"
+          },
+          "nodeGuid": {
+            "description": "The card's own GUID, if it was told one. Without it, the port's.",
             "type": "string"
           },
           "serialNumber": {
@@ -677,7 +686,7 @@
     },
     "/v0/card/identity": {
       "post": {
-        "description": "The card has that serial number, part number, MAC and GUID from now on, and keeps what is left out. It is for whoever swaps the card in a machine's slot, and is done before the machine gets it. What the machine reads of the card has them, and `status` has all but the part number. The PCI Express serial number is the GUID. All else stays: the flash with its firmware and settings, and the faults. The program does not keep it: started again, it has what its file and options say. The same identity again is no change, and done at any time. Another is refused with `attached` while a machine has any function of the card. What is no such number, a MAC that is a multicast address among them, is refused with `bad-body`. The switch of an InfiniBand port has to know the new GUID.",
+        "description": "The card has that serial number, part number, MAC, GUID and node GUID from now on, and keeps what is left out. A card that was never told a node GUID has its port's. It is for whoever swaps the card in a machine's slot, and is done before the machine gets it. What the machine reads of the card has them, and `status` has all but the part number. The PCI Express serial number is the GUID. All else stays: the flash with its firmware and settings, and the faults. The program does not keep it: started again, it has what its file and options say. The same identity again is no change, and done at any time. Another is refused with `attached` while a machine has any function of the card. What is no such number, a MAC that is a multicast address among them, is refused with `bad-body`. The switch of an InfiniBand port has to know the new GUID.",
         "operationId": "card-identity",
         "requestBody": {
           "content": {

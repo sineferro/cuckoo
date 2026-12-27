@@ -110,7 +110,8 @@ with a checksum that fits, may end the process.
 
 **The card is the one that was saved**, by its name in the file and all of its identity, which stand together in the state. A
 machine has read these numbers, and its driver keeps them, so with another MAC or GUID it would go on with half of each. A state
-that has the name and the serial number alone is from before a card could be given another identity, and is taken by these two.
+that has the name and the serial number alone is one of v0.1, whose cards could not be given another identity, and is taken by
+these two.
 
 **Trap.** gob leaves out a field that it does not know, and says nothing. So whatever is saved for a snapshot changes the number
 of the version, or an old state loads with zeros. Where zeros are right, `oldest` in `internal/hca` lets the state in.

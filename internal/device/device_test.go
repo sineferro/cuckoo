@@ -37,7 +37,7 @@ type adapter struct {
 	master  bool
 	refuses error
 
-	mac, guid uint64
+	mac, guid, node uint64
 
 	saving, resetting, loading    func() // what happens then, if anything does
 	attaching, detaching, renamed func()
@@ -60,8 +60,8 @@ func (a *adapter) Detach() {
 	then(a.detaching)
 }
 
-func (a *adapter) Identify(mac, guid uint64) {
-	a.mac, a.guid = mac, guid
+func (a *adapter) Identify(mac, guid, node uint64) {
+	a.mac, a.guid, a.node = mac, guid, node
 	then(a.renamed)
 }
 

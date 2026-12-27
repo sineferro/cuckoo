@@ -157,7 +157,7 @@ func (c *Card) Identify(partNumber string, unit cardfile.Unit) error {
 	}
 	unit, changed, err := c.identify(partNumber, unit)
 	if changed {
-		c.functions[0].hca.Identify(uint64(unit.MAC), uint64(unit.GUID))
+		c.functions[0].hca.Identify(uint64(unit.MAC), uint64(unit.GUID), uint64(unit.NodeGUID))
 	}
 	return err
 }
@@ -245,7 +245,8 @@ type Status struct {
 	SerialNumber string
 	MAC          cardfile.MAC
 	GUID         cardfile.GUID
-	Attached     bool // a machine has the physical function
+	NodeGUID     cardfile.GUID // the card's own, or 0 for its port's
+	Attached     bool          // a machine has the physical function
 
 	Firmware   string       // that runs
 	Pending    string       // that will after the next start, or ""
@@ -267,7 +268,8 @@ func (c *Card) Status() Status {
 	defer c.mu.Unlock()
 	unit := c.file.Unit
 	s := Status{
-		Name: c.file.Name, SerialNumber: unit.SerialNumber, MAC: unit.MAC, GUID: unit.GUID, Attached: c.functions[0].attached,
+		Name: c.file.Name, SerialNumber: unit.SerialNumber, MAC: unit.MAC, GUID: unit.GUID, NodeGUID: unit.NodeGUID,
+		Attached: c.functions[0].attached,
 		Firmware: c.registers.Firmware().Version.String(), Settings: len(c.flash.Settings), VFs: c.registers.VFs(),
 		InfiniBand: c.registers.InfiniBand(), OffBus: c.off.Load(),
 		Degraded: pcitext.Link{Speed: pcitext.Speed(c.speed), Width: c.width},

@@ -14,6 +14,7 @@ import (
 const (
 	newMAC  = 0x020000000009
 	newGUID = 0x0200000300000009
+	newNode = 0x0200000300000008
 )
 
 // comesBack is a machine that has the card anew, after another had it.
@@ -53,17 +54,17 @@ func TestIdentityOnEthernet(t *testing.T) {
 		one.f.Quiesce()
 		one.f.Detach()
 	}
-	d[0].f.Identify(newMAC, newGUID)
+	d[0].f.Identify(newMAC, newGUID, newNode)
 	for n, mac := range []uint64{newMAC, 0} { // a virtual function's is for its driver to choose
 		out := d[n].comesBack(false).ask(message(0x754, 16), 16+256)
 		if got := vportMAC.Get(out[16:]); got != mac {
 			t.Errorf("function %d has the MAC %x", n, got)
 		}
-		if got := vportSystem.Get(out[16:]); got != newGUID {
+		if got := vportSystem.Get(out[16:]); got != newNode {
 			t.Errorf("function %d is of the system %x", n, got)
 		}
-		if got := vportNode.Get(out[16:]); n == 0 && got != newGUID {
-			t.Errorf("the node is %x", got)
+		if node, port := vportNode.Get(out[16:]), vportPort.Get(out[16:]); n == 0 && (node != newNode || port != newGUID) {
+			t.Errorf("the node is %x and the port %x", node, port)
 		}
 	}
 	if len(l.fabric.out) != 0 {
@@ -96,11 +97,11 @@ func TestIdentityOnAFabric(t *testing.T) {
 			d.f.Detach()
 			d.lab.round()                                    // after which the worker takes nothing off the cable
 			d.lab.fabric.in <- command(infiniband.Connected) // for the old one
-			d.f.Identify(newMAC, other)
+			d.f.Identify(newMAC, other, 0)
 			if len(d.lab.fabric.in) != 0 {
 				t.Error("the new one gets what was for the old one")
 			}
-			d.f.Identify(newMAC+1, other)
+			d.f.Identify(newMAC+1, other, 0)
 			d.lab.nic.BreakPort(false)
 			d.comesBack(true).tick(0) // or the worker did it, and then this asks for nothing
 			if got, want := d.words(), slices.Concat(c.want, []signed{{infiniband.Connect, other}}); !slices.Equal(got, want) {
@@ -117,21 +118,27 @@ func TestIdentityOnAFabric(t *testing.T) {
 	}
 }
 
-// All that a manager and the driver are told of the port has its new GUID, and so has each packet.
+// All that a manager and the driver are told of the card and its port has their new GUIDs, and each packet has the port's.
 func TestWhatAFabricIsTold(t *testing.T) {
+	t.Run("a card with a GUID of its own", func(t *testing.T) { fabricIsTold(t, newNode, newNode) })
+	t.Run("a card without one has its port's", func(t *testing.T) { fabricIsTold(t, 0, newGUID) })
+}
+
+func fabricIsTold(t *testing.T, told, node uint64) {
 	d := newLab(t).infiniband(t)
 	d.f.Quiesce()
 	d.f.Detach()
-	d.f.Identify(newMAC, newGUID)
+	d.f.Identify(newMAC, newGUID, told)
 	d.comesBack(true)
 	is := be.AppendUint64(nil, newGUID)
-	if got := d.agent(mad(classSubnet, methodGet, 0x11, 0))[attributeAt+4:][:24]; !bytes.Equal(got, bytes.Repeat(is, 3)) {
-		t.Errorf("the node is %x", got)
+	three := func(a, b, c uint64) []byte { return be.AppendUint64(be.AppendUint64(be.AppendUint64(nil, a), b), c) }
+	if got := d.agent(mad(classSubnet, methodGet, 0x11, 0))[attributeAt+4:][:24]; !bytes.Equal(got, three(node, node, newGUID)) {
+		t.Errorf("the system, the node and the port are %x", got)
 	}
 	if got := d.agent(mad(classSubnet, methodGet, 0x14, 0))[attributeAt:][:8]; !bytes.Equal(got, is) {
 		t.Errorf("the port's first GUID is %x", got)
 	}
-	if got := d.ask(message(0x762, inline), inline+108)[inline+40:][:24]; !bytes.Equal(got, bytes.Repeat(is, 3)) {
+	if got := d.ask(message(0x762, inline), inline+108)[inline+40:][:24]; !bytes.Equal(got, three(node, newGUID, node)) {
 		t.Errorf("the driver hears %x", got)
 	}
 	d.comes(command(infiniband.Connected))

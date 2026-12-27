@@ -60,8 +60,8 @@ func listedCalls(d *listed.Device) []call {
 				"whoever swaps the device in a machine's slot, and is done before the machine gets it. All else stays: " +
 				"the serial number of PCI Express, the link and the faults. The program does not keep it: started again, " +
 				"it has what its file and options say. The same identity again is no change, and done at any time. " +
-				"Another is refused with `attached` while a machine has the device. A `mac` or a `guid` is refused with " +
-				"`unsupported`, and so is a `partNumber` where the file has no vital product data.",
+				"Another is refused with `attached` while a machine has the device. A `mac`, `guid` or `nodeGuid` is refused " +
+				"with `unsupported`, and so is a `partNumber` where the file has no vital product data.",
 			example: `{"serialNumber": "SIM0000003", "partNumber": "SIM-GPU"}`,
 			refuses: []string{attached, unsupported}, do: identify(identifyListed(d))},
 		{path: "card/link", group: "Card", summary: "Have the link of PCI Express run slower or narrower",
@@ -76,8 +76,8 @@ func listedCalls(d *listed.Device) []call {
 
 func identifyListed(d *listed.Device) func(string, cardfile.Unit) error {
 	return func(partNumber string, unit cardfile.Unit) error {
-		if unit.MAC != 0 || unit.GUID != 0 {
-			return fmt.Errorf("%w: a listed device has no port, and so no mac or guid", pcitext.ErrNoPlace)
+		if unit.MAC != 0 || unit.GUID != 0 || unit.NodeGUID != 0 {
+			return fmt.Errorf("%w: a listed device has no port, and so no mac, guid or nodeGuid", pcitext.ErrNoPlace)
 		}
 		return d.Identify(unit.SerialNumber, partNumber)
 	}

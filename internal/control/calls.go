@@ -55,6 +55,7 @@ type (
 		SerialNumber string `json:"serialNumber" doc:"The board's serial number."`
 		MAC          string `json:"mac" doc:"The port's address, six bytes with colons."`
 		GUID         string `json:"guid" doc:"The port's GUID, eight bytes with colons."`
+		NodeGUID     string `json:"nodeGuid,omitempty" doc:"The card's own GUID, if it was told one. Without it, the port's."`
 	}
 	firmware struct {
 		Version         string `json:"version" doc:"The version that runs."`
@@ -124,6 +125,7 @@ type (
 		PartNumber   string `json:"partNumber,omitempty" minLength:"1" doc:"The board's part number, in the same form."`
 		MAC          string `json:"mac,omitempty" minLength:"1" doc:"The port's address, six bytes in small letters with colons."`
 		GUID         string `json:"guid,omitempty" minLength:"1" doc:"The port's GUID, eight bytes in small letters with colons."`
+		NodeGUID     string `json:"nodeGuid,omitempty" minLength:"1" doc:"The card's own GUID, in the same form."`
 	}
 
 	linkFault struct {
@@ -190,7 +192,8 @@ func calls(c *device.Card, n *hca.NIC) []call {
 		{path: "card/fall-off", group: "Card", summary: "Take the card off the bus",
 			text: "All reads give ones, until a power cycle.", do: does(c.FallOff)},
 		{path: "card/identity", group: "Card", summary: "Have the card be another one of its kind",
-			text: "The card has that serial number, part number, MAC and GUID from now on, and keeps what is left out. It " +
+			text: "The card has that serial number, part number, MAC, GUID and node GUID from now on, and keeps what is left " +
+				"out. A card that was never told a node GUID has its port's. It " +
 				"is for whoever swaps the card in a machine's slot, and is done before the machine gets it. What the " +
 				"machine reads of the card has them, and `status` has all but the part number. The PCI Express serial " +
 				"number is the GUID. All else stays: the flash with its firmware and settings, and the faults. The " +
@@ -289,9 +292,14 @@ func identify(act func(partNumber string, unit cardfile.Unit) error) doer {
 		if b.MAC != "" && unit.MAC.Set(b.MAC) != nil {
 			return refused(badBody, "mac: expected six bytes in small letters, such as 02:00:00:00:71:01, and not all zeros")
 		}
-		if b.GUID != "" && unit.GUID.Set(b.GUID) != nil {
-			return refused(badBody, "guid: expected eight bytes in small letters, such as "+
-				"02:00:00:03:00:00:71:01, and not all zeros")
+		for _, g := range []struct {
+			member, text string
+			to           *cardfile.GUID
+		}{{"guid", b.GUID, &unit.GUID}, {"nodeGuid", b.NodeGUID, &unit.NodeGUID}} {
+			if g.text != "" && g.to.Set(g.text) != nil {
+				return refused(badBody, g.member+": expected eight bytes in small letters, such as "+
+					"02:00:00:03:00:00:71:01, and not all zeros")
+			}
 		}
 		switch err := act(b.PartNumber, unit); {
 		case err == nil, errors.Is(err, pcitext.ErrNoPlace):
@@ -316,7 +324,8 @@ func linkFaultOf(l pcitext.Link) *linkFault {
 
 func statusOf(is device.Status, at hca.Port, broken hca.Faults) status {
 	s := status{
-		Name: is.Name, Unit: unit{is.SerialNumber, is.MAC.String(), is.GUID.String()}, Attached: is.Attached,
+		Name: is.Name, Unit: unit{is.SerialNumber, is.MAC.String(), is.GUID.String(), is.NodeGUID.String()},
+		Attached: is.Attached,
 		Firmware: firmware{is.Firmware, is.Pending, is.Settings}, SRIOV: sriov{is.VFs},
 		PCI:    busOf(is.Link),
 		Port:   port{cardfile.Ethernet, at.Up, at.Connected, at.Unfinished},

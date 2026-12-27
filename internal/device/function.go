@@ -209,10 +209,12 @@ type shared struct {
 // name is all that Identify can change, and the file's name. Neither may be another's where a machine goes on with its state.
 func (c *Card) name() string {
 	unit := c.file.Unit
-	return strings.Join([]string{c.shortName(), c.file.PartNumber, unit.MAC.String(), unit.GUID.String()}, " ")
+	return strings.Join([]string{
+		c.shortName(), c.file.PartNumber, unit.MAC.String(), unit.GUID.String(), unit.NodeGUID.String(),
+	}, " ")
 }
 
-// shortName is all that states of version 5 had at first. It stands for whatever they were of, as they do not say more.
+// shortName is all that the states of v0.1 have. It stands for whatever they were of, as they do not say more.
 func (c *Card) shortName() string { return c.file.Name + " " + c.file.Unit.SerialNumber }
 
 // Save implements [vfiouser.Device].

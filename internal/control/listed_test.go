@@ -58,6 +58,7 @@ func TestListedDevice(t *testing.T) {
 		{"card/identity", `{"serialNumber": "SIM0000009"}`, 409, healthy},
 		{"card/identity", `{"mac": "02:00:00:00:71:01"}`, 422, healthy},
 		{"card/identity", `{"serialNumber": "SIM0000003", "guid": "02:00:00:03:00:00:71:01"}`, 422, healthy},
+		{"card/identity", `{"serialNumber": "SIM0000003", "nodeGuid": "02:00:00:03:00:00:71:00"}`, 422, healthy},
 		{"card/identity", `{"mac": "router"}`, 400, healthy},
 		{"card/identity", `{"serialNumber": ""}`, 400, healthy},
 		{"card/identity", `{"pciSerialNumber": "02:00:00:03:00:00:91:02"}`, 400, healthy},

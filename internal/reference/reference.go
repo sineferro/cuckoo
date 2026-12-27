@@ -98,7 +98,7 @@ func (w *walk) members(of ast.Expr, before string) bool {
 			w.t.Fatal(err)
 		}
 		as, _, _ := strings.Cut(reflect.StructTag(tags).Get(w.tag), ",")
-		if as == "" {
+		if as == "" || as == "-" {
 			continue
 		}
 		found = true

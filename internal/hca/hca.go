@@ -48,8 +48,9 @@ type HCA interface {
 	Reset(Boot)
 	// Start is Reset where the card had no power. The port then counts anew too.
 	Start(Boot)
-	// Identify gives the port other addresses. No function has a machine then.
-	Identify(mac, guid uint64)
+	// Identify gives the port other addresses, and the card a GUID of its own, or its port's for 0. No function has a machine
+	// then.
+	Identify(mac, guid, node uint64)
 	// Master tells if the function may reach the machine's memory and interrupt it. While it may not, what is rung for waits,
 	// and frames for it are lost.
 	Master(bool)
@@ -116,7 +117,8 @@ type NIC struct {
 
 	mu      sync.Mutex // of all below, and of all else that the functions have
 	port    port
-	known   bool // the switch of an InfiniBand port may have it by its GUID
+	known   bool   // the switch of an InfiniBand port may have it by its GUID
+	node    uint64 // the card's own GUID, or 0 for its port's
 	faults  faults
 	first   int                // the function whose turn is first
 	refused map[complaint]bool // what a driver has asked for in vain, to say it once
@@ -487,7 +489,7 @@ func (f *Function) resetAll(b Boot) {
 
 // Identify implements [HCA]. A port that has gone may still be known to its switch by the old GUID: if the switch never answered,
 // or if somebody held the link down. So that is taken back first, and what the switch has sent to the old one is dropped.
-func (f *Function) Identify(mac, guid uint64) {
+func (f *Function) Identify(mac, guid, node uint64) {
 	n := f.nic
 	n.mu.Lock()
 	defer n.mu.Unlock()
@@ -501,7 +503,7 @@ func (f *Function) Identify(mac, guid uint64) {
 		default: // the worker was faster
 		}
 	}
-	n.MAC, n.GUID = mac, guid // of which the port takes its own copy with the power
+	n.MAC, n.GUID, n.node = mac, guid, node // of which the port takes its own copy with the power
 }
 
 // Master implements [HCA]. It does not wait for work, which may wait for the machine: what is under way may still end.

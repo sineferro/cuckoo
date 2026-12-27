@@ -94,10 +94,10 @@ $ gpu status | jq -c .unit
 {"serialNumber":"SIM0000004","pciSerialNumber":"02:00:00:03:00:00:91:01"}
 ```
 
-What is left out stays, and so does the serial number of PCI Express, which only the file and `--pci-serial-number` give. A `mac`
-or a `guid` is refused with `unsupported`, as the device has no port, and so is a `partNumber` where the file has no `vpd`. Where
-`vpd` has no field `PN`, it gets one. The rest is as [for a network card](control.md#swap-it): a device that a machine has is
-refused with `attached`, and a program that is started again has what its file says.
+What is left out stays, and so does the serial number of PCI Express, which only the file and `--pci-serial-number` give. A
+`mac`, `guid` or `nodeGuid` is refused with `unsupported`, as the device has no port, and so is a `partNumber` where the file
+has no `vpd`. Where `vpd` has no field `PN`, it gets one. The rest is as [for a network card](control.md#swap-it): a device that
+a machine has is refused with `attached`, and a program that is started again has what its file says.
 
 ## Describe another
 

@@ -115,6 +115,8 @@ type Unit struct {
 	MAC MAC `yaml:"mac"`
 	// The port's GUID: eight bytes with colons, in quotes if YAML would take them for a number. `--guid` wins over it.
 	GUID GUID `yaml:"guid"`
+
+	NodeGUID GUID `yaml:"-"` // the card's own, or 0 for its port's: nothing but the operator API gives one
 }
 
 // Family is what the cards of a generation have in common.
@@ -241,6 +243,7 @@ func (u Unit) or(other Unit) Unit {
 		SerialNumber: cmp.Or(u.SerialNumber, other.SerialNumber),
 		MAC:          cmp.Or(u.MAC, other.MAC),
 		GUID:         cmp.Or(u.GUID, other.GUID),
+		NodeGUID:     cmp.Or(u.NodeGUID, other.NodeGUID),
 	}
 }
 

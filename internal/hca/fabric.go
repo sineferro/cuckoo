@@ -281,8 +281,8 @@ func (f *Function) queryFabric(_, out []byte) status {
 	b, info := out[inline:], n.info()
 	b[32] = subnet // it has a pair 0
 	b[34], b[35] = info[infoPhysical]&0xf0, info[infoState]<<4|info[infoState]&0xf
-	for i := range 3 { // of the system, the port and the node
-		be.PutUint64(b[40+8*i:], n.GUID)
+	for i, guid := range []uint64{n.nodeGUID(), n.GUID, n.nodeGUID()} { // of the system, the port and the node
+		be.PutUint64(b[40+8*i:], guid)
 	}
 	copy(b[64:], info[infoAbilities:][:4])
 	copy(b[74:], info[infoMoreAbilities:][:2])

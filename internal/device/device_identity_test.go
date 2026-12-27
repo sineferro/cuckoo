@@ -19,7 +19,8 @@ const otherPart = "SIM-CX7-9X"
 
 var (
 	fileUnit  = cardfile.Unit{SerialNumber: "SIM0000001", MAC: 0x020000007101, GUID: 0x0200000300007101}
-	otherUnit = cardfile.Unit{SerialNumber: "SIM0000009", MAC: 0x020000007109, GUID: 0x0200000300007109}
+	otherUnit = cardfile.Unit{SerialNumber: "SIM0000009", MAC: 0x020000007109, GUID: 0x0200000300007109,
+		NodeGUID: 0x0200000300007108}
 )
 
 func (r *rig) identify(part string, unit cardfile.Unit) {
@@ -64,7 +65,8 @@ func (r *rig) shows(part string, unit cardfile.Unit) {
 	if mac, guid := be.Uint64(setting[12:]), be.Uint64(setting[20:]); mac != uint64(unit.MAC) || guid != uint64(unit.GUID) {
 		r.t.Errorf("the settings have %x and %x", mac, guid)
 	}
-	if s := r.Status(); s.SerialNumber != unit.SerialNumber || s.MAC != unit.MAC || s.GUID != unit.GUID {
+	s := r.Status()
+	if (cardfile.Unit{SerialNumber: s.SerialNumber, MAC: s.MAC, GUID: s.GUID, NodeGUID: s.NodeGUID}) != unit {
 		r.t.Errorf("the status has %+v", s)
 	}
 }
@@ -73,15 +75,21 @@ func TestIdentity(t *testing.T) {
 	r := start(t, t.TempDir())
 	r.identify(otherPart, otherUnit)
 	r.attach().shows(otherPart, otherUnit)
-	if a := r.adapters[0]; a.mac != uint64(otherUnit.MAC) || a.guid != uint64(otherUnit.GUID) {
-		t.Errorf("the adapter has %x and %x", a.mac, a.guid)
+	is := otherUnit
+	if a := r.adapters[0]; a.mac != uint64(is.MAC) || a.guid != uint64(is.GUID) || a.node != uint64(is.NodeGUID) {
+		t.Errorf("the adapter has %x, %x and %x", a.mac, a.guid, a.node)
 	}
 	r.PowerCycle()
 	r.shows(otherPart, otherUnit)
 
 	r.Functions()[0].Detach()
 	r.identify("", cardfile.Unit{MAC: fileUnit.MAC}) // and the rest stays
-	r.attach().shows(otherPart, cardfile.Unit{SerialNumber: otherUnit.SerialNumber, MAC: fileUnit.MAC, GUID: otherUnit.GUID})
+	kept := otherUnit
+	kept.MAC = fileUnit.MAC
+	r.attach().shows(otherPart, kept)
+	if a := r.adapters[0]; a.node != uint64(otherUnit.NodeGUID) {
+		t.Errorf("the adapter has the node %x", a.node)
+	}
 }
 
 // It is the identity and nothing else, and a program that is started again has its file's.
@@ -121,6 +129,7 @@ func TestIdentityWhileAttached(t *testing.T) {
 			"a serial number": {"", cardfile.Unit{SerialNumber: otherUnit.SerialNumber}},
 			"a MAC":           {"", cardfile.Unit{MAC: otherUnit.MAC}},
 			"a GUID":          {"", cardfile.Unit{GUID: otherUnit.GUID}},
+			"a node GUID":     {"", cardfile.Unit{NodeGUID: otherUnit.NodeGUID}},
 		} {
 			if err := r.Identify(c.part, c.unit); !errors.Is(err, pcitext.ErrAttached) {
 				t.Errorf("function %d, %s: %v", n, name, err)
@@ -187,7 +196,9 @@ func TestIdentityWhileAMachineComesAndGoes(t *testing.T) {
 		}
 	}
 	r.identify("SIM-CX7-1E", fileUnit)
-	if r.attach().shows("SIM-CX7-1E", fileUnit); asked != 3 {
+	last := fileUnit
+	last.NodeGUID = otherUnit.NodeGUID // which the file does not have
+	if r.attach().shows("SIM-CX7-1E", last); asked != 3 {
 		t.Errorf("%d of 3 were asked", asked)
 	}
 }
@@ -201,6 +212,11 @@ func TestSnapshotOfAnotherIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	but := func(change func(*cardfile.Unit)) cardfile.Unit {
+		unit := otherUnit
+		change(&unit)
+		return unit
+	}
 	for name, c := range map[string]struct {
 		part string
 		unit cardfile.Unit
@@ -209,9 +225,11 @@ func TestSnapshotOfAnotherIdentity(t *testing.T) {
 		"the same":              {otherPart, otherUnit, true},
 		"the file's":            {"", cardfile.Unit{}, false},
 		"another part number":   {"SIM", otherUnit, false},
-		"another serial number": {otherPart, cardfile.Unit{SerialNumber: "SIM", MAC: otherUnit.MAC, GUID: otherUnit.GUID}, false},
-		"another MAC":           {otherPart, cardfile.Unit{SerialNumber: "SIM0000009", GUID: otherUnit.GUID}, false},
-		"another GUID":          {otherPart, cardfile.Unit{SerialNumber: "SIM0000009", MAC: otherUnit.MAC}, false},
+		"another serial number": {otherPart, but(func(u *cardfile.Unit) { u.SerialNumber = "SIM" }), false},
+		"another MAC":           {otherPart, but(func(u *cardfile.Unit) { u.MAC = 0 }), false},
+		"another GUID":          {otherPart, but(func(u *cardfile.Unit) { u.GUID = 0 }), false},
+		"another node GUID":     {otherPart, but(func(u *cardfile.Unit) { u.NodeGUID++ }), false},
+		"no node GUID":          {otherPart, but(func(u *cardfile.Unit) { u.NodeGUID = 0 }), false},
 	} {
 		o := start(t, t.TempDir())
 		o.identify(c.part, c.unit)
@@ -224,7 +242,7 @@ func TestSnapshotOfAnotherIdentity(t *testing.T) {
 	}
 }
 
-// States had only the name and the serial number of the card once.
+// States of v0.1 have only the name and the serial number of the card.
 func TestSnapshotWithTheShortName(t *testing.T) {
 	r := start(t, t.TempDir()).attach()
 	of := func(name string) []byte {

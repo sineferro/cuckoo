@@ -130,11 +130,11 @@ the sockets of as many.
   timeout of 14. A program that chooses less waits 16 ms at least. With seven retries it gives up after 1.1 s, which is
   less than a snapshot of the other machine can take.
 - **Snapshots.** The card first finishes what it was asked, and frames that have arrived are saved with it. What others send
-  while the machine is away is lost, as with any cable that is pulled. The state that QEMU saves holds the flash with its images.
-  A machine that is loaded gets a server with the same card file and options, and a directory of its own, which is overwritten. A
-  card with another name, serial number, part number, MAC or GUID refuses the state, so a card that was given [another
-  identity](control.md#swap-it) has to be given it again first. The faults in force are saved too, all but a failing flash, and
-  take the place of those that were set at the new server.
+  while the machine is away is lost, as with any cable that is pulled. The state that QEMU saves holds the flash with its
+  images. A machine that is loaded gets a server with the same card file and options, and a directory of its own, which is
+  overwritten. A card with another name, serial number, part number, MAC, GUID or node GUID refuses the state, so a card that
+  was given [another identity](control.md#swap-it) has to be given it again first. The faults in force are saved too, all but a
+  failing flash, and take the place of those that were set at the new server.
 - **A burn through the configuration space is slow**: less than 10 KB each second. Test images are best small.
 - **One machine at a time.** A second one waits until the first has gone.
 

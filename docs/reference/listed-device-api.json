@@ -49,6 +49,11 @@
             "minLength": 1,
             "type": "string"
           },
+          "nodeGuid": {
+            "description": "The card's own GUID, in the same form.",
+            "minLength": 1,
+            "type": "string"
+          },
           "partNumber": {
             "description": "The board's part number, in the same form.",
             "minLength": 1,
@@ -434,7 +439,7 @@
     },
     "/v0/card/identity": {
       "post": {
-        "description": "The device has that serial number and part number from now on, and keeps what is left out. It is for whoever swaps the device in a machine's slot, and is done before the machine gets it. All else stays: the serial number of PCI Express, the link and the faults. The program does not keep it: started again, it has what its file and options say. The same identity again is no change, and done at any time. Another is refused with `attached` while a machine has the device. A `mac` or a `guid` is refused with `unsupported`, and so is a `partNumber` where the file has no vital product data.",
+        "description": "The device has that serial number and part number from now on, and keeps what is left out. It is for whoever swaps the device in a machine's slot, and is done before the machine gets it. All else stays: the serial number of PCI Express, the link and the faults. The program does not keep it: started again, it has what its file and options say. The same identity again is no change, and done at any time. Another is refused with `attached` while a machine has the device. A `mac`, `guid` or `nodeGuid` is refused with `unsupported`, and so is a `partNumber` where the file has no vital product data.",
         "operationId": "card-identity",
         "requestBody": {
           "content": {

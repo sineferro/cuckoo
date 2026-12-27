@@ -106,6 +106,7 @@ it is:
 | `serialNumber`, `partNumber` | The vital product data, `SN` and `PN`: `lspci -vvv`, `mstvpd` |
 | `mac` | The port's address: `ip link` |
 | `guid` | The port's GUID: `ibstat`. The PCI Express serial number is made of it: `lspci -vvv` |
+| `nodeGuid` | The card's own GUID: `node_guid` and `sys_image_guid` below `/sys/class/infiniband`. A card that was never told one has its port's |
 
 - **It is the identity and nothing else.** The flash with its firmware and settings, and the faults, stay as they are.
 - **Nobody changes a card that is in use.** While a machine has any function of it, virtual ones too, another identity is refused
@@ -117,7 +118,7 @@ it is:
 - **On InfiniBand the network has to know the new GUID**, as a switch knows a card by it. Tell it there first, or the link stays
   down. The card takes its old GUID back from the switch before it asks with the new one.
 
-A port's GUIDs [go by two](card-file.md#many-cards-of-one-kind).
+The GUIDs of ports [go by two](card-file.md#many-cards-of-one-kind).
 
 ## What is refused
 
