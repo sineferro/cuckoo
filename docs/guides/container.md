@@ -4,23 +4,23 @@ Each release has an image with `cuckoo` and nothing else. It is for Linux on amd
 extra rights and no device:
 
 ```sh
-docker run --rm --name card --volume cards:/cards ghcr.io/sineferro/cuckoo:v0.1.0 serve \
+docker run --rm --name card --volume cards:/cards ghcr.io/sineferro/cuckoo:v0.2.0 serve \
     --card /usr/share/cuckoo/connectx-7-ethernet.yaml --flash /cards/state --socket /cards/card --listen unix:/cards/control
 ```
 
-`v0.1.0` is the release. To try the newest, `ghcr.io/sineferro/cuckoo:latest` is the image of the latest one. That name moves, so
+`v0.2.0` is the release. To try the newest, `ghcr.io/sineferro/cuckoo:latest` is the image of the latest one. That name moves, so
 in a file write a release, or better its digest, which always gives the same image: `ghcr.io/sineferro/cuckoo@sha256:...`. This
 prints it:
 
 ```sh
-docker buildx imagetools inspect ghcr.io/sineferro/cuckoo:v0.1.0
+docker buildx imagetools inspect ghcr.io/sineferro/cuckoo:v0.2.0
 ```
 
 To see which workflow made an image, and of which commit, ask GitHub for its attestation, with its own `gh`. The programs and the
 packages of a release have one too:
 
 ```sh
-gh attestation verify oci://ghcr.io/sineferro/cuckoo:v0.1.0 --repo sineferro/cuckoo
+gh attestation verify oci://ghcr.io/sineferro/cuckoo:v0.2.0 --repo sineferro/cuckoo
 gh attestation verify cuckoo-linux-amd64 --repo sineferro/cuckoo
 ```
 

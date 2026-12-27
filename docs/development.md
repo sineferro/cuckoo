@@ -100,7 +100,7 @@ of a release's two architectures. Nothing of ours relies on `latest`: files that
 package at GitHub can stop it:
 
 ```sh
-docker logout ghcr.io && docker pull ghcr.io/sineferro/cuckoo:v0.1.0
+docker logout ghcr.io && docker pull ghcr.io/sineferro/cuckoo:v0.2.0
 ```
 
 **Attestations** say which workflow made a file, of which commit. The programs, packages, SBOMs, checksums and the image have
@@ -108,7 +108,7 @@ them, once the repository is public. GitHub keeps them, and nothing of them is i
 
 ```sh
 gh attestation verify cuckoo-linux-amd64 --repo sineferro/cuckoo
-gh attestation verify oci://ghcr.io/sineferro/cuckoo:v0.1.0 --repo sineferro/cuckoo
+gh attestation verify oci://ghcr.io/sineferro/cuckoo:v0.2.0 --repo sineferro/cuckoo
 ```
 
 **Each program has its list of modules**, `scripts/release-modules-cuckoo.txt` and `scripts/release-modules-cuckoo-pib.txt`.
