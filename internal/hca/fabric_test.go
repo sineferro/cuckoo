@@ -47,13 +47,17 @@ func (d *driver) comes(b []byte) {
 	d.f.nic.arrive(bytes.Clone(b))
 }
 
-// left gives what has left the card since the last time.
+// left gives what has left the card since the last time. How much it says that it has sent goes to told.
 func (d *driver) left() (all []infiniband.Packet) {
 	d.t.Helper()
 	for len(d.lab.fabric.out) > 0 {
 		p, known := infiniband.Parse(<-d.lab.fabric.out)
 		if !known {
 			d.t.Error("what leaves is no packet")
+		}
+		if p.Command == infiniband.Waits {
+			d.told = append(d.told, p.Total)
+			continue
 		}
 		all = append(all, p)
 	}
@@ -127,8 +131,8 @@ func TestJoining(t *testing.T) {
 		t.Errorf("at the end: %+v", got)
 	}
 	asks(5, false)
-	if got := d.lab.fabric.words; got != words+1 {
-		t.Errorf("%d of %d went out as what is not counted if it is lost", got, words+1)
+	if words += 1 + len(d.told); d.lab.fabric.words != words {
+		t.Errorf("%d of %d went out as what is not counted if it is lost", d.lab.fabric.words, words)
 	}
 }
 

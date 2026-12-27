@@ -12,6 +12,7 @@ Words as cuckoo uses them. [names.md](../names.md) has what Linux's driver calls
 | Cold start | The card gets power, and starts with the new settings and firmware |
 | Completion | What the card writes to tell a driver that a request is done |
 | Control socket | A Unix socket with the operator API. [Its guide](../guides/control.md) |
+| Credit | How many bytes an InfiniBand port may have sent in all, as a switch with a limit tells it |
 | Doorbell | A write to the BAR by which a driver tells that there is work |
 | Fabric | InfiniBand ports with their switches and a subnet manager |
 | Family | What the cards of a generation have in common: `connectx-7` or `connectx-8` |

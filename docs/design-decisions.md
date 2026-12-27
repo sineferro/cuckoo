@@ -70,7 +70,8 @@ always.
 seconds, which a busy disk can. The price is that a crash of the computer may damage the card's state, which is made new by
 deleting it. A crash of the program does not.
 
-**A saved state is of one version alone.** Another is refused, and not converted: a snapshot is a test's, and is made anew.
+**A saved state is not converted.** One of another version is refused, as a snapshot is a test's, and is made anew. The adapter
+reads the version before its own too, where what that lacks is right as zeros: a port without a limit.
 
 **One line of JSON says that it serves.** Whoever starts it waits for that, and not for files to appear. It comes once all
 sockets are there.
@@ -107,6 +108,17 @@ switch can be written from [that](../third_party/pib/WIRE.md).
 
 **The errors of PCI Express stay in the registers.** vfio-user has no message for a root port, so the guest's kernel does not hear
 of one.
+
+**A card without a credit waits in its queue pairs.** InfiniBand holds a packet back before it leaves, so nothing is lost for want
+of room. Here a packet is not even made: its request stays in the program's queue, which fills up as a real one does, and what
+waits takes no memory. Dropping it would leave the rest to the connections, which send again after a time and end when that
+happens too often.
+
+**Who waits goes on with the rest of its turn.** Credits come in pieces of any size. If a pair that ran out of them went behind
+the others, or began a new turn, its share would hang on that size.
+
+**The answer to a manager's question does not wait.** Where it needs a credit, as who asked did not use queue pair 1, and there is
+none, it is dropped. It has no queue, and whoever asks for counters asks again.
 
 **The wait for a lost packet is 16 ms at least**, whatever the program chose, for a machine whose processors have other work.
 

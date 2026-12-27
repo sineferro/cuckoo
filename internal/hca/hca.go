@@ -209,8 +209,8 @@ func (n *NIC) run() {
 	}
 }
 
-// turn has each function do some of its work, and tells if there is more that can be done now. Who has filled the cable is behind
-// the others the next time.
+// turn has each function do some of its work, and tells if there is more that can be done now. Who has filled the cable, or used
+// up the credits, is behind the others the next time.
 func (n *NIC) turn() (more bool) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
@@ -218,19 +218,22 @@ func (n *NIC) turn() (more bool) {
 	first := n.first
 	for i := range n.functions {
 		at := (first + i) % len(n.functions)
-		f, room := n.functions[at], !n.cable().Busy()
+		f, room := n.functions[at], !n.full()
 		if !f.quiet && f.work(true) {
 			more = true
 		}
-		if room && n.cable().Busy() {
+		if room && n.full() {
 			n.first = at + 1
 		}
 	}
 	for _, f := range n.functions { // one may have given work to another whose turn was before
-		more = more || !f.quiet && !f.busy() && len(f.due) > 0
+		more = more || !f.quiet && f.ready()
 	}
 	return more
 }
+
+// full tells that nobody may send more now, be it for the cable's queue or for want of credits.
+func (n *NIC) full() bool { return n.port.Link.Credits.held || n.cable().Busy() }
 
 // busy tells if a function may send nothing now.
 func (f *Function) busy() bool { return f.off.Load() || f.nic.cable().Busy() }
@@ -527,6 +530,7 @@ func (f *Function) Resume() {
 
 func (f *Function) resume() {
 	f.quiet = false
+	f.nic.port.Link.Credits.held = false // the time in which it stood still is none that the switch was silent
 	for _, n := range inOrder(f.state.Pairs) {
 		f.wants(f.state.Pairs[n])
 	}

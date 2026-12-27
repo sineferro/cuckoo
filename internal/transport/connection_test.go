@@ -38,6 +38,8 @@ type side struct {
 	sent     int
 	now      *uint64
 	busy     bool
+	fits     func(size int) bool // nil if the link takes everything
+	asked    int                 // the size of the last that it was asked for and took
 }
 
 const theKey = 9
@@ -82,8 +84,12 @@ func (s *side) Local(r *Request) Status    { return Status(r.Immediate) }
 func (s *side) Done(r *Request, st Status) { s.done = append(s.done, outcome{r.Cookie, st}) }
 func (s *side) Now() uint64                { return *s.now }
 func (s *side) Busy() bool                 { return s.busy }
-func (s *side) Buffer() []byte             { return make([]byte, 0, MaxHeaders+MaxMTU) }
-func (s *side) Count(e Event)              { s.counts[e]++ }
+func (s *side) Fits(size int) bool {
+	s.asked = size
+	return s.fits == nil || s.fits(size)
+}
+func (s *side) Buffer() []byte { return make([]byte, 0, MaxHeaders+MaxMTU) }
+func (s *side) Count(e Event)  { s.counts[e]++ }
 
 func (s *side) Take() (Receive, bool) {
 	if len(s.buffers) == 0 {
@@ -131,6 +137,10 @@ func (s *side) Emit(b []byte) {
 	if !known {
 		panic("a packet that nobody knows")
 	}
+	if s.asked < len(b) { // a refusal takes the place of an answer that is longer
+		panic("a packet that the link was not asked for")
+	}
+	s.asked = 0
 	s.sent++
 	if s.lose == nil || !s.lose(s.sent, &h) {
 		s.other.link = append(s.other.link, bytes.Clone(b))

@@ -40,7 +40,7 @@ Behaviour of the network card:
   at most 128 packets of a pair that are not acknowledged; an acknowledgement for 32 packets, or for a message, asked for or not;
   a READ that is asked for in parts of 32 packets, with two of them under way.
 - That a packet is given up after twice the time that the driver chose, and after 16 ms at least; and that this time does not run
-  out while the card's own queue to the cable is long.
+  out while the card's own queue to the cable is long, or while the switch of an InfiniBand port gives the pair no credit.
 - That a wish for an event is not met at once for completions that the last event was already for. Programs of perftest rely on
   it.
 - That the buffers of a shared queue are of that queue's protection domain, for datagrams as well. Of Linux's adapters in software
@@ -52,7 +52,8 @@ Behaviour of the network card:
 - The health counter's pace (10 a second), the timer's (1 GHz), and the syndrome that firmware shows when it hangs.
 - That a queue, or a queue pair, ends with one completion that tells of an error if its driver says that it holds more than it has
   room for, or if what it is to hold is nowhere in memory. A shared queue has no such state: the pair that wants a buffer ends.
-- That who has filled the cable's queue is behind the card's other functions when there is room again.
+- That who has filled the cable's queue, or used up its credits, is behind the card's other functions when there is room again.
+- That pairs which wait for credits take turns of 16 packets, whatever the length of these.
 - That errors made by `port/errors` count as frames with a bad checksum and as bad symbols.
 - What the limits are: 64 interrupts, BARs of 32 MiB and 2 MiB for a virtual function, at most 127 virtual functions, images
   of up to 32 MiB, 128 bytes for each piece of a download.
@@ -102,8 +103,9 @@ Known differences from a real card:
   refused `ACCESS_REG`. What `ethtool` shows of the link is right.
 - New firmware is not started while drivers are at work (`devlink dev reload ... action fw_activate`): that is refused.
 - InfiniBand packets go by UDP, one in a datagram, with the sender's GUID in the place of the variant CRC and nothing in that of
-  the invariant one. There are no credits: a switch or a port that is full loses packets, which InfiniBand does not. What
-  is lost is sent again, and a pair whose packets are lost too often ends.
+  the invariant one. Credits are there only with a switch that limits its cables, for all lanes together, and only for what the
+  card sends. Else a switch or a port that is full loses packets, which InfiniBand does not. What is lost is sent again, and a
+  pair whose packets are lost too often ends.
 - An InfiniBand port has no virtual functions, whatever the settings say, and no offloads for IP: the driver then runs IP over it
   as over any adapter.
 - RDMA is RC and UD only. UC, XRC pairs, DC, raw packets as queue pairs, memory windows, on-demand paging, tag

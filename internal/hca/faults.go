@@ -18,7 +18,7 @@ func (n *NIC) BreakPort(broken bool) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	if n.port.Broken = broken; broken && n.port.InfiniBand {
-		n.port.Link.State, n.port.Link.Asked = linkDown, false
+		n.port.Link.fall()
 	}
 	n.tell()
 }

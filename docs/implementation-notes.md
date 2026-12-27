@@ -47,6 +47,30 @@ full, and `Ready` that there is room again, so the worker does something else me
 **Trap.** Frames that come are not taken from the kernel while the card is busy. The other end then notices, as it would with a
 wire.
 
+## Credits
+
+**Guarantee.** An InfiniBand port whose switch has a limit sends no more than it was allowed to, and never waits for good.
+
+**How.** Both sides count all bytes since some moment. The port says how many it has sent, by `WAITS`, and the switch how many it
+may have sent, by `CREDIT`: [the format](../third_party/pib/WIRE.md#the-link). The port says it after each word that the link is
+there, and every 10 ms while a packet waits, so a word that is lost is made up for. After 3 s without a credit it goes on without
+a limit, as the switch may be one that knows of none. `internal/hca/credits.go` is all of this but for the queue pairs.
+
+**Trap.** `WAITS` goes through the cable's queue, behind the packets that it counts. If it overtook them the switch would count
+them twice, and allow too much.
+
+**Trap.** The 3 s begin when a packet has to wait, or with a credit, whichever is later. By the last credit alone, a card that had
+nothing to send for a while would be free of its limit at once.
+
+**Trap.** One packet that waits has all behind it wait, smaller ones too, or a long one might never have its turn. What does not
+leave the port, and what is for a manager, goes on: else a manager could not mend a port that is held up.
+
+**Trap.** `serve` tells the worker of more to do only for pairs that are not held back. Otherwise it would go round without an end
+until the next credit.
+
+**Trap.** The time of a connection for an answer stands still while its next packet waits, and begins anew when that is sent. It
+would otherwise run out for a message whose end, which asks for the answer, is still here, and all of it would be sent again.
+
 ## The flash
 
 **Guarantee.** A server that is killed at any moment leaves in the card's directory either what was before a change or what is
@@ -72,8 +96,8 @@ not.
 
 ## The state of a snapshot
 
-**Guarantee.** A state that was damaged on its way is refused, and one of another version, card or function too, before the card
-has changed.
+**Guarantee.** A state that was damaged on its way is refused, and one of a version that is not known, or of another card or
+function too, before the card has changed.
 
 **How.** What is saved is encoded by `encoding/gob`. Before it stand its version and a CRC-32C over that and all the rest, the
 adapter's part included. The checksum is looked at first, then the version, and only then does gob see the state. So an old state
@@ -84,9 +108,9 @@ is told as such, whatever its fields were. The card's part and the adapter's eac
 with a checksum that fits, may end the process.
 
 **Trap.** gob leaves out a field that it does not know, and says nothing. So whatever is saved for a snapshot changes the number
-of the version, or an old state loads with zeros. `TestSavedForm` of both packages holds the fields that are saved, down to those
-of a connection in `internal/transport`, to that number. It also finds a field that gob does not save at all, as one with a small
-letter.
+of the version, or an old state loads with zeros. Where zeros are right, `oldest` in `internal/hca` lets the state in.
+`TestSavedForm` of both packages holds the fields that are saved, down to those of a connection in `internal/transport`, to that
+number. It also finds a field that gob does not save at all, as one with a small letter.
 
 ## Turns
 

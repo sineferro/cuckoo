@@ -340,8 +340,16 @@ func (f *Function) buffer() []byte { return f.nic.frame[roce.Room:roce.Room] }
 // Buffer implements [transport.Host].
 func (h *pairHost) Buffer() []byte { return h.f.buffer() }
 
+// Fits implements [transport.Host].
+func (h *pairHost) Fits(size int) bool {
+	fits := h.f.nic.fits(&h.q.Path, size)
+	h.q.held = h.q.held || !fits
+	return fits
+}
+
 // Emit implements [transport.Host].
 func (h *pairHost) Emit(packet []byte) {
+	h.q.turn[h.q.part]++
 	be.PutUint16(packet[transport.PartitionAt:], h.f.partition(h.q)) // a manager may have changed it
 	if h.f.nic.port.InfiniBand {
 		h.f.launch(&h.q.Path, false, len(packet))

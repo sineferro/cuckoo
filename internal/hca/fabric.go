@@ -25,6 +25,15 @@ type link struct {
 	Heard           uint64 // from it
 	Asked           bool   // it owes an answer
 	Repeats         bool   // it says without being asked that it is there, so that it can be missed
+
+	Credits credits
+}
+
+// fall has the link go down, and with it all that was agreed on.
+func (l *link) fall() {
+	l.State, l.Asked = linkDown, false
+	l.Credits.free()
+	l.Credits.told = false
 }
 
 // The states of a link, as a manager knows them.
@@ -87,7 +96,7 @@ func (n *NIC) disconnect() {
 }
 
 // linkCommand takes a command of the switch.
-func (n *NIC) linkCommand(c infiniband.Command) {
+func (n *NIC) linkCommand(c infiniband.Command, total uint64) {
 	l := &n.port.Link
 	switch c {
 	case infiniband.Connected:
@@ -95,9 +104,13 @@ func (n *NIC) linkCommand(c infiniband.Command) {
 		if l.State == linkDown {
 			l.State = linkInit
 		}
+		n.tellSent()
+	case infiniband.Credit:
+		l.Credits.take(total)
 	case infiniband.Shutdown, infiniband.Disconnected:
 		if l.State != linkDown {
-			l.State, l.Asked, l.Next = linkDown, false, n.timer()+uint64(time.Second)
+			l.fall()
+			l.Next = n.timer() + uint64(time.Second)
 		}
 	}
 	n.tell()
@@ -135,6 +148,7 @@ func (f *Function) launch(r *path, managed bool, size int) {
 		f.hold(frame) // no switch gives it back
 	}
 	if !own {
+		l.Credits.Sent += infiniband.Counted(frame)
 		n.put(frame)
 	}
 }
@@ -159,7 +173,7 @@ func (f *Function) hear(frame []byte) {
 		}
 		return
 	case a.Command != 0:
-		n.linkCommand(a.Command)
+		n.linkCommand(a.Command, a.Total)
 		return
 	}
 	h, payload, known := transport.Parse(a.Payload)

@@ -203,7 +203,7 @@ func TestAnInfiniBandCable(t *testing.T) {
 		runtime.Gosched()
 	}
 	s.ends()
-	for command == infiniband.Connect {
+	for command == infiniband.Connect || command == infiniband.Waits {
 		command, _ = heard()
 	}
 	if command != infiniband.Disconnect {

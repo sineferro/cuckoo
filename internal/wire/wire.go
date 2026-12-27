@@ -81,7 +81,7 @@ func Open(local, remote string, log *slog.Logger) (*Wire, error) {
 // Dial makes an end whose other end is a switch that listens at an address of UDP.
 func Dial(address string) (*Wire, error) {
 	const (
-		room     = 32 << 20 // a burst of RDMA is megabytes, and nothing holds the sender back
+		room     = 32 << 20 // a burst of RDMA is megabytes, and few senders are held back
 		patience = 1        // seconds that a sender waits for a network that has stopped. A slow one makes room much sooner
 	)
 	to, err := net.ResolveUDPAddr("udp4", address)
@@ -175,7 +175,8 @@ func (w *Wire) Frames() <-chan []byte { return w.frames }
 // Send gives a frame to the other end. It waits for room in the queue, which never takes long: see write.
 func (w *Wire) Send(frame []byte) { w.queue <- message{data: append([]byte(nil), frame...)} }
 
-// Signal is Send for a word of the link's own. It is no frame, so that Dropped does not have it where nobody takes it.
+// Signal is Send for a word of the link's own, in order with the frames. It is no frame, so that Dropped does not have it where
+// nobody takes it.
 func (w *Wire) Signal(word []byte) { w.queue <- message{append([]byte(nil), word...), true} }
 
 // Busy tells that the queue is half full, so that one who still has much to send does better to wait for Ready.

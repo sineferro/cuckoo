@@ -188,7 +188,7 @@ static void silence(void)
 static void describe(char *is, size_t room, u8 *b, int size)
 {
 	struct pib_wire w;
-	u64 guid;
+	u64 guid, total;
 	u32 cmd;
 
 	snprintf(is, room, "none");
@@ -197,12 +197,16 @@ static void describe(char *is, size_t room, u8 *b, int size)
 		snprintf(is, room, "another version");
 		break;
 	case PIB_WIRE_LINK:
-		if (w.size != sizeof(struct pib_packet_link))
-			break;
 		cmd = be32toh(((struct pib_packet_link *)w.payload)->cmd);
-		if (cmd < 1 || cmd > 5)		/* which the driver passes over */
-			break;
 		memcpy(&guid, b + size - 8, 8);
+		if ((cmd == 6 || cmd == 7) && w.size == sizeof(struct pib_packet_link) + 8) {	/* which the driver passes over */
+			memcpy(&total, (u8 *)w.payload + sizeof(struct pib_packet_link), 8);
+			snprintf(is, room, "command %x bytes %016llx guid %016llx", cmd, (unsigned long long)be64toh(total),
+				 (unsigned long long)be64toh(guid));
+			break;
+		}
+		if (w.size != sizeof(struct pib_packet_link) || cmd < 1 || cmd > 5)
+			break;
 		snprintf(is, room, "command %x guid %016llx", cmd, (unsigned long long)be64toh(guid));
 		break;
 	case PIB_WIRE_IBA:
@@ -245,7 +249,7 @@ static void shared(const char *path)
 		records++;
 		describe(is, sizeof(is), b, size);
 		CHECK(!strcmp(is, want), "%s: it is \"%s\", not \"%s\"", name, is, want);
-		if (!strncmp(want, "command", 7)) {
+		if (!strncmp(want, "command", 7) && !strstr(want, "bytes")) {
 			commands++;
 			memset(link, 0xAA, sizeof(link));
 			pib_wire_link(link, commands);
@@ -254,7 +258,7 @@ static void shared(const char *path)
 		size = 0;
 	} while (more);
 	fclose(file);
-	CHECK(records == 17 && commands == 5, "%d datagrams, and %d commands", records, commands);
+	CHECK(records == 23 && commands == 5, "%d datagrams, and %d commands", records, commands);
 }
 
 /* What to add goes where a compare-and-swap has what to swap in, and the card beside QEMU and rdma_rxe look for it there */

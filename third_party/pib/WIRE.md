@@ -40,7 +40,7 @@ only if it is from the address and port that `addr` and `port` name, so a switch
 ## The link
 
 A command has LNH 0, both LIDs 0xFFFF, a length of 3, and 4 bytes after the LRH. It has no BTH and no ICRC. With the footer it
-is 20 bytes.
+is 20 bytes. The last two below have a length of 5, a total of 8 bytes more, and 28 bytes with the footer.
 
 | Command | From | What it does |
 | --- | --- | --- |
@@ -49,6 +49,11 @@ is 20 bytes.
 | 3 DISCONNECT | card | It goes: the module is unloaded |
 | 4 DISCONNECT_ACK | switch | The port's link is down |
 | 5 SHUTDOWN | switch | The same, unasked: a cable that is pulled |
+| 6 WAITS | card | It keeps to credits, and has sent so many bytes in all. This driver never says so |
+| 7 CREDIT | switch | A card that says WAITS may have sent so many bytes in all. This driver passes over it |
+
+The last two are of a switch that limits its cables. cuckoo's card beside QEMU has them, and
+[flightpath's page](https://github.com/sineferro/flightpath/blob/main/docs/reference/credits.md) says how a card keeps to them.
 
 - **Joining.** A port that is down sends CONNECT at once and then each second until there is an answer. The switch keeps the
   GUID and the source address, gives it a port, and answers. A second CONNECT of a GUID that it knows is from a card that was
@@ -107,4 +112,5 @@ RC and UD, by the specification's opcodes. No UC, RD, XRC or atomics on other si
 
 UDP may lose, double and reorder. RC notices each of these and sends again, by a NAK or after the QP's timeout, so a switch may
 drop what it will. UD and the management datagrams are not sent again. A burst can be megabytes: give the socket of a switch a
-receive buffer of 32 MiB, or many packets go there. There is no flow control by credits, and none of the counters shows one.
+receive buffer of 32 MiB, or many packets go there. This driver has no flow control by credits, and none of its counters shows
+one.
