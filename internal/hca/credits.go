@@ -73,6 +73,8 @@ func (n *NIC) askAgain() {
 		return
 	case now >= c.until:
 		c.free()
+		n.Log.Warn("the switch does not say how much may be sent, so the card goes on without a limit until it does, and " +
+			"packets may be lost")
 		return
 	case now >= c.again:
 		c.again = now + askEvery

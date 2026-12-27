@@ -54,7 +54,8 @@ wire.
 **How.** Both sides count all bytes since some moment. The port says how many it has sent, by `WAITS`, and the switch how many it
 may have sent, by `CREDIT`: [the format](../third_party/pib/WIRE.md#the-link). The port says it after each word that the link is
 there, and every 10 ms while a packet waits, so a word that is lost is made up for. After 3 s without a credit it goes on without
-a limit, as the switch may be one that knows of none. `internal/hca/credits.go` is all of this but for the queue pairs.
+a limit, as the switch may be one that knows of none, and warns in the log. `internal/hca/credits.go` is all of this
+but for the queue pairs.
 
 **Trap.** `WAITS` goes through the cable's queue, behind the packets that it counts. If it overtook them the switch would count
 them twice, and allow too much.

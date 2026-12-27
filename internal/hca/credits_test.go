@@ -6,7 +6,9 @@ import (
 	"bytes"
 	"encoding/gob"
 	"errors"
+	"log/slog"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -210,7 +212,16 @@ func TestCreditThatIsLost(t *testing.T) {
 
 // Who gives no credits any more has no limit, until there is one again.
 func TestCreditsThatEnd(t *testing.T) {
-	d, q := newLab(t).limited(t, 0)
+	l := newLab(t)
+	d, q := l.limited(t, 0)
+	var log bytes.Buffer
+	l.nic.Log = slog.New(slog.NewTextHandler(&log, nil))
+	warned := func(want int) {
+		t.Helper()
+		if got := strings.Count(log.String(), "level=WARN msg=\"the switch does not say"); got != want {
+			t.Errorf("it warned %d times, not %d: %s", got, want, &log)
+		}
+	}
 	q.sends(1)
 	d.wantSent(0, 0)
 	wait := func(ns uint64) {
@@ -224,17 +235,22 @@ func TestCreditsThatEnd(t *testing.T) {
 	d.wantSent(0, 0)
 	wait(3000*ms - 1)
 	d.wantSent(0, 0)
+	warned(0)
 	d.after(1)
 	d.wantSent(1, whole)
+	warned(1)
 	q.sends(1)
 	d.wantSent(1, whole)
 	d.told = nil
 	d.after(1000 * ms)
 	d.wantSent(2, 2*whole) // again, as nobody has answered
 	d.wantTold()
+	warned(1)
 	d.may(4 * whole)
 	q.sends(1)
 	d.wantSent(0, 0)
+	wait(3000 * ms)
+	warned(2)
 }
 
 // With the link goes the limit, and what waited is lost as all is on a link that is down.
