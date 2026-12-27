@@ -183,7 +183,7 @@ type Connection struct {
 	Deadline     uint64    // 0 while nothing is waited for
 	Until        uint64    // not before this
 	AskedAgain   bool      // answers are missing, and asked for again
-	held         bool      // the link takes no more for now, so no time runs
+	held         bool      // the link did not take the last packet, so no time runs
 
 	// The side that answers.
 	Expected uint32
@@ -337,7 +337,7 @@ func (c *Connection) back(i int) {
 // Transmit sends up to so many packets, and tells if it could go on at once.
 func (c *Connection) Transmit(h Host, most int) bool {
 	defer c.settle(h)
-	if c.held = false; c.Deadline == 0 {
+	if c.Deadline == 0 {
 		defer c.watch(h)
 	}
 	for ; most > 0; most-- {

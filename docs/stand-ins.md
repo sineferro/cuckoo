@@ -52,7 +52,7 @@ Behaviour of the network card:
 - The health counter's pace (10 a second), the timer's (1 GHz), and the syndrome that firmware shows when it hangs.
 - That a queue, or a queue pair, ends with one completion that tells of an error if its driver says that it holds more than it has
   room for, or if what it is to hold is nowhere in memory. A shared queue has no such state: the pair that wants a buffer ends.
-- That who has filled the cable's queue, or used up its credits, is behind the card's other functions when there is room again.
+- That who has filled the cable's queue is behind the card's other functions when there is room again.
 - That pairs which wait for credits take turns of 16 packets, whatever the length of these.
 - That errors made by `port/errors` count as frames with a bad checksum and as bad symbols.
 - What the limits are: 64 interrupts, BARs of 32 MiB and 2 MiB for a virtual function, at most 127 virtual functions, images

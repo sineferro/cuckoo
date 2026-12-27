@@ -24,10 +24,12 @@ import (
 
 // description is the file that --card names. It is read once, as it may be a pipe.
 type description struct {
-	text   []byte
-	listed bool // whether its kind is a listed device's. Any other is for the reader of cards to refuse
-	err    error
+	text []byte
+	kind string // "" if that cannot be read. All but a listed device's is for the reader of cards, which says what is wrong
+	err  error
 }
+
+const card = "Card" // the kind of a network card's file
 
 const maxFile = 2 << 20 // more than a file of either kind may have, so that its reader sees that
 
@@ -41,20 +43,25 @@ func describe(path string) (d description) {
 		return description{err: yamlfile.At(path, err)}
 	}
 	var head struct{ Kind string }
-	d.listed = yaml.Unmarshal(d.text, &head) == nil && head.Kind == listedfile.Kind
+	if yaml.Unmarshal(d.text, &head) == nil {
+		d.kind = head.Kind
+	}
 	return d
 }
 
 // takes refuses the options that are for the other kind of file.
 func (d *description) takes(cmd *cobra.Command) error {
-	const card = "Card"
-	of, is, not := listedfile.Kind, card, []string{"pci-serial-number"}
-	if d.listed {
-		of, is, not = card, listedfile.Kind, []string{"flash", "mac", "guid", "wire", "peer", "switch"}
+	var of string
+	var not []string
+	switch d.kind {
+	case card:
+		of, not = listedfile.Kind, []string{"pci-serial-number"}
+	case listedfile.Kind:
+		of, not = card, []string{"flash", "mac", "guid", "wire", "peer", "switch"}
 	}
 	for _, name := range not {
-		if d.err == nil && cmd.Flags().Changed(name) {
-			return program.Usagef("--%s is for a file of the kind %s, and this one is of %s", name, of, is)
+		if cmd.Flags().Changed(name) {
+			return program.Usagef("--%s is for a file of the kind %s, and this one is of %s", name, of, d.kind)
 		}
 	}
 	return nil

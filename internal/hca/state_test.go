@@ -27,7 +27,7 @@ func TestSavedForm(t *testing.T) {
 		"hca.credits.again":         "it is of what is held",
 		"hca.credits.until":         "the same",
 		"hca.credits.told":          "a process that loads a state has a cable of its own",
-		"transport.Connection.held": "each turn finds it out anew",
+		"transport.Connection.held": "the next packet finds it out anew",
 	})
 }
 

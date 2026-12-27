@@ -98,6 +98,36 @@ func TestServe(t *testing.T) {
 	}
 }
 
+// Only a card's file asks for a flash. What is wrong with any other is said first.
+func TestAFileThatIsNoCards(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "file")
+	for text, says := range map[string]string{
+		"":                                       path + " holds no document",
+		"apiVersion: cuckoo/v0\nkind: Card\n\tx": path + " is not YAML",
+		"apiVersion: cuckoo/v0\nkind: Gpu\n":     `/kind: "Gpu", expected Card or ListedDevice`,
+		"apiVersion: cuckoo/v0\nkind: Card\n":    `required flag(s) "flash" not set`,
+	} {
+		os.WriteFile(path, []byte(text), 0o600)
+		for _, more := range []string{"", " --pci-serial-number 02:00:00:00:00:00:00:01"} {
+			var stderr bytes.Buffer
+			code := run(t, "serve --card "+path+" --socket "+path+".socket"+more, io.Discard, &stderr)
+			if code != program.Usage || !strings.Contains(stderr.String(), says) {
+				t.Errorf("%q%s: %d, %s", text, more, code, &stderr)
+			}
+		}
+	}
+	for args, says := range map[string]string{
+		"serve --socket x --card /nowhere/card.yaml": "cuckoo serve: open /nowhere/card.yaml",
+		"serve --socket x --card=":                   "--card is given, and is empty",
+		"serve --socket x":                           `required flag(s) "card", "flash" not set`,
+	} {
+		var stderr bytes.Buffer
+		if code := run(t, args, io.Discard, &stderr); code != program.Usage || !strings.Contains(stderr.String(), says) {
+			t.Errorf("%s: %d, %s", args, code, &stderr)
+		}
+	}
+}
+
 // A setting that was made in the card has the last word on what its port is.
 func TestPortBySetting(t *testing.T) {
 	const linkType, infiniBandPort = 1<<24 | 1<<16 | 18, 1 << 2

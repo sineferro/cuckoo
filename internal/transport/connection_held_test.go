@@ -53,6 +53,11 @@ func TestTimeWhileHeld(t *testing.T) {
 		t.Fatalf("%d are acknowledged", got)
 	}
 	pass(time.Second)
+	left = 2
+	if !a.c.Transmit(a, packets) || a.sent != 7 { // while no time runs from before
+		t.Fatalf("%d packets are sent", a.sent)
+	}
+	pass(time.Second)
 	left = packets
 	a.c.Transmit(a, packets)
 	if want := *a.now + 2*4096<<usual.Timeout; a.c.Wake() != want || a.sent != packets {

@@ -172,12 +172,16 @@ func TestGoesWithoutCredits(t *testing.T) {
 	// The answer to one who asks by a pair that is no manager's counts, and cannot wait.
 	h := transport.Header{Opcode: transport.Datagram, Partition: everyone, Pair: management, QKey: managementQKey, Source: 5}
 	ask := around(infiniband.Route{To: ownLID, From: peerLID}, h, mad(classPerformance, methodGet, 0x12, 0, 0, 1))
+	before := d.dropped()
 	d.comes(ask)
 	d.wantSent(0, 0)
 	d.may(whole + 288)
 	d.wantSent(1, whole)
 	d.comes(ask)
 	d.wantSent(1, 288)
+	if got := d.dropped() - before; got != 1 {
+		t.Errorf("%d answers count as dropped", got)
+	}
 }
 
 func TestCreditThatIsLost(t *testing.T) {
@@ -265,6 +269,20 @@ func TestLimitGoesWithTheLink(t *testing.T) {
 	}
 }
 
+// On a link that is there and not active a packet is lost at once, and no credit would help it.
+func TestNoWaitWhereTheLinkIsNotActive(t *testing.T) {
+	d, _ := newLab(t).limited(t, 0)
+	d.pair(kindDatagram).over(0).datagram(5, 4)
+	d.wantSent(0, 0)
+	d.managed(mad(classDirected, methodSet, 0x15, 1, d.settings(linkDown)...)) // it trains again, and keeps its limit
+	d.wantSent(0, 0)
+	d.look(func(s *state) {
+		if lost, ended := d.lab.nic.port.Unsent, s.CQs[d.cq].Produced; lost != 1 || ended != 1 {
+			t.Errorf("%d packets are lost, and %d requests have ended", lost, ended)
+		}
+	})
+}
+
 // A port that starts anew counts anew, and waits for nothing.
 func TestResetWhileItWaits(t *testing.T) {
 	l := newLab(t)
@@ -285,31 +303,38 @@ func TestResetWhileItWaits(t *testing.T) {
 
 // However the credits come, those who send share them.
 func TestShareOfTheCredits(t *testing.T) {
-	const packets = 96
-	sends := func(q *testPair) { q.sends(packets) }
-	for name, c := range map[string]struct {
-		other func(l *lab) *driver // nil for the same function
-		begin func(q *testPair)
-	}{
-		"requests": {begin: sends},
-		"answers": {begin: func(q *testPair) {
-			q.d.comes(around(infiniband.Route{To: ownLID, From: peerLID}, transport.Header{Opcode: 0xc, Partition: everyone,
-				Pair: q.number, PSN: 100, Key: q.d.key, Size: packets * 256}, nil))
-		}},
-		"functions": {begin: sends, other: func(l *lab) *driver { return l.driver(t, 1).open() }},
+	const packets, to = 96, 0x1000
+	type sender func(d *driver, to uint32) (more func()) // more is for what its queue had no room for
+	requests := func(d *driver, to uint32) func() {
+		d.pair(kindReliable).over(to, lidOption(peerLID)).sends(packets)
+		return func() {}
+	}
+	answers := func(d *driver, to uint32) func() {
+		q := d.pair(kindReliable).over(to, lidOption(peerLID))
+		d.comes(around(infiniband.Route{To: ownLID, From: peerLID}, transport.Header{Opcode: 0xc, Partition: everyone,
+			Pair: q.number, PSN: 100, Key: d.key, Size: packets * 256}, nil))
+		return func() {}
+	}
+	datagrams := func(d *driver, to uint32) func() {
+		q := d.pair(kindDatagram).over(0)
+		more := func() {
+			sent := peek(d, func(s *state) uint32 { return uint32(s.Pairs[q.number].Sent) })
+			for q.asked-sent < 1<<logRing {
+				q.datagram(to, 256-8)
+			}
+		}
+		more()
+		return more
+	}
+	for name, senders := range map[string][2]sender{
+		"requests":  {requests, requests},
+		"answers":   {answers, answers},
+		"datagrams": {datagrams, requests},
 	} {
 		for _, each := range []uint64{1, 7, 24, 31} { // packets that the switch allows at a time
 			t.Run(name, func(t *testing.T) {
-				l := newLab(t)
-				d, _ := l.limited(t, 0)
-				const to = 0x1000
-				second := d
-				if c.other != nil {
-					second = c.other(l)
-				}
-				for i, d := range []*driver{d, second} {
-					c.begin(d.pair(kindReliable).over(to+uint32(i), lidOption(peerLID)))
-				}
+				d, _ := newLab(t).limited(t, 0)
+				first, second := senders[0](d, to), senders[1](d, to+1)
 				var sent [2]int
 				for i := uint64(1); i*each <= 48; i++ {
 					d.may(i * each * 284)
@@ -320,6 +345,8 @@ func TestShareOfTheCredits(t *testing.T) {
 					if apart := sent[0] - sent[1]; apart > burst || apart < -burst {
 						t.Fatalf("%d and %d packets have left, of %d at a time", sent[0], sent[1], each)
 					}
+					first()
+					second()
 				}
 				if sent[0]+sent[1] < 24 {
 					t.Errorf("%d and %d packets have left", sent[0], sent[1])

@@ -98,10 +98,13 @@ so it takes none of the options for them, --flash included.`}
 	cmd.MarkFlagsRequiredTogether("wire", "peer")
 	cmd.MarkFlagsMutuallyExclusive("wire", "switch")
 	cmd.PreRunE = func(*cobra.Command, []string) error { // before Cobra looks for what is required
-		if o.described = describe(o.file); o.described.listed {
-			return fl.SetAnnotation("flash", cobra.BashCompOneRequiredFlag, []string{"false"})
+		if !fl.Changed("card") {
+			return nil
 		}
-		return nil
+		if o.described = describe(o.file); o.described.kind == card {
+			return nil
+		}
+		return fl.SetAnnotation("flash", cobra.BashCompOneRequiredFlag, []string{"false"})
 	}
 	cmd.RunE = func(cmd *cobra.Command, _ []string) error {
 		for _, name := range []string{"card", "flash", "socket", "serial-number", "listen", "wire", "peer", "switch"} {
@@ -121,7 +124,7 @@ so it takes none of the options for them, --flash included.`}
 			h.Level = slog.LevelDebug
 		}
 		does := serve
-		if o.described.listed {
+		if o.described.kind == listedfile.Kind {
 			does = serveListed
 		}
 		err := does(cmd.Context(), o, slog.New(slog.NewTextHandler(cmd.ErrOrStderr(), h)), func(r ready) {

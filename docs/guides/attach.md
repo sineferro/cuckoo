@@ -55,7 +55,9 @@ switch has to know. Until a subnet manager says otherwise the port is not active
 
 Flightpath can [limit its cables](https://github.com/sineferro/flightpath/blob/main/docs/guides/infiniband.md#limit-the-cables).
 The card then keeps to that by itself: where its cable is full, its queue pairs wait with their requests, and nothing is lost.
-There is nothing to set. A switch that gives no limit, or does not know of any, has all as fast as it can take it.
+A switch that gives no limit, or does not know of any, has all as fast as it can take it. There is nothing to set, but for many
+queue pairs with a limit of a few MB/s: the time that a packet waits in the switch counts for the connection's timeout, and what
+was not lost is sent again. Take a longer timeout for the connections then, such as 18, or a higher limit.
 
 The cable has to be of the port's kind, or the card is not served. If you change the kind by a setting (`LINK_TYPE_P1`), the
 port loses its cable at the guest's next reboot: end the guest, and start the card again with the option for the other kind. The
