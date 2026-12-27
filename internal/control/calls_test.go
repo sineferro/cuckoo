@@ -5,6 +5,7 @@ package control
 import (
 	"encoding/json"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -135,6 +136,7 @@ func TestActs(t *testing.T) {
 		{"flash/restore", `{}`, is{}},
 		{"card/fall-off", ``, is{"faults.cardFallOff": "true"}},
 		{"card/power-cycle", `{}`, is{}},
+		{"card/identity", `{"serialNumber": "SIM0000001", "partNumber": "SIM-CX7-1E"}`, is{}},
 		{"port/down", ``, is{"port.up": "false", "faults.portDown": "true"}},
 		{"port/up", ``, is{}},
 		{"port/errors", `{"count": 2}`, is{}},
@@ -183,6 +185,51 @@ func TestActs(t *testing.T) {
 	}
 }
 
+// A card that no machine has can be another one, by any of the numbers. The next status and the next machine have it.
+func TestIdentity(t *testing.T) {
+	type is = map[string]string
+	const mac, guid, node = `"02:00:00:00:71:09"`, `"02:00:00:03:00:00:71:09"`, `"02:00:00:03:00:00:71:08"`
+	var log strings.Builder
+	card, nic := newCard(t, "connectx-7-ethernet")
+	card.Functions()[0].Detach()
+	h := handler(card, nic, slog.New(slog.NewTextHandler(&log, nil)))
+	all := is{"attached": "false", "unit.serialNumber": `"SIM0000009"`, "unit.mac": mac, "unit.guid": guid}
+	whole := maps.Clone(all)
+	whole["unit.nodeGuid"] = node
+	for _, c := range []struct {
+		body   string
+		status int
+		then   is
+	}{
+		{`{}`, 204, is{"attached": "false"}},
+		{`{"serialNumber": "SIM0000009", "mac": null}`, 204, is{"attached": "false", "unit.serialNumber": `"SIM0000009"`}},
+		{`{"mac": ` + mac + `, "guid": ` + guid + `}`, 204, all},
+		{`{"partNumber": "SIM-CX7-9X"}`, 204, all},
+		{`{"nodeGuid": ` + node + `}`, 204, whole},
+		{`{"nodeGuid": null}`, 204, whole},
+		{`{"serialNumber": "SIM0000001", "mac": "03:00:00:00:71:01"}`, 400, whole},
+	} {
+		if status, answer := ask(h, "POST", "card/identity", c.body); status != c.status {
+			t.Errorf("%s: %d, %s", c.body, status, answer)
+		}
+		if _, got := ask(h, "GET", "status", ""); !reflect.DeepEqual(differs(t, got), c.then) {
+			t.Errorf("%s: %v, want %v", c.body, differs(t, got), c.then)
+		}
+	}
+	if !strings.Contains(log.String(), `path=card/identity body="{\"serialNumber\":\"SIM0000009\"}"`) {
+		t.Errorf("the log has not who the card is now:\n%s", &log)
+	}
+	if err := card.Identify("SIM-CX7-9X", cardfile.Unit{SerialNumber: "SIM0000009", MAC: 0x020000007109}); err != nil {
+		t.Fatal(err)
+	}
+	card.Functions()[0].Attach(&vfiouser.Host{})
+	same := `{"serialNumber": "SIM0000009", "partNumber": "SIM-CX7-9X", "mac": ` + mac + `, "guid": ` + guid +
+		`, "nodeGuid": ` + node + `}`
+	if status, answer := ask(h, "POST", "card/identity", same); status != 204 {
+		t.Errorf("the same again, of a card that a machine has: %d, %s", status, answer)
+	}
+}
+
 // ask asks as curl -d does, which has no word of JSON in the headers.
 func ask(h http.Handler, method, path, body string) (int, string) {
 	r := httptest.NewRequest(method, "http://cuckoo/v0/"+path, strings.NewReader(body))
@@ -195,13 +242,14 @@ func ask(h http.Handler, method, path, body string) (int, string) {
 // Each member has its own value, unlike the usual one, so that none can stand for another.
 func TestStatusHasAll(t *testing.T) {
 	is := device.Status{
-		Name: "a", SerialNumber: "b", MAC: 0x020000000001, GUID: 0x0200000000000002, Firmware: "28.99.1", Pending: "28.99.2",
-		Settings: 3, VFs: 4, InfiniBand: true, Link: pcitext.Link{Speed: 4, Width: 8}, OffBus: true,
+		Name: "a", SerialNumber: "b", MAC: 0x020000000001, GUID: 0x0200000000000002, NodeGUID: 3, Firmware: "28.99.1",
+		Pending: "28.99.2", Settings: 3, VFs: 4, InfiniBand: true, Link: pcitext.Link{Speed: 4, Width: 8}, OffBus: true,
 		Degraded: pcitext.Link{Speed: 4, Width: 8}, FlashFailing: true, FlashAfter: 5,
 	}
 	broken := hca.Faults{Broken: true, LoseAfter: 6, LoseFrames: 7, Delay: 50 * time.Microsecond, FailSends: 8, LoseCommands: 9,
 		Hung: true}
-	want := `{"name":"a","unit":{"serialNumber":"b","mac":"02:00:00:00:00:01","guid":"02:00:00:00:00:00:00:02"},` +
+	want := `{"name":"a","unit":{"serialNumber":"b","mac":"02:00:00:00:00:01","guid":"02:00:00:00:00:00:00:02",` +
+		`"nodeGuid":"00:00:00:00:00:00:00:03"},` +
 		`"attached":false,"firmware":{"version":"28.99.1","pending":"28.99.2","changedSettingsCount":3},` +
 		`"sriov":{"offeredVfs":4},"pci":{"link":{"speed":"16GT/s","width":8}},` +
 		`"port":{"type":"infiniband","up":false,"connected":false,"failedOffloads":10},` +
@@ -291,6 +339,20 @@ func TestRefusals(t *testing.T) {
 		{"POST", "port/delay-frames", `{"delay": "soon"}`, 400, badBody},
 		{"POST", "port/delay-frames", `{"delay": "-1us"}`, 400, badBody},
 		{"POST", "port/delay-frames", `{"delay": "1001ms"}`, 400, badBody},
+		{"POST", "card/identity", ``, 400, badBody},
+		{"POST", "card/identity", `{"serialNumber": ""}`, 400, badBody},
+		{"POST", "card/identity", `{"serialNumber": "SIM\u00e9"}`, 400, badBody},
+		{"POST", "card/identity", `{"partNumber": ""}`, 400, badBody},
+		{"POST", "card/identity", `{"mac": ""}`, 400, badBody},
+		{"POST", "card/identity", `{"mac": "00:00:00:00:00:00"}`, 400, badBody},
+		{"POST", "card/identity", `{"mac": "ff:ff:ff:ff:ff:ff"}`, 400, badBody},
+		{"POST", "card/identity", `{"mac": "02:00:00:00:71:0A"}`, 400, badBody},
+		{"POST", "card/identity", `{"guid": ""}`, 400, badBody},
+		{"POST", "card/identity", `{"guid": "02:00:00:00:71:01"}`, 400, badBody},
+		{"POST", "card/identity", `{"nodeGuid": ""}`, 400, badBody},
+		{"POST", "card/identity", `{"nodeGuid": "00:00:00:00:00:00:00:00"}`, 400, badBody},
+		{"POST", "card/identity", `{"pciSerialNumber": "02:00:00:03:00:00:71:01"}`, 400, badBody},
+		{"POST", "card/identity", `{"serialNumber": "SIM0000009"}`, 409, attached},
 		{"POST", "port/down", `{"count": "` + strings.Repeat("1", maxBody) + `"}`, 413, tooLarge},
 		{"GET", "card/power-cycle", ``, 405, noMethod},
 		{"POST", "status", ``, 405, noMethod},
@@ -300,7 +362,7 @@ func TestRefusals(t *testing.T) {
 		status, answer := ask(h, c.method, c.path, c.body)
 		var said refusal
 		if err := json.Unmarshal([]byte(answer), &said); err != nil || status != c.status || said.Reason != c.word ||
-			(said.Detail != "") != (c.word == badBody || c.word == unsupported) {
+			(said.Detail != "") != (c.word == badBody || c.word == unsupported || c.word == attached) {
 			t.Errorf("%s %s %.60s: %d, %s, want %d, %s", c.method, c.path, c.body, status, answer, c.status, c.word)
 		}
 		named[c.word] = true
@@ -349,6 +411,12 @@ func TestDetails(t *testing.T) {
 		{"port/delay-frames", `{"delay": "secret"}`, "delay: expected a length of time from 0s to 1s, such as 20ms"},
 		{"port/delay-frames", `{"delay": "2s"}`, "delay: expected a length of time from 0s to 1s, such as 20ms"},
 		{"card/link", `{"speed": "64GT/s"}`, "32GT/s and 16 lanes at most"},
+		{"card/identity", `{"mac": "secret"}`, "mac: expected six bytes"},
+		{"card/identity", `{"guid": "secret"}`, "guid: expected eight bytes"},
+		{"card/identity", `{"nodeGuid": "secret"}`, "nodeGuid: expected eight bytes"},
+		{"card/identity", `{"serialNumber": "secret\n", "mac": "03:00:00:00:00:01"}`,
+			"/unit/serialNumber: wants 1 to 255 plain characters; /unit/mac: a multicast address"},
+		{"card/identity", `{"serialNumber": "secret"}`, "a machine has the device: take it out first"},
 	} {
 		_, answer := ask(h, "POST", c[0], c[1])
 		var said refusal
@@ -434,9 +502,14 @@ func TestGuide(t *testing.T) {
 			t.Errorf("the guide does not say what %s is", word)
 		}
 	}
-	h, asked := handlerOf(t, "connectx-7-ethernet"), 0
+	const unplug = "(qemu) device_del card0"
+	card, nic := newCard(t, "connectx-7-ethernet")
+	h, asked := handler(card, nic, quiet), 0
 	lines := strings.Split(string(text), "\n")
 	for i, line := range lines {
+		if line == unplug {
+			card.Functions()[0].Detach()
+		}
 		command, is := strings.CutPrefix(line, "$ card ")
 		if !is {
 			continue
@@ -450,7 +523,7 @@ func TestGuide(t *testing.T) {
 		}
 		var shown strings.Builder
 		for _, more := range lines[i+1:] {
-			if strings.HasPrefix(more, "```") || strings.HasPrefix(more, "$") {
+			if strings.HasPrefix(more, "```") || strings.HasPrefix(more, "$") || more == unplug {
 				break
 			}
 			shown.WriteString(more)

@@ -90,6 +90,17 @@ at once that nothing is broken, and nobody has to learn two words for one thing.
 **A link that is mended is one whose body is empty.** What is left out is the best. A width of 0 is refused, since it means a
 link that is down in tyto's API.
 
+**Who the card is can be said while it is served, and only by whoever has the slot.** A swap in a simulated machine gives the slot
+another card, with numbers that the machine's side draws. The program could be started again with other options, but whoever plugs
+the card in is often not who started it. So `card/identity` takes them. It says who the card is and does not swap the flash, as
+that has a directory of its own, which can be given to a new server.
+
+**A card in use stays who it is.** A driver reads the numbers once, so a change under way would be seen by half. It is refused,
+and not kept for later: whoever asks would take it for done.
+
+**The identity is not kept.** The file and the options say who a card is when it starts. A third place that wins over them would
+have to be found and deleted by whoever wonders why.
+
 ## The card
 
 **A program beside QEMU, over vfio-user.** So the computer that runs QEMU needs no driver, no kernel module and no root, and in

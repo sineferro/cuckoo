@@ -37,16 +37,33 @@ type adapter struct {
 	master  bool
 	refuses error
 
-	saving, resetting, loading func() // what happens then, if anything does
+	mac, guid, node uint64
+
+	saving, resetting, loading    func() // what happens then, if anything does
+	attaching, detaching, renamed func()
 }
 
 func (a *adapter) Quiesce() { a.did = append(a.did, "quiesce") }
 
 func (a *adapter) Resume() { a.did = append(a.did, "resume") }
 
-func (*adapter) Attach(hca.Host) {}
+func then(what func()) {
+	if what != nil {
+		what()
+	}
+}
 
-func (a *adapter) Detach() { a.did = append(a.did, "detach") }
+func (a *adapter) Attach(hca.Host) { then(a.attaching) }
+
+func (a *adapter) Detach() {
+	a.did = append(a.did, "detach")
+	then(a.detaching)
+}
+
+func (a *adapter) Identify(mac, guid, node uint64) {
+	a.mac, a.guid, a.node = mac, guid, node
+	then(a.renamed)
+}
 
 func (a *adapter) Read(_ uint64, p []byte) { clear(p[copy(p, a.word):]) }
 

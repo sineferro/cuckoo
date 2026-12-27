@@ -42,7 +42,7 @@ func TestExamples(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Unit != (Unit{"SIM0000001", 0x020000007101, 0x0200000300007101}) || f.Hardware != 0x218 ||
+	if c.Unit != (Unit{SerialNumber: "SIM0000001", MAC: 0x020000007101, GUID: 0x0200000300007101}) || f.Hardware != 0x218 ||
 		c.PCI.ID != (id{Vendor: 0x15b3, Device: 0x1021}) || c.PCI.VFID != (id{Vendor: 0x15b3, Device: 0x101e}) ||
 		c.PCI.Subsystem != (id{Vendor: 0x15b3, Device: 0xf001}) ||
 		c.PCI.MaxLink.Speed != 5 || c.PCI.MaxLink.Width != 16 ||
@@ -166,7 +166,7 @@ func TestUnit(t *testing.T) {
 			t.Errorf("%s: %+v, %v", name, c.Unit, err)
 		}
 	}
-	want := Unit{"SIM0000009", 0x020000007101, 0x0200000300007101}
+	want := Unit{SerialNumber: "SIM0000009", MAC: 0x020000007101, GUID: 0x0200000300007101}
 	if c, _, err := parsed(example(t), Unit{SerialNumber: "SIM0000009"}); err != nil || c.Unit != want {
 		t.Errorf("a serial number alone: %+v, %v", c.Unit, err)
 	}

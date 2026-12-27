@@ -54,6 +54,14 @@ func TestListedDevice(t *testing.T) {
 		{"card/fall-off", ``, 204, `"pci":{"link":{"speed":"32GT/s","width":16}},"faults":{"cardFallOff":true}}`},
 		{"card/power-cycle", ``, 204, healthy},
 		{"card/error", `{"error": "malformed-tlp"}`, 204, healthy},
+		{"card/identity", `{"serialNumber": "SIM0000003", "partNumber": "SIM-GPU"}`, 204, healthy},
+		{"card/identity", `{"serialNumber": "SIM0000009"}`, 409, healthy},
+		{"card/identity", `{"mac": "02:00:00:00:71:01"}`, 422, healthy},
+		{"card/identity", `{"serialNumber": "SIM0000003", "guid": "02:00:00:03:00:00:71:01"}`, 422, healthy},
+		{"card/identity", `{"serialNumber": "SIM0000003", "nodeGuid": "02:00:00:03:00:00:71:00"}`, 422, healthy},
+		{"card/identity", `{"mac": "router"}`, 400, healthy},
+		{"card/identity", `{"serialNumber": ""}`, 400, healthy},
+		{"card/identity", `{"pciSerialNumber": "02:00:00:03:00:00:91:02"}`, 400, healthy},
 		{"port/down", ``, 404, healthy},
 		{"flash/fail", `{"bytes": 0}`, 404, healthy},
 		{"firmware/hang", ``, 404, healthy},
@@ -71,8 +79,15 @@ func TestListedDevice(t *testing.T) {
 			t.Errorf("%s is not tried", c.path)
 		}
 	}
-	if lines := strings.Count(log.String(), "\n"); lines != 5 || !strings.Contains(log.String(), "path=card/fall-off") {
-		t.Errorf("the log has not the 5 acts that were done:\n%s", log.String())
+	if lines := strings.Count(log.String(), "\n"); lines != 6 || !strings.Contains(log.String(), "path=card/fall-off") {
+		t.Errorf("the log has not the 6 acts that were done:\n%s", log.String())
+	}
+	d.Detach()
+	if status, answer := ask(h, "POST", "card/identity", `{"serialNumber": "SIM0000009"}`); status != 204 {
+		t.Errorf("%d, %s", status, answer)
+	}
+	if _, got := ask(h, "GET", "status", ""); !strings.Contains(got, `"serialNumber":"SIM0000009"`) {
+		t.Error(got)
 	}
 	const uncorrectable, malformed = 0x104, 1 << 18
 	b := make([]byte, 4)

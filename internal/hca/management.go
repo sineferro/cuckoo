@@ -3,6 +3,7 @@
 package hca
 
 import (
+	"cmp"
 	"slices"
 
 	"github.com/sineferro/cuckoo/internal/infiniband"
@@ -197,7 +198,7 @@ type attribute struct {
 
 var attributes = map[uint16]attribute{
 	0x10: {get: func(n *NIC, _ uint32, b []byte) uint16 { copy(b, n.name()); return madFine }},
-	0x11: {get: (*NIC).node},
+	0x11: {get: (*NIC).nodeInfo},
 	0x14: {get: func(n *NIC, which uint32, b []byte) uint16 {
 		if which != 0 {
 			return madInvalid
@@ -247,11 +248,14 @@ func (n *NIC) name() []byte {
 	return []byte(n.PSID)
 }
 
-func (n *NIC) node(_ uint32, b []byte) uint16 {
+// nodeGUID is the card's, and that of the system that it is in.
+func (n *NIC) nodeGUID() uint64 { return cmp.Or(n.node, n.GUID) }
+
+func (n *NIC) nodeInfo(_ uint32, b []byte) uint16 {
 	const adapter = 1
 	b[0], b[1], b[2], b[3] = 1, 1, adapter, 1
-	for i := range 3 { // of the system, the node and the port
-		be.PutUint64(b[4+8*i:], n.GUID)
+	for i, guid := range []uint64{n.nodeGUID(), n.nodeGUID(), n.GUID} { // of the system, the node and the port
+		be.PutUint64(b[4+8*i:], guid)
 	}
 	be.PutUint16(b[28:], maxPartitions)
 	be.PutUint16(b[30:], n.Device)

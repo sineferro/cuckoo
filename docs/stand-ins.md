@@ -66,10 +66,11 @@ Behaviour of the network card:
   register. For images this is what the tools say; that a new image asks for it by itself is a guess from what they print.
 - Which status a refused register access gets, where more than one would fit.
 - That an update which fails lets go of its lock, and that a lock is lost at a restart of the firmware.
-- For an InfiniBand port: 128 partitions, 8 GUIDs, 8 lanes for data that all go one way, and one GUID for the system, the node and
-  the port. That the card itself answers a manager's requests, with or without a driver, and only answers and what is for a
-  manager reach the machine's queue pair 0. That it answers those for the port's counters at queue pair 1 too: the driver leaves
-  an answer without its header there. That the driver is told of a new LID also for a new manager's, or a new MTU.
+- For an InfiniBand port: 128 partitions, 8 GUIDs, 8 lanes for data that all go one way, and one GUID for the system and the
+  node, which is the port's where no other was told. That the card itself answers a manager's requests, with or without a
+  driver, and only answers and what is for a manager reach the machine's queue pair 0. That it answers those for the port's
+  counters at queue pair 1 too: the driver leaves an answer without its header there. That the driver is told of a new LID also
+  for a new manager's, or a new MTU.
 - That such a port asks for its link each second while a machine is attached, and what a port does whose state is set to one that
   does not follow from its own: nothing. That a port stays active while its switch is gone without a word: it asks for it each
   second, and what is sent meanwhile is lost.

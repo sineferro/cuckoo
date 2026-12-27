@@ -142,9 +142,9 @@ func (f *Function) queryVport(in, out []byte) status {
 		return s
 	}
 	v, c := &of.state.Vport, out[inline:]
-	mac, guid := v.MAC, v.GUID
+	mac, port, node := v.MAC, v.GUID, v.GUID
 	if of.physical() {
-		mac, guid = f.nic.MAC, f.nic.GUID
+		mac, port, node = f.nic.MAC, f.nic.GUID, f.nic.nodeGUID()
 	}
 	vportEvents.Put(c, uint64(v.Events))
 	if v.Armed {
@@ -154,9 +154,9 @@ func (f *Function) queryVport(in, out []byte) status {
 	if v.RDMA {
 		vportRDMA.Put(c, 1)
 	}
-	vportSystem.Put(c, f.nic.GUID)
-	vportPort.Put(c, guid)
-	vportNode.Put(c, guid)
+	vportSystem.Put(c, f.nic.nodeGUID())
+	vportPort.Put(c, port)
+	vportNode.Put(c, node)
 	vportPromisc.Put(c, uint64(v.Promisc))
 	vportMAC.Put(c, mac)
 	if kind := int(in[12] & 7); kind < len(v.Lists) && len(c) > vportAddresses {

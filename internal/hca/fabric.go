@@ -82,7 +82,7 @@ func (n *NIC) join() {
 		return
 	}
 	if (l.State == linkDown || l.Asked || l.Repeats && now-l.Heard >= silence) && now >= l.Next {
-		l.Asked, l.Next = true, now+again
+		l.Asked, l.Next, n.known = true, now+again, true
 		n.cable().Signal(infiniband.Link(infiniband.Connect, n.GUID))
 	}
 }
@@ -91,8 +91,13 @@ func (n *NIC) join() {
 func (n *NIC) disconnect() {
 	n.port.Late, n.port.LateBytes = nil, 0
 	if n.port.InfiniBand && n.port.Link.State != linkDown {
-		n.cable().Signal(infiniband.Link(infiniband.Disconnect, n.GUID))
+		n.leave()
 	}
+}
+
+func (n *NIC) leave() {
+	n.known = false
+	n.Fabric.Signal(infiniband.Link(infiniband.Disconnect, n.GUID))
 }
 
 // linkCommand takes a command of the switch.
@@ -276,8 +281,8 @@ func (f *Function) queryFabric(_, out []byte) status {
 	b, info := out[inline:], n.info()
 	b[32] = subnet // it has a pair 0
 	b[34], b[35] = info[infoPhysical]&0xf0, info[infoState]<<4|info[infoState]&0xf
-	for i := range 3 { // of the system, the port and the node
-		be.PutUint64(b[40+8*i:], n.GUID)
+	for i, guid := range []uint64{n.nodeGUID(), n.GUID, n.nodeGUID()} { // of the system, the port and the node
+		be.PutUint64(b[40+8*i:], guid)
 	}
 	copy(b[64:], info[infoAbilities:][:4])
 	copy(b[74:], info[infoMoreAbilities:][:2])

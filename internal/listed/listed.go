@@ -6,6 +6,7 @@ package listed
 
 import (
 	"fmt"
+	"strings"
 	"sync"
 
 	"github.com/sineferro/cuckoo/internal/listedfile"
@@ -38,16 +39,40 @@ func New(f listedfile.File) *Device {
 	for _, m := range f.PCI.Memory {
 		is.BARs[m.BAR] = pci.BAR{Size: uint64(m.Size), Wide: m.Bits == 64, Prefetchable: m.Prefetchable}
 	}
-	if f.VPD != nil {
-		var fields []pci.Field
-		for _, v := range f.VPD.Fields {
-			fields = append(fields, pci.Field(v))
-		}
-		is.VPD = pci.VPD(f.VPD.Name, append(fields, pci.Field{Key: "SN", Value: f.Unit.SerialNumber}))
-	}
+	is.VPD = product(&f)
 	d := &Device{file: f, is: is}
 	d.start()
 	return d
+}
+
+// product is the vital product data, or nil.
+func product(f *listedfile.File) []byte {
+	if f.VPD == nil {
+		return nil
+	}
+	var fields []pci.Field
+	for _, v := range f.VPD.Fields {
+		fields = append(fields, pci.Field(v))
+	}
+	return pci.VPD(f.VPD.Name, append(fields, pci.Field{Key: "SN", Value: f.Unit.SerialNumber}))
+}
+
+// Identify has the device be another one of its kind. What is empty stays, and the serial number of PCI Express does. Only a
+// device that no machine has can be another.
+func (d *Device) Identify(serialNumber, partNumber string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	f, err := d.file.With(serialNumber, partNumber)
+	switch {
+	case err != nil:
+		return err
+	case f.Unit == d.file.Unit && f.PartNumber() == d.file.PartNumber():
+		return nil
+	case d.attached:
+		return pcitext.ErrAttached
+	}
+	d.file.Unit, d.file.VPD, d.is.VPD = f.Unit, f.VPD, product(&f) // and no more, as the rest is read without the lock
+	return nil
 }
 
 // start gives the device its registers as they are with new power.
@@ -200,7 +225,11 @@ type saved struct {
 	Slower pcitext.Link
 }
 
-func (d *Device) name() string { return d.file.Name + " " + d.file.Unit.SerialNumber }
+// name is all that tells the device from others of its kind, as a machine that goes on with a state is to find the same.
+func (d *Device) name() string {
+	unit := d.file.Unit
+	return strings.Join([]string{d.file.Name, unit.SerialNumber, d.file.PartNumber(), unit.PCISerialNumber.String()}, " ")
+}
 
 // Save implements [vfiouser.Device].
 func (d *Device) Save() ([]byte, error) {
@@ -215,6 +244,8 @@ func (d *Device) Load(b []byte) error {
 	if err := state.Decode(b, stateVersion, &s); err != nil {
 		return err
 	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
 	if name := d.name(); s.Device != name {
 		return fmt.Errorf("%w: it is of %q, and this is %q", state.Err, s.Device, name)
 	}
@@ -222,8 +253,6 @@ func (d *Device) Load(b []byte) error {
 	if err != nil {
 		return fmt.Errorf("%w: %w", state.Err, err)
 	}
-	d.mu.Lock()
-	defer d.mu.Unlock()
 	d.space.Bytes, d.off, d.slower = s.Space, s.Off, slower
 	return nil
 }

@@ -5,6 +5,7 @@ package device
 
 import (
 	"log/slog"
+	"slices"
 	"sync"
 	"sync/atomic"
 
@@ -147,6 +148,38 @@ func (c *Card) PowerCycle() {
 	}
 }
 
+// Identify has the card be another one of its kind, by its part number and what is one unit's. What is empty stays. Only a card
+// that no machine has can be another. It holds all functions, so that a machine that comes meanwhile finds one card or the other.
+func (c *Card) Identify(partNumber string, unit cardfile.Unit) error {
+	for _, f := range c.functions {
+		f.run.Lock()
+		defer f.run.Unlock()
+	}
+	unit, changed, err := c.identify(partNumber, unit)
+	if changed {
+		c.functions[0].hca.Identify(uint64(unit.MAC), uint64(unit.GUID), uint64(unit.NodeGUID))
+	}
+	return err
+}
+
+// identify is all of it but for the adapter, which is not to be asked with the card locked.
+func (c *Card) identify(partNumber string, unit cardfile.Unit) (_ cardfile.Unit, changed bool, _ error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	is, err := c.file.With(partNumber, unit)
+	switch {
+	case err != nil:
+		return unit, false, err
+	case is.PartNumber == c.file.PartNumber && is.Unit == c.file.Unit:
+		return unit, false, nil
+	case slices.ContainsFunc(c.functions, func(f *Function) bool { return f.attached }):
+		return unit, false, pcitext.ErrAttached
+	}
+	c.file.PartNumber, c.file.Unit = is.PartNumber, is.Unit // and no more, as the rest is read without the lock
+	c.registers.Identify(uint64(is.Unit.MAC), uint64(is.Unit.GUID))
+	return is.Unit, true, nil
+}
+
 // restart starts the firmware.
 func (c *Card) restart() {
 	if err := c.registers.Restart(); err != nil {
@@ -212,7 +245,8 @@ type Status struct {
 	SerialNumber string
 	MAC          cardfile.MAC
 	GUID         cardfile.GUID
-	Attached     bool // a machine has the physical function
+	NodeGUID     cardfile.GUID // the card's own, or 0 for its port's
+	Attached     bool          // a machine has the physical function
 
 	Firmware   string       // that runs
 	Pending    string       // that will after the next start, or ""
@@ -234,7 +268,8 @@ func (c *Card) Status() Status {
 	defer c.mu.Unlock()
 	unit := c.file.Unit
 	s := Status{
-		Name: c.file.Name, SerialNumber: unit.SerialNumber, MAC: unit.MAC, GUID: unit.GUID, Attached: c.functions[0].attached,
+		Name: c.file.Name, SerialNumber: unit.SerialNumber, MAC: unit.MAC, GUID: unit.GUID, NodeGUID: unit.NodeGUID,
+		Attached: c.functions[0].attached,
 		Firmware: c.registers.Firmware().Version.String(), Settings: len(c.flash.Settings), VFs: c.registers.VFs(),
 		InfiniBand: c.registers.InfiniBand(), OffBus: c.off.Load(),
 		Degraded: pcitext.Link{Speed: pcitext.Speed(c.speed), Width: c.width},

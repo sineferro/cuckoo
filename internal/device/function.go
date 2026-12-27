@@ -4,6 +4,7 @@ package device
 
 import (
 	"fmt"
+	"strings"
 	"sync"
 
 	"github.com/sineferro/cuckoo/internal/flash"
@@ -21,7 +22,7 @@ type Function struct {
 	number   int
 	hca      hca.HCA
 	space    *pci.Space
-	attached bool
+	attached bool // written with run held too
 
 	// Held while the adapter is told to stop or to go on, and while the function is saved or loaded. It is never taken with the
 	// card locked, and of several functions in their order.
@@ -142,8 +143,10 @@ func (f *Function) resume() {
 // Attach implements [vfiouser.Device]. The card has its power from the machine that has its physical function, so it starts
 // with it.
 func (f *Function) Attach(h *vfiouser.Host) {
+	f.run.Lock()
+	f.setAttached(true) // before the adapter reaches a machine, as the card may be another one until then
+	f.run.Unlock()
 	f.hca.Attach(h)
-	f.setAttached(true)
 	if f.physical() {
 		f.card.PowerCycle()
 	} else {
@@ -157,8 +160,8 @@ func (f *Function) Detach() {
 	f.hca.Quiesce() // what the machine sent last is still on its way
 	f.hca.Detach()
 	f.stopped = false
-	f.run.Unlock()
 	f.setAttached(false)
+	f.run.Unlock()
 }
 
 func (f *Function) setAttached(attached bool) {
@@ -203,7 +206,16 @@ type shared struct {
 	Speed, Width int
 }
 
-func (c *Card) name() string { return c.file.Name + " " + c.file.Unit.SerialNumber }
+// name is all that Identify can change, and the file's name. Neither may be another's where a machine goes on with its state.
+func (c *Card) name() string {
+	unit := c.file.Unit
+	return strings.Join([]string{
+		c.shortName(), c.file.PartNumber, unit.MAC.String(), unit.GUID.String(), unit.NodeGUID.String(),
+	}, " ")
+}
+
+// shortName is all that the states of v0.1 have. It stands for whatever they were of, as they do not say more.
+func (c *Card) shortName() string { return c.file.Name + " " + c.file.Unit.SerialNumber }
 
 // Save implements [vfiouser.Device].
 func (f *Function) Save() ([]byte, error) {
@@ -229,7 +241,9 @@ func (f *Function) Load(b []byte) error {
 	if err := state.Decode(b, stateVersion, &s); err != nil {
 		return err
 	}
-	if name := f.card.name(); s.Card != name {
+	f.run.Lock() // with which the card stays the one that it is
+	defer f.run.Unlock()
+	if name := f.card.name(); s.Card != name && s.Card != f.card.shortName() {
 		return fmt.Errorf("%w: it is of %q, and this is %q", state.Err, s.Card, name)
 	}
 	if s.Function != f.number {
@@ -238,8 +252,6 @@ func (f *Function) Load(b []byte) error {
 	if err := f.hca.Check(s.HCA); err != nil {
 		return err
 	}
-	f.run.Lock()
-	defer f.run.Unlock()
 	if err := f.load(&s); err != nil {
 		return err
 	}

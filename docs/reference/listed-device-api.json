@@ -36,6 +36,37 @@
         ],
         "type": "object"
       },
+      "IdentityBody": {
+        "additionalProperties": false,
+        "properties": {
+          "guid": {
+            "description": "The port's GUID, eight bytes in small letters with colons.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "mac": {
+            "description": "The port's address, six bytes in small letters with colons.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "nodeGuid": {
+            "description": "The card's own GUID, in the same form.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "partNumber": {
+            "description": "The board's part number, in the same form.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "serialNumber": {
+            "description": "The board's serial number: plain ASCII, up to 255.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "Link": {
         "properties": {
           "speed": {
@@ -400,6 +431,166 @@
           }
         },
         "summary": "Take the device off the bus",
+        "tags": [
+          "Card"
+        ],
+        "x-max-body-bytes": 4096
+      }
+    },
+    "/v0/card/identity": {
+      "post": {
+        "description": "The device has that serial number and part number from now on, and keeps what is left out. It is for whoever swaps the device in a machine's slot, and is done before the machine gets it. All else stays: the serial number of PCI Express, the link and the faults. The program does not keep it: started again, it has what its file and options say. The same identity again is no change, and done at any time. Another is refused with `attached` while a machine has the device. A `mac`, `guid` or `nodeGuid` is refused with `unsupported`, and so is a `partNumber` where the file has no vital product data.",
+        "operationId": "card-identity",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "example": {
+                "partNumber": "SIM-GPU",
+                "serialNumber": "SIM0000003"
+              },
+              "schema": {
+                "$ref": "#/components/schemas/IdentityBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "It is done. There is no body."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "detail": {
+                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
+                      "type": "string"
+                    },
+                    "reason": {
+                      "description": "Why it came to nothing, a fixed word.",
+                      "enum": [
+                        "bad-body"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "reason"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Bad Request, with one of these reasons:\n\n- `bad-body`: The body is not as this document has it: a member is missing, unknown, of another type, or has a value that is out of its range."
+          },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "detail": {
+                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
+                      "type": "string"
+                    },
+                    "reason": {
+                      "description": "Why it came to nothing, a fixed word.",
+                      "enum": [
+                        "too-late"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "reason"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Request Timeout, with one of these reasons:\n\n- `too-late`: The body did not come within 5 seconds."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "detail": {
+                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
+                      "type": "string"
+                    },
+                    "reason": {
+                      "description": "Why it came to nothing, a fixed word.",
+                      "enum": [
+                        "attached"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "reason"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Conflict, with one of these reasons:\n\n- `attached`: A machine has the device, and what is asked is not done to one that is in use."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "detail": {
+                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
+                      "type": "string"
+                    },
+                    "reason": {
+                      "description": "Why it came to nothing, a fixed word.",
+                      "enum": [
+                        "too-large"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "reason"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Request Entity Too Large, with one of these reasons:\n\n- `too-large`: The body has more than 4096 bytes."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "detail": {
+                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
+                      "type": "string"
+                    },
+                    "reason": {
+                      "description": "Why it came to nothing, a fixed word.",
+                      "enum": [
+                        "unsupported"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "reason"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Unprocessable Entity, with one of these reasons:\n\n- `unsupported`: The body is as this document has it, but this card cannot do it."
+          }
+        },
+        "summary": "Have the device be another one of its kind",
         "tags": [
           "Card"
         ],

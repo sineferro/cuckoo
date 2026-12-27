@@ -23,8 +23,9 @@ cuckoo serve --card examples/connectx-7-ethernet.yaml --flash card2 --socket car
     --serial-number SIM0000012 --mac 02:00:00:00:71:12 --guid 02:00:00:03:00:00:71:13
 ```
 
-One that neither gives is an error. The GUIDs go by two, as a switch such as flightpath gives the adapter behind a port the number
-before its port's, and refuses two cards whose numbers follow each other.
+One that neither gives is an error. A card that is served already can be [given others](control.md#swap-it). Only there can a
+card have a GUID of its own beside its port's, which it has otherwise. The GUIDs of ports go by two, as a switch such as
+flightpath gives the adapter behind a port the number before its port's, and refuses two cards whose numbers follow each other.
 
 ## A BlueField's network controller
 

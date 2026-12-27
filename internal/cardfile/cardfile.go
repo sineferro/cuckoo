@@ -115,6 +115,8 @@ type Unit struct {
 	MAC MAC `yaml:"mac"`
 	// The port's GUID: eight bytes with colons, in quotes if YAML would take them for a number. `--guid` wins over it.
 	GUID GUID `yaml:"guid"`
+
+	NodeGUID GUID `yaml:"-"` // the card's own, or 0 for its port's: nothing but the operator API gives one
 }
 
 // Family is what the cards of a generation have in common.
@@ -226,17 +228,29 @@ func parse(r io.Reader, unit Unit) (c Card, f Family, errs []error) {
 	if err := yamlfile.Read(r, maxBytes, yamlfile.Head{Version: apiVersion, Kind: kind}, nil, &c); err != nil {
 		return c, f, []error{err}
 	}
-	c.Unit = Unit{
-		SerialNumber: cmp.Or(unit.SerialNumber, c.Unit.SerialNumber),
-		MAC:          cmp.Or(unit.MAC, c.Unit.MAC),
-		GUID:         cmp.Or(unit.GUID, c.Unit.GUID),
-	}
+	c.Unit = unit.or(c.Unit)
 	f, known := families[c.Family]
 	if !known {
 		all := strings.Join(slices.Sorted(maps.Keys(families)), " or ")
 		return c, f, []error{fmt.Errorf("/family: wants %s, and not %q", all, c.Family)}
 	}
 	return c, f, c.check(f)
+}
+
+// or is the unit with what another has where it has nothing.
+func (u Unit) or(other Unit) Unit {
+	return Unit{
+		SerialNumber: cmp.Or(u.SerialNumber, other.SerialNumber),
+		MAC:          cmp.Or(u.MAC, other.MAC),
+		GUID:         cmp.Or(u.GUID, other.GUID),
+		NodeGUID:     cmp.Or(u.NodeGUID, other.NodeGUID),
+	}
+}
+
+// With is the card as another unit, and with another part number. What is empty stays. It is held to what holds for a file.
+func (c Card) With(partNumber string, unit Unit) (Card, error) {
+	c.PartNumber, c.Unit = cmp.Or(partNumber, c.PartNumber), unit.or(c.Unit)
+	return c, errors.Join(c.check(families[c.Family])...)
 }
 
 // check names a place as yamlfile does.
