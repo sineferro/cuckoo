@@ -15,8 +15,10 @@ user=$("$containers" image inspect --format '{{.Config.User}}' "$image")
 name=cuckoo-image-test-$$ work=$(mktemp -d)
 trap '"$containers" rm --force "$name" > /dev/null 2>&1 || true; rm -rf "$work"' EXIT
 for card in examples/*.yaml; do
+  flash=(--flash /cards/state)
+  ! grep -q '^kind: ListedDevice$' "$card" || flash=()
   "$containers" run --detach --name "$name" --network none "$image" serve --card "/usr/share/cuckoo/${card##*/}" \
-    --flash /cards/state --socket /cards/card --listen unix:/cards/control > /dev/null
+    "${flash[@]}" --socket /cards/card --listen unix:/cards/control > /dev/null
   ready=
   for _ in {1..50}; do
     ready=$("$containers" logs "$name" 2> /dev/null)

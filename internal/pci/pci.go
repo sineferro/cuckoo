@@ -41,13 +41,20 @@ type Function struct {
 	Vendor, Device, SubsystemVendor, Subsystem uint16
 	Revision                                   uint8
 	Class                                      uint32
-	BAR                                        uint64 // size of the only one
-	Vectors                                    int
+	BARs                                       []BAR  // by their registers; the one behind a wide one is empty
+	Vectors                                    int    // 0 is a function that interrupts nobody
 	Speed, Width                               int    // of the link, at best
 	Serial                                     uint64 // 0 is none
 	VPD                                        []byte
 	VendorSpecific                             bool
 	VFs                                        *VFs
+}
+
+// BAR is a range of addresses that a function asks for. One of no size is not there.
+type BAR struct {
+	Size         uint64
+	Wide         bool // of 64 bits, in two registers
+	Prefetchable bool
 }
 
 // VFs are the virtual functions of a function.
@@ -88,7 +95,11 @@ func New(f Function) *Space {
 	le.PutUint16(s.clear[6:], 0xf900)
 	s.set32(8, f.Class<<8|uint32(f.Revision), 0)
 	s.set32(0xc, 0, 0xff)
-	s.bar(0x10, f.BAR)
+	for i, b := range f.BARs {
+		if b.Size > 0 {
+			s.bar(0x10+4*i, b)
+		}
+	}
 	s.set16(0x2c, f.SubsystemVendor, 0)
 	s.set16(0x2e, f.Subsystem, 0)
 	s.set32(0x3c, 0, 0xff)
@@ -104,10 +115,12 @@ func New(f Function) *Space {
 	if f.VPD != nil {
 		capability(vpd, 0x03)
 	}
-	capability(msix, 0x11)
-	s.set16(msix+2, uint16(f.Vectors-1), 0xc000)
-	s.set32(msix+4, msixTable, 0)
-	s.set32(msix+8, msixPending, 0)
+	if f.Vectors > 0 {
+		capability(msix, 0x11)
+		s.set16(msix+2, uint16(f.Vectors-1), 0xc000)
+		s.set32(msix+4, msixTable, 0)
+		s.set32(msix+8, msixPending, 0)
+	}
 	if f.VendorSpecific {
 		capability(Vendor, 0x09)
 		s.Bytes[Vendor+2] = VendorSize
@@ -121,10 +134,17 @@ func New(f Function) *Space {
 	return s
 }
 
-func (s *Space) bar(at int, size uint64) {
+func (s *Space) bar(at int, b BAR) {
 	const wide, prefetchable = 1 << 2, 1 << 3
-	s.set32(at, wide|prefetchable, uint32(-size))
-	s.set32(at+4, 0, uint32(-size>>32))
+	kind := uint32(0)
+	if b.Prefetchable {
+		kind |= prefetchable
+	}
+	if b.Wide {
+		kind |= wide
+		s.set32(at+4, 0, uint32(-b.Size>>32))
+	}
+	s.set32(at, kind, uint32(-b.Size))
 }
 
 func (s *Space) express() {
@@ -176,7 +196,7 @@ func (s *Space) extended(f Function) {
 	s.set16(sriov+0x1a, f.VFs.Device, 0)
 	s.set32(sriov+0x1c, 0x7ff, 0)
 	s.set32(sriov+0x20, 1, 0x7ff)
-	s.bar(sriov+0x24, f.VFs.BAR)
+	s.bar(sriov+0x24, BAR{f.VFs.BAR, true, true})
 }
 
 // Master tells if the function may reach the machine's memory, and interrupt it: it is the bus's master, and has its power.

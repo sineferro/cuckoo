@@ -1,9 +1,10 @@
 # cuckoo
 
-Cuckoo simulates PCI Express cards for virtual machines, first those of the ConnectX family. `cmd/cuckoo` is such a card for
-QEMU, over vfio-user, and runs beside it. The kernel module `third_party/pib` runs in a guest, and gives it InfiniBand cards
-that no PCI device is behind; `cmd/cuckoo-pib` tells it which. Module `github.com/sineferro/cuckoo`, Go 1.27. The card is for
-Linux and the BSDs, and was run on Linux only; what is for the guest is for Linux. Windows is not supported.
+Cuckoo simulates PCI Express cards for virtual machines: network cards of the ConnectX family, and devices that are only listed.
+`cmd/cuckoo` is such a card for QEMU, over vfio-user, and runs beside it. The kernel module `third_party/pib` runs in a guest,
+and gives it InfiniBand cards that no PCI device is behind; `cmd/cuckoo-pib` tells it which. Module
+`github.com/sineferro/cuckoo`, Go 1.27. The card is for Linux and the BSDs, and was run on Linux only; what is for the guest is
+for Linux. Windows is not supported.
 
 Read `docs/concepts.md` first, then `docs/architecture.md` and the package comment of the package you are changing.
 `CONTRIBUTING.md` is the human version of the rules below.

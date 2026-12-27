@@ -15,6 +15,9 @@ There are two ways to a card here.
 
 [Cards in the guest](guides/guest.md) is about the second. The rest of this page is about the first.
 
+`cuckoo` serves two **kinds** of device, and the file that it is given says which: a network card (`kind: Card`), or
+[a listed device](#the-listed-device) (`kind: ListedDevice`).
+
 ## The card
 
 Linux's unmodified `mlx5_core` finds an Ethernet or InfiniBand card in the guest. Of an Ethernet card it makes a network device,
@@ -41,6 +44,15 @@ IP over it. It has no virtual functions.
 - **The control socket** has the card's **operator API**, for whoever wants to look at the card or break it:
   [its guide](guides/control.md). It has the form of tyto's for a machine.
 - **An act** is a call of the operator API that changes the card. **A fault** is something that you broke on purpose.
+
+## The listed device
+
+A machine lists it, and it does nothing. Its file gives what the bus shows of a device: its numbers and class, its link, its
+serial numbers and vital product data, and the ranges of memory that it asks for. Nothing is behind the ranges: they read as
+zeros, and a write is lost. No driver works on it, and it does not pretend that one could.
+
+It is for software that takes stock of hardware, or watches it. The device can fall off the bus, have a slower or narrower link,
+and record errors, by the same acts as the network card. [Its guide](guides/listed-device.md) starts one that looks like a GPU.
 
 ## Power
 

@@ -1,7 +1,8 @@
 # The card file
 
 A card is described by a YAML file. The program knows how a family behaves; what tells one product or one card from another is
-here. Unknown keys and a second document are errors. [examples](../../examples) has two.
+here. Unknown keys and a second document are errors. [examples](../../examples) has some: their names begin with that of the
+family. This page is about network cards. [A listed device](listed-device.md) has a file of its own.
 
 [reference/card-file.md](../reference/card-file.md) has all keys.
 

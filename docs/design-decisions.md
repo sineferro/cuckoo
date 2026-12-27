@@ -38,8 +38,16 @@ the major version of its firmware. A file that said it otherwise would describe 
 **The program that serves a function knows no card.** `internal/vfiouser` speaks the protocol, and asks a `Device` for the rest.
 So the protocol is tested without a card, and the card without QEMU.
 
-**The ConnectX family is the first, and others may follow.** Until one does, the card file, the settings and the operator API are
-that family's, and do not pretend to be for any device: what two kinds have in common shows only when there is a second.
+**The ConnectX family is the first, and others may follow.** The card file, the settings and the operator API are that family's,
+and do not pretend to be for any device.
+
+**A second kind is a model of its own.** The listed device has a file with keys of its own, and a document of its API. It shares
+with the network card what both really have: the configuration space, how numbers and links are written, the acts of the bus, and
+the form of a saved state. An option or an act of the other kind is refused, and does not do nothing.
+
+**It is called a listed device, and not a GPU.** Being listed is all that it does. The name of a GPU would promise that a driver
+of one may work, and nothing in the program is about GPUs: the class and the numbers in the file say what it passes for. So it
+does for an accelerator or a storage controller too.
 
 ## The threat model
 

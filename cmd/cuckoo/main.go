@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// Command cuckoo serves a simulated PCI Express network card to QEMU.
+// Command cuckoo serves a simulated PCI Express card to QEMU: a network card, or a device that a machine lists and no more.
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -25,9 +26,12 @@ import (
 	"github.com/sineferro/cuckoo/internal/device"
 	"github.com/sineferro/cuckoo/internal/flash"
 	"github.com/sineferro/cuckoo/internal/hca"
+	"github.com/sineferro/cuckoo/internal/listedfile"
+	"github.com/sineferro/cuckoo/internal/pcitext"
 	"github.com/sineferro/cuckoo/internal/program"
 	"github.com/sineferro/cuckoo/internal/vfiouser"
 	"github.com/sineferro/cuckoo/internal/wire"
+	"github.com/sineferro/cuckoo/internal/yamlfile"
 )
 
 func main() { os.Exit(program.Main(commands())) }
@@ -35,7 +39,7 @@ func main() { os.Exit(program.Main(commands())) }
 func commands() *cobra.Command {
 	return program.New("cuckoo", "Give a virtual machine a simulated card",
 		`Cuckoo gives a virtual machine of QEMU's a simulated PCI Express card.
-So far it is a network card of the ConnectX family.`,
+It is a network card of the ConnectX family, or a device that the machine lists and that does nothing, such as a GPU.`,
 		program.Exits(serveCommand(),
 			program.Exit{Code: program.Done, Text: "stopped by a signal"},
 			program.Exit{Code: program.Usage,
@@ -48,8 +52,11 @@ const unix = "unix:" // before the path in the operator API's address
 type options struct {
 	file, flash, socket, listen, wire, peer, fabric string
 
-	verbose bool
-	unit    cardfile.Unit
+	verbose         bool
+	unit            cardfile.Unit
+	pciSerialNumber pcitext.GUID
+
+	described description
 }
 
 func serveCommand() *cobra.Command {
@@ -62,15 +69,21 @@ physical one first, api the operator API's address, as unix:/path, and wire the 
 are left out where there is none.
 
 An Ethernet port has --wire and --peer, and an InfiniBand one --switch. The card's file says what the port is, unless a
-setting that was made in the card and is kept in --flash says otherwise. A port without either has no cable in it.`}
+setting that was made in the card and is kept in --flash says otherwise. A port without either has no cable in it.
+
+A file of the kind ListedDevice describes a device that the machine lists and that does nothing. It has no flash and no port,
+so it takes none of the options for them, --flash included.`}
 	fl := cmd.Flags()
-	fl.StringVar(&o.file, "card", "", "the card's `file` (required)")
-	fl.StringVar(&o.flash, "flash", "", "the `directory` of the card's flash, which is made if it is not there (required)")
+	fl.StringVar(&o.file, "card", "", "the card's `file`, or that of a listed device (required)")
+	fl.StringVar(&o.flash, "flash", "",
+		"the `directory` of a network card's flash, which is made if it is not there (required for such a card)")
 	fl.StringVar(&o.socket, "socket", "",
 		"the `path` of the function's socket; a virtual one's has .vf1 and so on behind it (required)")
 	fl.StringVar(&o.unit.SerialNumber, "serial-number", "", "the board's serial number, in the place of the file's")
 	fl.Var(&o.unit.MAC, "mac", "the port's address, as 02:00:00:00:71:01, in the place of the file's")
 	fl.Var(&o.unit.GUID, "guid", "the port's GUID, as 02:00:00:03:00:00:71:01, in the place of the file's")
+	fl.Var(&o.pciSerialNumber, "pci-serial-number",
+		"a listed device's serial number of PCI Express, as 02:00:00:03:00:00:91:01, in the place of the file's")
 	fl.StringVar(&o.listen, "listen", "", "the operator API's `address`: unix:/path. Without it there is none")
 	fl.StringVar(&o.wire, "wire", "", "the `path` of an Ethernet port's own end of its cable, a Unix datagram socket")
 	fl.StringVar(&o.peer, "peer", "",
@@ -84,6 +97,12 @@ setting that was made in the card and is kept in --flash says otherwise. A port 
 	}
 	cmd.MarkFlagsRequiredTogether("wire", "peer")
 	cmd.MarkFlagsMutuallyExclusive("wire", "switch")
+	cmd.PreRunE = func(*cobra.Command, []string) error { // before Cobra looks for what is required
+		if o.described = describe(o.file); o.described.listed {
+			return fl.SetAnnotation("flash", cobra.BashCompOneRequiredFlag, []string{"false"})
+		}
+		return nil
+	}
 	cmd.RunE = func(cmd *cobra.Command, _ []string) error {
 		for _, name := range []string{"card", "flash", "socket", "serial-number", "listen", "wire", "peer", "switch"} {
 			if f := fl.Lookup(name); f.Changed && f.Value.String() == "" {
@@ -93,12 +112,19 @@ setting that was made in the card and is kept in --flash says otherwise. A port 
 		if path, isUnix := strings.CutPrefix(o.listen, unix); o.listen != "" && (!isUnix || path == "") {
 			return program.Usagef("--listen wants the operator API's address: unix:/path, and not %q", o.listen)
 		}
+		if err := o.described.takes(cmd); err != nil {
+			return err
+		}
 		signal.Ignore(syscall.SIGPIPE) // else a write to a reader that has gone ends the program, and the machine loses its card
 		h := &slog.HandlerOptions{}
 		if o.verbose {
 			h.Level = slog.LevelDebug
 		}
-		err := serve(cmd.Context(), o, slog.New(slog.NewTextHandler(cmd.ErrOrStderr(), h)), func(r ready) {
+		does := serve
+		if o.described.listed {
+			does = serveListed
+		}
+		err := does(cmd.Context(), o, slog.New(slog.NewTextHandler(cmd.ErrOrStderr(), h)), func(r ready) {
 			json.NewEncoder(cmd.OutOrStdout()).Encode(r) //nolint:errcheck // the card is served without a reader too
 		})
 		return coded(err)
@@ -161,7 +187,13 @@ func apart(paths ...string) error {
 }
 
 func serve(ctx context.Context, o options, log *slog.Logger, tell func(ready)) error {
-	c, family, err := cardfile.Read(o.file, o.unit)
+	if o.described.err != nil {
+		return o.described.err
+	}
+	c, family, err := cardfile.From(bytes.NewReader(o.described.text), o.file, o.unit)
+	if errors.Is(err, yamlfile.ErrKind) {
+		return fmt.Errorf("%w or %s", err, listedfile.Kind)
+	}
 	if err != nil {
 		return err
 	}
@@ -207,6 +239,17 @@ func serve(ctx context.Context, o options, log *slog.Logger, tell func(ready)) e
 		return fmt.Errorf("--switch is for an InfiniBand port, and this card's is Ethernet%s: it wants --wire and --peer", why)
 	}
 
+	var functions []vfiouser.Device
+	for _, f := range card.Functions() {
+		functions = append(functions, f)
+	}
+	return attend(ctx, o, c.Name, sockets, functions,
+		func(l net.Listener) error { return control.Serve(l, card, nic, log) }, log, tell)
+}
+
+// attend has the functions at their sockets and the operator API at its own, until the context ends.
+func attend(ctx context.Context, o options, name string, sockets []string, functions []vfiouser.Device,
+	operate func(net.Listener) error, log *slog.Logger, tell func(ready)) error {
 	ended := make(chan error, 1)
 	end := func(err error) {
 		select {
@@ -215,7 +258,7 @@ func serve(ctx context.Context, o options, log *slog.Logger, tell func(ready)) e
 		}
 	}
 	is := ready{Functions: sockets, Wire: o.wire}
-	if api != "" {
+	if api := strings.TrimPrefix(o.listen, unix); api != "" {
 		at, err := filepath.Abs(api)
 		if err != nil {
 			return err
@@ -226,10 +269,9 @@ func serve(ctx context.Context, o options, log *slog.Logger, tell func(ready)) e
 			return err
 		}
 		defer endOf()
-		go func() { end(control.Serve(l, card, nic, log)) }()
+		go func() { end(operate(l)) }()
 	}
 	// The physical function comes last, so that who sees its socket can attach any.
-	functions := card.Functions()
 	for n := len(functions) - 1; n >= 0; n-- {
 		l, endOf, err := listen(sockets[n])
 		if err != nil {
@@ -238,7 +280,7 @@ func serve(ctx context.Context, o options, log *slog.Logger, tell func(ready)) e
 		defer endOf()
 		go func() { end(vfiouser.Serve(l, functions[n], log.With("function", n))) }()
 	}
-	log.Info("the card is served", "name", c.Name, "version", program.Version())
+	log.Info("the card is served", "name", name, "version", program.Version())
 	tell(is)
 	select {
 	case err := <-ended:

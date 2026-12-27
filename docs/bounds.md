@@ -33,6 +33,8 @@ its requests under way.
 | What | At most | Constant | Past it |
 | --- | --- | --- | --- |
 | The file | 1 MiB | `cardfile.maxBytes` | It is refused |
+| The file of a listed device | 1 MiB | `listedfile.maxBytes` | It is refused |
+| One of such a device's ranges | 1 TiB, and none of it is this computer's memory | `listedfile.maxSize` | The file is refused |
 
 ## The driver: commands and doorbells
 

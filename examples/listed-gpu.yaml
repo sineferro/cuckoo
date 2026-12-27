@@ -1,0 +1,24 @@
+# A device that a machine lists as a GPU, and that does nothing: no driver of a GPU works on it. The vendor's and the device's
+# number are from the public list pci.ids, by which tools give it a name. All else is invented, and says nothing of a real card.
+apiVersion: cuckoo/v0
+kind: ListedDevice
+name: SIM-GPU
+pci:
+  id: "10de:2330"
+  class: "030200"
+  subsystem: "10de:f003"
+  revision: "01"
+  maxLink: {width: 16, speed: 32GT/s}
+  memory:
+    - {bar: 0, size: 16MiB, bits: 32}
+    - {bar: 1, size: 64GiB, bits: 64, prefetchable: true}
+    - {bar: 3, size: 32MiB, bits: 64, prefetchable: true}
+vpd:
+  name: Simulated GPU that does nothing
+  fields:
+    - {key: PN, value: SIM-GPU}
+    - {key: EC, value: A1}
+# What is this one device's. The options --serial-number and --pci-serial-number win over it, so that one file does for many.
+unit:
+  serialNumber: SIM0000003
+  pciSerialNumber: 02:00:00:03:00:00:91:01

@@ -28,7 +28,7 @@ func parsed(text string, unit Unit) (Card, Family, error) {
 }
 
 func TestExamples(t *testing.T) {
-	files, _ := filepath.Glob("../../examples/*.yaml")
+	files, _ := filepath.Glob("../../examples/connectx-*.yaml")
 	if len(files) != 2 {
 		t.Fatal(files)
 	}
@@ -42,7 +42,8 @@ func TestExamples(t *testing.T) {
 		t.Fatal(err)
 	}
 	if c.Unit != (Unit{"SIM0000001", 0x020000007101, 0x0200000300007101}) || f.Hardware != 0x218 ||
-		c.PCI.ID != (id{0x15b3, 0x1021}) || c.PCI.VFID != (id{0x15b3, 0x101e}) || c.PCI.Subsystem != (id{0x15b3, 0xf001}) ||
+		c.PCI.ID != (id{Vendor: 0x15b3, Device: 0x1021}) || c.PCI.VFID != (id{Vendor: 0x15b3, Device: 0x101e}) ||
+		c.PCI.Subsystem != (id{Vendor: 0x15b3, Device: 0xf001}) ||
 		c.PCI.MaxLink.Speed != 5 || c.PCI.MaxLink.Width != 16 ||
 		c.Firmware.Version.Version != (image.Version{Major: 28, Minor: 99, Sub: 1000}) || c.Firmware.Built.Day() != 31 {
 		t.Errorf("%+v %+v", c, f)

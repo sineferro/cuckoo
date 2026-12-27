@@ -21,6 +21,7 @@ import (
 	"github.com/sineferro/cuckoo/internal/flash"
 	"github.com/sineferro/cuckoo/internal/hca"
 	"github.com/sineferro/cuckoo/internal/pci"
+	"github.com/sineferro/cuckoo/internal/pcitext"
 	"github.com/sineferro/cuckoo/internal/reference"
 	"github.com/sineferro/cuckoo/internal/vfiouser"
 )
@@ -195,8 +196,8 @@ func ask(h http.Handler, method, path, body string) (int, string) {
 func TestStatusHasAll(t *testing.T) {
 	is := device.Status{
 		Name: "a", SerialNumber: "b", MAC: 0x020000000001, GUID: 0x0200000000000002, Firmware: "28.99.1", Pending: "28.99.2",
-		Settings: 3, VFs: 4, InfiniBand: true, Link: device.Link{Speed: 4, Width: 8}, OffBus: true,
-		Degraded: device.Link{Speed: 4, Width: 8}, FlashFailing: true, FlashAfter: 5,
+		Settings: 3, VFs: 4, InfiniBand: true, Link: pcitext.Link{Speed: 4, Width: 8}, OffBus: true,
+		Degraded: pcitext.Link{Speed: 4, Width: 8}, FlashFailing: true, FlashAfter: 5,
 	}
 	broken := hca.Faults{Broken: true, LoseAfter: 6, LoseFrames: 7, Delay: 50 * time.Microsecond, FailSends: 8, LoseCommands: 9,
 		Hung: true}
@@ -223,7 +224,7 @@ func TestInfiniBandStatus(t *testing.T) {
 // All speeds and errors that the document has are taken, but for a link that is too fast for the card.
 func TestWordsAreKnown(t *testing.T) {
 	h := handlerOf(t, "connectx-7-ethernet")
-	for _, s := range cardfile.Speeds() {
+	for _, s := range pcitext.Speeds() {
 		want := http.StatusNoContent
 		if s == "64GT/s" {
 			want = http.StatusUnprocessableEntity
@@ -391,7 +392,14 @@ func TestAllowNamesTheMethods(t *testing.T) {
 }
 
 func TestReference(t *testing.T) {
-	h, _ := newAPI(info(), groups, calls(nil, nil), nil)
+	card, _ := newAPI(info(), groups, calls(nil, nil), nil)
+	document(t, card, "operator-api.json")
+	device, _ := newAPI(listedInfo(), listedGroups, listedCalls(nil), nil)
+	document(t, device, "listed-device-api.json")
+}
+
+func document(t *testing.T, h http.Handler, file string) {
+	t.Helper()
 	status, text := ask(h, "GET", "openapi.json", "")
 	if status != http.StatusOK {
 		t.Fatal(status, text)
@@ -407,7 +415,7 @@ func TestReference(t *testing.T) {
 	if err := out.Encode(document); err != nil {
 		t.Fatal(err)
 	}
-	reference.Is(t, "operator-api.json", b.String())
+	reference.Is(t, file, b.String())
 }
 
 // The guide has every act, and what it shows is so: each call is made in its order, and answered as it says.

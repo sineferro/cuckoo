@@ -16,15 +16,18 @@ import (
 	"github.com/sineferro/cuckoo/internal/device"
 	"github.com/sineferro/cuckoo/internal/hca"
 	"github.com/sineferro/cuckoo/internal/pci"
+	"github.com/sineferro/cuckoo/internal/pcitext"
 )
 
 const about = "The operator API of one card. `cuckoo serve --listen unix:PATH` serves it over a Unix socket, which only its " +
 	"user and root can open: whoever can open it needs no token. " +
-	"[The guide](https://github.com/sineferro/cuckoo/blob/main/docs/guides/control.md) has examples.\n\nA body may have no " +
-	"members but those that are here, and one that is null counts as left out. An answer may have members that this document " +
-	"does not. A refusal is `{\"reason\": \"...\"}` with a fixed word, and has changed nothing. It may have a `detail` for a " +
-	"person, whose text may change. Beside those of each call, a " +
-	"path that the API does not have is answered with 404 `no-route`, and a method that a path does not take with 405 " +
+	"[The guide](https://github.com/sineferro/cuckoo/blob/main/docs/guides/control.md) has examples." + aboutCalls
+
+// aboutCalls is so for a device of any kind.
+const aboutCalls = "\n\nA body may have no members but those that are here, and one that is null counts as left out. " +
+	"An answer may have members that this document does not. A refusal is `{\"reason\": \"...\"}` with a fixed word, and " +
+	"has changed nothing. It may have a `detail` for a person, whose text may change. Beside those of each call, a path " +
+	"that the API does not have is answered with 404 `no-route`, and a method that a path does not take with 405 " +
 	"`no-method`."
 
 var groups = []*huma.Tag{
@@ -137,7 +140,7 @@ type (
 type speed string
 
 // Schema implements [huma.SchemaProvider].
-func (speed) Schema(huma.Registry) *huma.Schema { return oneOf(cardfile.Speeds()) }
+func (speed) Schema(huma.Registry) *huma.Schema { return oneOf(pcitext.Speeds()) }
 
 type pcieError string
 
@@ -182,14 +185,12 @@ func calls(c *device.Card, n *hca.NIC) []call {
 			text: "The link runs at that speed and those lanes, and at the best of what is left out: `{}` ends it. A " +
 				"speed or a width above the card's own is refused with `unsupported`.",
 			example: `{"speed": "8GT/s", "width": 8}`, limited: true,
-			do: takes(func(b linkBody) error {
-				return c.SetLink(device.Link{Speed: cardfile.ParseSpeed(string(b.Speed)), Width: b.Width})
-			})},
+			do: setLink(c)},
 		{path: "card/error", group: "Card", summary: "Record an error of PCI Express",
 			text: "The error is recorded in the registers of the physical function, until the guest clears it or the card " +
 				"loses power.",
 			example: `{"error": "bad-tlp"}`,
-			do:      takes(func(b errorBody) error { return c.RaiseError(string(b.Error)) })},
+			do:      raiseError(c)},
 
 		{path: "flash/fail", group: "Flash", summary: "Have writes to the flash fail",
 			text: "Writing the flash fails after that many more bytes, and at once with 0. `{}` ends it, as `flash/restore` " +
@@ -245,19 +246,42 @@ func calls(c *device.Card, n *hca.NIC) []call {
 	}
 }
 
+// onTheBus is what any kind of device does by the calls that the bus knows.
+type onTheBus interface {
+	SetLink(pcitext.Link) error
+	RaiseError(name string) error
+}
+
+func setLink(d onTheBus) doer {
+	return takes(func(b linkBody) error {
+		return d.SetLink(pcitext.Link{Speed: pcitext.ParseSpeed(string(b.Speed)), Width: b.Width})
+	})
+}
+
+func raiseError(d onTheBus) doer {
+	return takes(func(b errorBody) error { return d.RaiseError(string(b.Error)) })
+}
+
+func busOf(l pcitext.Link) pciBus { return pciBus{link{speed(l.Speed.String()), l.Width}} }
+
+// linkFaultOf is nil where the link runs as it can.
+func linkFaultOf(l pcitext.Link) *linkFault {
+	if l == (pcitext.Link{}) {
+		return nil
+	}
+	return &linkFault{speed(l.Speed.String()), l.Width}
+}
+
 func statusOf(is device.Status, at hca.Port, broken hca.Faults) status {
 	s := status{
 		Name: is.Name, Unit: unit{is.SerialNumber, is.MAC.String(), is.GUID.String()}, Attached: is.Attached,
 		Firmware: firmware{is.Firmware, is.Pending, is.Settings}, SRIOV: sriov{is.VFs},
-		PCI:    pciBus{link{speed(is.Link.Speed.String()), is.Link.Width}},
+		PCI:    busOf(is.Link),
 		Port:   port{cardfile.Ethernet, at.Up, at.Connected, at.Unfinished},
-		Faults: faults{CardFallOff: is.OffBus, PortDown: broken.Broken, Hang: broken.Hung},
+		Faults: faults{CardFallOff: is.OffBus, CardLink: linkFaultOf(is.Degraded), PortDown: broken.Broken, Hang: broken.Hung},
 	}
 	if is.InfiniBand {
 		s.Port.Type = cardfile.InfiniBand
-	}
-	if is.Degraded != (device.Link{}) {
-		s.Faults.CardLink = &linkFault{speed(is.Degraded.Speed.String()), is.Degraded.Width}
 	}
 	if is.FlashFailing {
 		s.Faults.FlashFail = &flashFault{is.FlashAfter}
@@ -278,14 +302,20 @@ func statusOf(is device.Status, at hca.Port, broken hca.Faults) status {
 }
 
 func handler(c *device.Card, n *hca.NIC, log *slog.Logger) http.Handler {
-	h, _ := newAPI(info(), groups, calls(c, n), func(path string, body any) {
-		asked, _ := json.Marshal(body) //nolint:errcheck // it was read from JSON
-		log.Info("act", "path", path, "body", string(asked))
-	})
+	h, _ := newAPI(info(), groups, calls(c, n), acts(log))
 	return h
 }
 
-func info() huma.Info {
-	return huma.Info{Title: "cuckoo operator API", Version: "v0", Description: about,
-		License: &huma.License{Name: "Apache-2.0", Identifier: "Apache-2.0"}}
+// acts has the log tell of each act that was done.
+func acts(log *slog.Logger) func(path string, body any) {
+	return func(path string, body any) {
+		asked, _ := json.Marshal(body) //nolint:errcheck // it was read from JSON
+		log.Info("act", "path", path, "body", string(asked))
+	}
 }
+
+func info() huma.Info {
+	return huma.Info{Title: "cuckoo operator API", Version: "v0", Description: about, License: license}
+}
+
+var license = &huma.License{Name: "Apache-2.0", Identifier: "Apache-2.0"}

@@ -8,7 +8,7 @@ What each command says with `--help`.
 
 ```text
 Cuckoo gives a virtual machine of QEMU's a simulated PCI Express card.
-So far it is a network card of the ConnectX family.
+It is a network card of the ConnectX family, or a device that the machine lists and that does nothing, such as a GPU.
 
 Usage:
   cuckoo [flags]
@@ -114,6 +114,9 @@ are left out where there is none.
 An Ethernet port has --wire and --peer, and an InfiniBand one --switch. The card's file says what the port is, unless a
 setting that was made in the card and is kept in --flash says otherwise. A port without either has no cable in it.
 
+A file of the kind ListedDevice describes a device that the machine lists and that does nothing. It has no flash and no port,
+so it takes none of the options for them, --flash included.
+
 Exit codes:
   0   stopped by a signal
   2   usage error: a bad flag, or a file, a directory, a socket or an address that cannot be used or is in use
@@ -123,18 +126,19 @@ Usage:
   cuckoo serve [flags]
 
 Flags:
-      --card file              the card's file (required)
-      --flash directory        the directory of the card's flash, which is made if it is not there (required)
-      --guid guid              the port's GUID, as 02:00:00:03:00:00:71:01, in the place of the file's
-  -h, --help[=true|false]      help for serve
-      --listen address         the operator API's address: unix:/path. Without it there is none
-      --mac address            the port's address, as 02:00:00:00:71:01, in the place of the file's
-      --peer path              the path of the other end, which goes with --wire; the link is up while a program has it
-      --serial-number string   the board's serial number, in the place of the file's
-      --socket path            the path of the function's socket; a virtual one's has .vf1 and so on behind it (required)
-      --switch address         the address of the switch of an InfiniBand port, such as 192.0.2.1:8432
-      --verbose[=true|false]   log refused requests
-      --wire path              the path of an Ethernet port's own end of its cable, a Unix datagram socket
+      --card file                the card's file, or that of a listed device (required)
+      --flash directory          the directory of a network card's flash, which is made if it is not there (required for such a card)
+      --guid guid                the port's GUID, as 02:00:00:03:00:00:71:01, in the place of the file's
+  -h, --help[=true|false]        help for serve
+      --listen address           the operator API's address: unix:/path. Without it there is none
+      --mac address              the port's address, as 02:00:00:00:71:01, in the place of the file's
+      --pci-serial-number guid   a listed device's serial number of PCI Express, as 02:00:00:03:00:00:91:01, in the place of the file's
+      --peer path                the path of the other end, which goes with --wire; the link is up while a program has it
+      --serial-number string     the board's serial number, in the place of the file's
+      --socket path              the path of the function's socket; a virtual one's has .vf1 and so on behind it (required)
+      --switch address           the address of the switch of an InfiniBand port, such as 192.0.2.1:8432
+      --verbose[=true|false]     log refused requests
+      --wire path                the path of an Ethernet port's own end of its cable, a Unix datagram socket
 ```
 
 ## `cuckoo version`

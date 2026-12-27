@@ -11,8 +11,10 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/sineferro/cuckoo/internal/flash"
@@ -22,6 +24,7 @@ import (
 const (
 	ethernet   = " --card ../../examples/connectx-7-ethernet.yaml"
 	infiniBand = " --card ../../examples/connectx-8-infiniband.yaml"
+	listedGPU  = " --card ../../examples/listed-gpu.yaml"
 )
 
 // run does a command line that a signal ends as soon as it serves.
@@ -34,7 +37,9 @@ func run(t *testing.T, args string, stdout, stderr io.Writer) program.Code {
 func TestServe(t *testing.T) {
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "file"), nil, 0o600)
-	at := " --flash " + dir + "/state --socket " + dir + "/socket"
+	os.WriteFile(filepath.Join(dir, "other"), []byte("apiVersion: cuckoo/v0\nkind: Gpu\n"), 0o600)
+	alone := " --socket " + dir + "/socket"
+	at := " --flash " + dir + "/state" + alone
 	const noAddress = "--listen wants the operator API's address: unix:/path"
 	for _, c := range []struct {
 		args   string
@@ -68,6 +73,21 @@ func TestServe(t *testing.T) {
 		{"serve" + ethernet + at + " --listen unix:" + dir + "/socket.vf9", program.Done,
 			`msg="the card is served" name=SIM-CX7-1E version=`},
 		{"serve" + infiniBand + at, program.Done, "the card is served"},
+		{"serve" + ethernet + " --socket " + dir + "/socket", program.Usage, `required flag(s) "flash" not set`},
+		{"serve" + ethernet + at + " --pci-serial-number 02:00:00:00:00:00:00:01", program.Usage,
+			"--pci-serial-number is for a file of the kind ListedDevice"},
+		{"serve --card " + dir + "/file" + at, program.Usage, dir + "/file holds no document"},
+		{"serve --card " + dir + "/other" + at, program.Usage, `/kind: "Gpu", expected Card or ListedDevice`},
+
+		{"serve" + listedGPU, program.Usage, `required flag(s) "socket" not set`},
+		{"serve" + listedGPU + at, program.Usage, "--flash is for a file of the kind Card, and this one is of ListedDevice"},
+		{"serve" + listedGPU + alone + " --wire x --peer y", program.Usage, "--wire is for a file of the kind Card"},
+		{"serve" + listedGPU + alone + " --switch x", program.Usage, "--switch is for a file of the kind Card"},
+		{"serve" + listedGPU + alone + " --mac 02:00:00:00:00:01", program.Usage, "--mac is for a file of the kind Card"},
+		{"serve" + listedGPU + alone + " --guid 02:00:00:00:00:00:00:01", program.Usage, "--guid is for a file of the kind Card"},
+		{"serve" + listedGPU + alone + " --serial-number \u00e9", program.Usage, "listed-gpu.yaml: /unit/serialNumber: wants"},
+		{"serve" + listedGPU + alone + " --listen unix:" + dir + "/socket", program.Usage, "is the path of two sockets"},
+		{"serve" + listedGPU + alone, program.Done, `msg="the card is served" name=SIM-GPU version=`},
 	} {
 		var stdout, stderr bytes.Buffer
 		code := run(t, c.args, &stdout, &stderr)
@@ -159,6 +179,47 @@ func TestReady(t *testing.T) {
 	if err := lines.Decode(&more); err != io.EOF {
 		t.Errorf("it says more: %v, %v", more, err)
 	}
+}
+
+// The options of the unit win over the file, which is read once: it may be a pipe. The API is that of its kind.
+func TestReadyOfAListedDevice(t *testing.T) {
+	dir := t.TempDir()
+	text, err := os.ReadFile("../../examples/listed-gpu.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Mkfifo(dir+"/pipe", 0o600); err != nil {
+		t.Fatal(err)
+	}
+	go os.WriteFile(dir+"/pipe", text, 0)
+	s := &served{t: t, dir: dir, ended: make(chan program.Code, 1)}
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	s.stop = stop
+	out, in := io.Pipe()
+	go func() {
+		s.ended <- program.Run(ctx, commands(), strings.Fields("serve --card "+dir+"/pipe --socket "+dir+"/socket --listen unix:"+
+			dir+"/control --serial-number SIM9 --pci-serial-number 02:00:00:00:00:00:00:09"), in, io.Discard)
+		in.Close()
+	}()
+	var said map[string]any
+	if err := json.NewDecoder(out).Decode(&said); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]any{"functions": []any{dir + "/socket"}, "api": "unix:" + dir + "/control"}
+	if !reflect.DeepEqual(said, want) {
+		t.Errorf("%v", said)
+	}
+	var status struct {
+		Unit     map[string]string
+		Attached bool
+	}
+	s.attach()
+	if s.status(&status); !status.Attached || status.Unit["serialNumber"] != "SIM9" ||
+		status.Unit["pciSerialNumber"] != "02:00:00:00:00:00:00:09" {
+		t.Errorf("%+v", status)
+	}
+	s.ends()
 }
 
 // What is not there is left out, and not empty.

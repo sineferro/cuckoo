@@ -14,7 +14,14 @@ Identities, in the example files:
   firmware versions (x.99.y) and dates. MAC addresses and GUIDs are of the locally administered kind.
 - The vendor and device numbers are the real ones, since drivers and tools go by them.
 
-Behaviour:
+- Of the listed device: its name, serial number, revision, subsystem number (f003), vital product data, and the ranges of memory
+  with their sizes. The numbers of the vendor and the device are the real ones, since tools name it by them.
+
+[The listed device](guides/listed-device.md) as a whole is a stand-in: a real one of the same numbers has something behind its
+memory. That this reads as zeros is our choice, so that it differs from a device which has left the bus. So are the places of its
+capabilities, and that it has no interrupts.
+
+Behaviour of the network card:
 
 - The sizes that the adapter claims. Those that a program meets first are 1024 queues of a kind, but 2048 completion queues and
   63 event queues; 1024 receivers and 1024 tables of up to 256 receive queues; 4096 domains and transport interfaces together; 128

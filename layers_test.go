@@ -21,6 +21,8 @@ const module = "github.com/sineferro/cuckoo/"
 var layers = map[string][]string{
 	"internal/vfiouser":   {},
 	"internal/pci":        {},
+	"internal/pcitext":    {},
+	"internal/state":      {},
 	"internal/gateway":    {},
 	"internal/flash":      {"internal/image"},
 	"internal/image":      {},
@@ -39,20 +41,26 @@ var layers = map[string][]string{
 		"internal/bits", "internal/clock", "internal/image", "internal/infiniband", "internal/offload", "internal/roce",
 		"internal/steering", "internal/transport",
 	},
-	"internal/cardfile":        {"internal/hca", "internal/image", "internal/yamlfile"},
+	"internal/cardfile":        {"internal/hca", "internal/image", "internal/pcitext", "internal/yamlfile"},
 	"internal/registers":       {"internal/flash", "internal/image"},
-	"internal/control":         {"internal/cardfile", "internal/device", "internal/hca", "internal/pci"},
 	"internal/image/imagetest": {"internal/image"}, // for tests
 	"internal/reference":       {},                 // the same
 	"internal/savedtest":       {},                 // and this
 	"e2e/mkimage":              {"internal/image", "internal/image/imagetest"},
 	"internal/device": {
 		"internal/cardfile", "internal/flash", "internal/gateway", "internal/hca", "internal/image", "internal/pci",
-		"internal/registers", "internal/vfiouser",
+		"internal/pcitext", "internal/registers", "internal/state", "internal/vfiouser",
+	},
+	"internal/listed":     {"internal/listedfile", "internal/pci", "internal/pcitext", "internal/state", "internal/vfiouser"},
+	"internal/listedfile": {"internal/pcitext", "internal/yamlfile"},
+	"internal/control": {
+		"internal/cardfile", "internal/device", "internal/hca", "internal/listed", "internal/pci",
+		"internal/pcitext",
 	},
 	"cmd/cuckoo": {
 		"internal/cardfile", "internal/clock", "internal/control", "internal/device", "internal/flash", "internal/hca",
-		"internal/program", "internal/vfiouser", "internal/wire",
+		"internal/listed", "internal/listedfile", "internal/pcitext", "internal/program", "internal/vfiouser",
+		"internal/wire", "internal/yamlfile",
 	},
 	"cmd/cuckoo-pib": {"internal/guest", "internal/program"},
 }

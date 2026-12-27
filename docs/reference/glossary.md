@@ -26,6 +26,7 @@ Words as cuckoo uses them. [names.md](../names.md) has what Linux's driver calls
 | Invented | What was made up, as no public source says it. [The list](../stand-ins.md) |
 | Key | What names a part of the machine's memory for RDMA |
 | Level | Not used here. In roost and tyto it is the version of a controller's firmware, and in flightpath and parliament how far up a switch is in its network |
+| Listed device | A device that a machine lists and that does nothing. [Its guide](../guides/listed-device.md) |
 | Machine | The virtual machine that the card is in. In tyto it is the simulated server |
 | MAD | A management datagram of InfiniBand |
 | Operator API | The calls by which a person or a program looks at the card and breaks it: [the document](operator-api.json) |

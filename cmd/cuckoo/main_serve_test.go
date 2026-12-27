@@ -96,6 +96,15 @@ func (s *served) port() (p struct {
 	Up, Connected bool
 }) {
 	s.t.Helper()
+	var status struct{ Port any }
+	status.Port = &p
+	s.status(&status)
+	return p
+}
+
+// status has the operator API's answer read into a value.
+func (s *served) status(into any) {
+	s.t.Helper()
 	client := http.Client{Transport: &http.Transport{DisableKeepAlives: true,
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 			return new(net.Dialer).DialContext(ctx, "unix", s.dir+"/control")
@@ -105,12 +114,9 @@ func (s *served) port() (p struct {
 		s.t.Fatal(err)
 	}
 	defer a.Body.Close()
-	var status struct{ Port any }
-	status.Port = &p
-	if err := json.NewDecoder(a.Body).Decode(&status); err != nil {
+	if err := json.NewDecoder(a.Body).Decode(into); err != nil {
 		s.t.Fatal(err)
 	}
-	return p
 }
 
 // attach is a machine that has greeted the card, and does no more.
