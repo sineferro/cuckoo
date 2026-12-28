@@ -137,3 +137,66 @@ func TestTheComputersEnd(t *testing.T) {
 	}
 	s.ends()
 }
+
+// A hold is of the server's driver. The computer's own resets do not end it, nor do its machines that come and go, but a new
+// program knows of none.
+func TestAHold(t *testing.T) {
+	const deviceReset, regionWrite, control, bootMode, bootData, key = 13, 10, 0x500, 0x528, 0x2000, 0xca710001
+	dir := t.TempDir()
+	s := serveIn(t, dir, withRshim)
+	first := func() string {
+		t.Helper()
+		a, err := s.operator().Get("http://cuckoo/v0/computer/orders")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer a.Body.Close()
+		b, err := io.ReadAll(a.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.TrimSpace(string(b))
+	}
+	server := s.attachTo("socket.rshim")
+	le := binary.LittleEndian
+	put := func(at, v uint64) {
+		ask(t, server, regionWrite, le.AppendUint64(le.AppendUint32(le.AppendUint32(le.AppendUint64(nil, at), 0), 8), v))
+	}
+	put(bootMode, 0)
+	put(control, key)
+	held := first()
+	if !strings.HasSuffix(held, `,"held":true}`) {
+		t.Fatal(held)
+	}
+	resets := func(when string) {
+		t.Helper()
+		for _, socket := range []string{"socket.port", "socket.server"} {
+			for range 2 {
+				computer := s.attachTo(socket)
+				ask(t, computer, deviceReset, nil)
+				computer.Close()
+			}
+		}
+		if is := first(); is != held {
+			t.Errorf("%s: %s, and before %s", when, is, held)
+		}
+	}
+	resets("in a stream")
+	for range 3 {
+		put(bootData, 0) // which begins no image
+	}
+	var status struct {
+		Computer struct{ Rshim struct{ Refused string } }
+	}
+	if s.status(&status); status.Computer.Rshim.Refused == "" {
+		t.Error("the stream is not refused")
+	}
+	resets("after a broken one")
+	s.ends()
+
+	s = serveIn(t, dir, withRshim)
+	if is := first(); strings.Contains(is, "held") {
+		t.Error("a new program:", is)
+	}
+	s.ends()
+}

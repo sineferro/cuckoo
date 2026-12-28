@@ -147,6 +147,10 @@ before answers at once. The first answer has `"held":true` as well if the comput
 stream has not come yet or was refused, or because nobody has read both files of a `boot` to the end: then hold it, as with
 `hold`. Whoever begins to ask between a `boot` and its files so loses that start, and the image has to be pushed again.
 
+A hold is the server's doing, and outlasts all resets of the computer that are not: one by its own BMC, by its system, or a new
+start of its machine. Only the next `boot` or `reset` ends it. Until then the first answer has `held`, while a stream runs and
+after it broke.
+
 A file that is on its way when another order comes is cut off before its end, and what came of it is of no use.
 
 A stream that is damaged, that is cut off or that has no kernel gives no order, and the computer waits on. The reason is in
@@ -159,8 +163,8 @@ gets the order `reset`, and a stream is lost even if it was whole.
 A snapshot of the server keeps its driver at work, but has nothing of what was pushed. A stream that was on its way is refused,
 and so is a whole one of which nobody had read both files to the end. The order is `hold` once more, as it is where the computer
 was held already. If the same cuckoo goes on with the snapshot, an order `reset` comes just before it, for the new machine's
-power. A cuckoo that is started again without a snapshot knows nothing of the time before: nobody is told that a computer was
-held, or had yet to start from what was pushed. Reset it then.
+power. A cuckoo that is started again without a snapshot has no hold, whatever was before, and its first answer says so: it is
+without `held`. Whoever has the computer's machine may take that for the end of the hold, and reset a computer that still waits.
 
 ## The mode
 

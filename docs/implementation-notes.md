@@ -36,6 +36,16 @@ which another signal does not yet cut the clean-up short.
 **Trap.** The worker looks at the time between any two turns, since its work has no end while a driver asks for it faster than it
 is done.
 
+## The end under a machine
+
+**Guarantee.** A program that ends by a signal has each machine see an end of file at its socket, and never a reset.
+
+**How.** The message in work is done and answered. Then the server shuts its half of the connection, and reads on without doing
+any of it, until the client goes or a second is over. The program waits for this at all sockets.
+
+**Trap.** The kernel resets a connection that is closed with something unread, and a driver at work always has something on its
+way. QEMU 11.2.0 aborts on a reset. It takes an end of file, but keeps its socket open, so the second is mostly used up.
+
 ## The cable
 
 **Guarantee.** A peer that has stopped does not stop the card. The first frame that it does not take is waited for, and those

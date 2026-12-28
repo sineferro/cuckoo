@@ -19,7 +19,7 @@ const module = "github.com/sineferro/cuckoo/"
 
 // layers has what each package may import of this module, from the lowest up.
 var layers = map[string][]string{
-	"internal/vfiouser":   {},
+	"internal/vfiouser":   {"internal/clock"},
 	"internal/pci":        {},
 	"internal/pcitext":    {},
 	"internal/state":      {},

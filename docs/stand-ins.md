@@ -84,6 +84,7 @@ Behaviour of the network card:
     boot ROM may well stop there, and the driver would wait for five minutes.
   - That the boot ROM takes the images of version 2, or of the highest below. The tool that makes streams speaks of a chip's
     version, and does not say which chip has which.
+  - That a computer which is held stays so over a reset that is not the server's, such as one by its BMC.
   - That a computer whose stream is refused waits until its next reset or loss of power, and that a stream without a kernel is
     refused.
   - All that a real computer's firmware does with a stream: it is passed over, and the kernel starts from the images. That the

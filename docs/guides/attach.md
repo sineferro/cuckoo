@@ -119,6 +119,13 @@ the sockets of as many.
 - **Power.** The card has power while a machine is attached to it. Unplugging it, ending QEMU or killing the server is a
   loss of power; the next machine finds it cold-started. A reboot of the guest is a warm reset. New settings and firmware
   are used after a cold start, or after a warm reset if a tool asked for that, which `mstconfig` and `mstflint` do.
+- **The end of cuckoo under a machine that runs** is a loss of the card for its guest, which runs on: reads give all ones,
+  writes are lost, and mlx5 says `PCI slot is unavailable`. An access that was on its way holds the whole guest up until QEMU
+  gives it up, after 5 s. A new cuckoo at the same sockets does not bring the card back: take the device out of the machine
+  and put it in again (`device_del` and `device_add`), or start QEMU again. All this is of an end by Ctrl-C, SIGTERM or
+  SIGHUP, which cuckoo puts off for a second so that QEMU sees it. If cuckoo is killed, or crashes, QEMU finds a reset
+  connection instead where its driver was at work. QEMU 11.2.0 aborts on that, and the guest is lost. To outlast it takes a
+  QEMU that does not take a reset connection for a programming error.
 - **Virtual functions.** Each has a socket of its own, `cuckoo.sock.vf1` and so on, for as many as the card could ever
   have. [QEMU has to be given them](#qemu) at its start, and shows the SR-IOV capability only then.
   In the switch between them, the physical function's driver sets the rules (`ip link set ... vf ...`), which takes a kernel

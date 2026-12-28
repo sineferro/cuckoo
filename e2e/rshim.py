@@ -18,9 +18,11 @@ class Server(Lab):
 
     def devices(self):
         return [*super().devices(), "-device", "pcie-root-port,id=slot1,chassis=2,slot=2,addr=0x7,x-speed=32,x-width=16",
-                "-device", json.dumps({"driver": "vfio-user-pci", "id": "rshim", "bus": "slot1", "enable-migration": "on",
-                                       "socket": {"type": "unix", "path": self.dir + "/card.sock.rshim"}}),
-                "-device", "virtio-serial-pci,id=ports,addr=0x8"]
+                "-device", json.dumps(self.rshim()), "-device", "virtio-serial-pci,id=ports,addr=0x8"]
+
+    def rshim(self):
+        return {"driver": "vfio-user-pci", "id": "rshim", "bus": "slot1", "enable-migration": "on",
+                "socket": {"type": "unix", "path": self.dir + "/card.sock.rshim"}}
 
     def misc(self, level=0):
         return self.out(f"echo DISPLAY_LEVEL {level} > {DEV}/misc && cat {DEV}/misc")
@@ -258,3 +260,24 @@ with Server(int(sys.argv[1]) if len(sys.argv) > 1 else 22391, card=CARD_FILE) as
     l.push(good, "good")
     assert l.order(third + 3)["order"] == "boot"
     print("ok a loss of power in a push, which the driver gets over, and the next", flush=True)
+
+    before = l.out("cat /proc/sys/kernel/random/boot_id")
+    l.out(f"systemd-run -q --unit=end sh -c 'cat /root/good /root/good /root/good > {DEV}/boot'")
+    until(lambda: (r := l.status()["computer"]["rshim"])["pushing"] and r["pushedBytes"] > 100000, 30, "the push")
+    stop(l.server)
+    assert l.server.returncode == 0, l.server.returncode
+    until(lambda: l.run("true", check=False)[0] == 0, 30, "the guest")  # which stands still while QEMU waits for an answer
+    l.serve()
+    for name in ("rshim", "card0"):
+        l.qmp("device_del", id=name)
+        l.qmp.wait(("DEVICE_DELETED", name))
+    l.qmp("device_add", **l.device())
+    l.qmp("device_add", **l.rshim())
+    l.out("systemctl restart rshim")
+    attached(l)
+    assert not l.last()[1], "a new program knows of a hold"
+    number, _ = l.last()
+    l.push(good, "good")
+    assert l.order(number + 1)["order"] == "boot"
+    assert l.out("cat /proc/sys/kernel/random/boot_id") == before
+    print("ok the card's end in a push, which the server outlasts, and a new one in its place", flush=True)

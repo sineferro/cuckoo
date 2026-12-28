@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -334,6 +335,7 @@ func attend(ctx context.Context, o options, name string, is ready, functions []v
 		defer endOf()
 		go func() { end(operate(l)) }()
 	}
+	listeners := make([]*net.UnixListener, len(functions))
 	// The physical function comes last, so that who sees its socket can attach any.
 	for n := len(functions) - 1; n >= 0; n-- {
 		l, endOf, err := listen(sockets[n])
@@ -341,7 +343,17 @@ func attend(ctx context.Context, o options, name string, is ready, functions []v
 			return err
 		}
 		defer endOf()
-		go func() { end(vfiouser.Serve(l, functions[n], log.With("function", n))) }()
+		listeners[n] = l
+	}
+	serving, stop := context.WithCancel(ctx)
+	var machines sync.WaitGroup
+	defer func() { stop(); machines.Wait() }() // as a process that is gone has reset the sockets of its machines
+	for n, l := range listeners {
+		machines.Go(func() {
+			if err := vfiouser.Serve(serving, l, functions[n], log.With("function", n)); err != nil {
+				end(err)
+			}
+		})
 	}
 	log.Info("the card is served", "name", name, "version", program.Version())
 	tell(is)

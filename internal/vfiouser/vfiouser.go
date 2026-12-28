@@ -5,13 +5,19 @@
 package vfiouser
 
 import (
+	"context"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
+	"os"
 	"syscall"
+	"time"
+
+	"github.com/sineferro/cuckoo/internal/clock"
 )
 
 // Bounds on what a client can ask for.
@@ -24,6 +30,10 @@ const (
 	maxMaps     = 1024
 	maxVectors  = 2048
 )
+
+// leaveIn is how long a client gets at the end: to take the answer in work, and then to come to the end of what it is sent. QEMU
+// keeps its socket open after that, so that this is also how long the end takes while a machine runs.
+var leaveIn = time.Second
 
 // The regions of a function, by their VFIO index. A BAR has its own number.
 const (
@@ -104,6 +114,7 @@ func (m *message) closeFDs() {
 var (
 	errFrame   = errors.New("a message that is no vfio-user")
 	errVersion = errors.New("a client of another major version")
+	errEnd     = errors.New("the server ends")
 )
 
 // receive reads one message, and never more, as descriptors belong to the bytes that they came with.
@@ -174,15 +185,21 @@ func reply(c *net.UnixConn, m message, body []byte, errno syscall.Errno) error {
 	return err
 }
 
-// Serve answers the clients of a socket, one after the other: a second waits until the first has gone.
-func Serve(l *net.UnixListener, d Device, log *slog.Logger) error {
+// Serve answers the clients of a socket, one after the other: a second waits until the first has gone. Once the context ends it
+// takes leave of the client that it has, and gives no error.
+func Serve(ctx context.Context, l *net.UnixListener, d Device, log *slog.Logger) error {
+	stop := context.AfterFunc(ctx, func() { _ = l.SetDeadline(clock.In(0)) })
+	defer stop()
 	for {
 		c, err := l.AcceptUnix()
+		if errors.Is(err, os.ErrDeadlineExceeded) {
+			return nil
+		}
 		if err != nil {
 			return err
 		}
 		log.Info("client attached")
-		err = serveClient(c, d, log)
+		err = serveClient(ctx, c, d, log)
 		log.Info("client gone", "why", err)
 	}
 }
@@ -197,14 +214,23 @@ type session struct {
 	out, in []byte
 }
 
-func serveClient(c *net.UnixConn, d Device, log *slog.Logger) error {
+func serveClient(ctx context.Context, c *net.UnixConn, d Device, log *slog.Logger) error {
 	defer c.Close()
+	stop := context.AfterFunc(ctx, func() {
+		_ = c.SetReadDeadline(clock.In(0))
+		_ = c.SetWriteDeadline(clock.In(leaveIn))
+	})
+	defer stop()
 	s := &session{device: d, host: &Host{vectors: map[uint32]int{}}, log: log, state: stateRunning}
 	d.Attach(s.host)
 	defer s.host.close()
 	defer d.Detach()
 	for {
 		m, err := receive(c)
+		if errors.Is(err, os.ErrDeadlineExceeded) {
+			leave(c)
+			return errEnd
+		}
 		if err != nil {
 			return err
 		}
@@ -227,6 +253,14 @@ func serveClient(c *net.UnixConn, d Device, log *slog.Logger) error {
 			return err
 		}
 	}
+}
+
+// leave has a client see an end of file. If something that it sent is unread when the socket is closed, its next read fails with
+// a reset instead, and QEMU aborts on that.
+func leave(c *net.UnixConn) {
+	_ = c.CloseWrite()
+	_ = c.SetReadDeadline(clock.In(leaveIn))
+	_, _ = io.Copy(io.Discard, c) // which ends by the deadline, or as the client has gone
 }
 
 func (s *session) handle(m *message) ([]byte, syscall.Errno, error) {

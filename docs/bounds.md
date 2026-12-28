@@ -17,6 +17,7 @@ Package `vfiouser`. A message over its limit has the client cut off. A request o
 | Data in one access | 64 KiB, inside of its region | `vfiouser.MaxTransfer` | EINVAL |
 | Pieces of the machine's memory | 1024, which do not overlap | `vfiouser.maxMaps` | ENOSPC, and EEXIST for an overlap |
 | Interrupts of a function | 2048 of any device; the card has 64 | `vfiouser.maxVectors`, `device.vectors` | EINVAL |
+| Time for a client at the end of the program, to take its last answer and then to see the end | 1 s for each | `vfiouser.leaveIn` | It is cut off |
 | A saved function, each way | 256 MiB | `vfiouser.MaxState` | EFBIG, and EIO where it is to be saved |
 
 A piece of memory has to lie inside of its file. Where a page of it cannot be had later, as the file has shrunk or the computer
