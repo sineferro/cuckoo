@@ -5,7 +5,8 @@ over vfio-user. The computer that runs QEMU needs no driver, no kernel module an
 demand.
 
 The cards are network cards of the ConnectX family. Linux's own unmodified driver works with them, over Ethernet, with virtual
-functions, or over InfiniBand. They support RDMA, and work with firmware tools such as `mstflint`.
+functions, or over InfiniBand. They support RDMA, and work with firmware tools such as `mstflint`. There is a BlueField-3 too,
+whose own computer is a second virtual machine. The server resets and starts that by the open driver `rshim`.
 
 There is a second kind, [the listed device](docs/guides/listed-device.md): one that the machine lists and that does nothing. Its
 example is a GPU, for software that takes stock of a server's hardware. No driver works on it.

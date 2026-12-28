@@ -11,6 +11,9 @@ How data goes through the card beside QEMU. [Architecture](architecture.md) has 
   the goroutine of a call of the operator API in the same way.
 - **For the cable two goroutines**: one takes frames in, and one sends.
 
+- **The function rshim** has a goroutine that serves its socket, one for what comes from the computer's network and for the end of
+  a stream, and one each for the console and the log. Its frames go past the adapter, over a cable of their own.
+
 ## A frame that leaves
 
 1. The driver writes a request into a send queue in its own memory, and rings a doorbell in the BAR.

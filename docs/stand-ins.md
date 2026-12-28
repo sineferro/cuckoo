@@ -1,8 +1,9 @@
 # Stand-ins: what is invented
 
 What is assumed where nobody has shown what a real card does. Facts can be found in the public headers of Linux's mlx5 driver and
-InfiniBand, the sources of `rdma_rxe`, rdma-core, mstflint and pib, and the PCI Express and vfio-user specifications
-([names.md](names.md) names the files). Where they are silent, or a real value would be someone's own, something was made up.
+InfiniBand, the sources of `rdma_rxe`, rdma-core, mstflint, pib, the driver rshim and bfscripts, and the PCI Express and
+vfio-user specifications ([names.md](names.md) names the files). Where they are silent, or a real value would be
+someone's own, something was made up.
 
 This page has what we know to be made up of the card beside QEMU, but not every size: [abilities.go](../internal/hca/abilities.go)
 has all that the card tells its driver, and [bounds.md](bounds.md) the limits. [guest.md](guides/guest.md) is about the cards in

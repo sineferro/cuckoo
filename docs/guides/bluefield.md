@@ -213,8 +213,10 @@ another chip is refused.
 
 ## Who depends on whom
 
-- **Neither machine resets the other.** The server can be rebooted, or its power taken, and the computer's functions go on. It is
-  the same the other way. `card/power-cycle` takes the power of all functions, and both drivers find that out.
+- **Neither machine takes the other with it.** The server can be rebooted, or its power taken, and the computer's functions go
+  on. It is the same the other way. Only by [rshim](#reach-it-from-the-server) does the server reset the computer, and a computer
+  that is held gets the order `reset` when a machine of the server starts with that function. `card/power-cycle` takes the power
+  of all functions, and both drivers find that out.
 - **The server's link is up while a machine has the computer's function at it.** It stays up while that machine is rebooted
   or hangs, though nothing passes then. It goes down when the machine goes. The computer's link to the server is
   up in the same way.

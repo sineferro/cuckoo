@@ -67,9 +67,10 @@ for. [What to know](guides/attach.md#what-to-know) says what that means for a ma
 ## What it is made from
 
 The card is made from public facts. They can be found in the headers of Linux's driver and of its InfiniBand, in its RoCE in
-software (`rdma_rxe`), in the sources of rdma-core, mstflint and pib, and in the specifications of PCI Express and vfio-user:
-[names.md](names.md) names the files. It has been run with that driver and those tools in virtual machines, and never been
-compared with a real card. It holds no firmware of anyone's. What had to be made up is listed in [stand-ins.md](stand-ins.md).
+software (`rdma_rxe`), in the sources of rdma-core, mstflint, pib, the driver rshim and bfscripts, and in the specifications of
+PCI Express and vfio-user: [names.md](names.md) names the files. It has been run with those drivers and tools in virtual
+machines, and never been compared with a real card. It holds no firmware of anyone's. What had to be made up is listed in
+[stand-ins.md](stand-ins.md).
 
 **What the card lacks it does not claim** to the driver, which asks a card what it can do.
 [What comes next](next.md) lists what is not there.
