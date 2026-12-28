@@ -12,6 +12,8 @@ one for a second machine, or one is given as the argument. The environment has:
   the module `rdma_rxe`, and `ucx.py` OpenMPI and UCX's programs. It is not written to.
   `listed.py` needs lshw, and a kernel with nouveau: Debian's cloud kernels have it not.
   `dpu.py` needs nftables.
+  `rshim.py` needs cpio, the modules `cuse` and `tun`, and Debian's package `rshim`. If the disk has not got that, `DEB` can be
+  the package's file: the script installs it into the machine, which gets what that needs from Debian, and leaves the disk alone.
   `virtual.py` needs a kernel with `CONFIG_MLX5_ESWITCH`: Debian's cloud kernels have it not.
 - `KEY`: an ssh key with which root may log in there.
 
@@ -30,6 +32,7 @@ it.
 | `infiniband.py` | the ConnectX-8 example, whose port has no switch there |
 | `bluefield.py` | the example of a BlueField-3's network controller: the driver knows it and has a port, a virtual function |
 | `dpu.py` | a BlueField-3 with a computer of its own, a second machine: nothing passes by itself, a bridge, a rule, a snapshot of both, hung, rebooted and gone, NIC mode and back |
+| `rshim.py` | the server's way to that computer, under the open driver rshim: the console, a network, a push, a broken one, a reset, a snapshot, and one in a push |
 | `lifetimes.py` | unplugged and plugged in five times, a function reset, two virtual functions and a snapshot with them |
 | `faults.py` | one fault of each kind |
 | `snapshots.py` | ten snapshots in a chain while settings are written and read |

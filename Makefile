@@ -112,6 +112,7 @@ e2e: bin
 	python3 e2e/listed.py
 	python3 e2e/bluefield.py
 	python3 e2e/dpu.py
+	python3 e2e/rshim.py
 	python3 e2e/lifetimes.py
 	python3 e2e/faults.py
 	python3 e2e/snapshots.py

@@ -1,0 +1,186 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+"""The function rshim of a BlueField-3 under the open driver: the console, the network and the boot of the card's own computer. The
+script stands in for that computer. DEB may be Debian's package of the driver, for a disk that has it not."""
+import binascii
+import struct
+
+from lab import *
+
+CARD_FILE = HERE + "/../examples/bluefield-3-rshim.yaml"
+DEV = "/dev/rshim0"
+ARGUMENTS = "console=hvc0 quiet"
+CONFIG = "NAME='of the push'\n"
+
+
+class Server(Lab):
+    """The server, with the function in a slot of its own, as QEMU has it."""
+
+    def devices(self):
+        return [*super().devices(), "-device", "pcie-root-port,id=slot1,chassis=2,slot=2,addr=0x7,x-speed=32,x-width=16",
+                "-device", json.dumps({"driver": "vfio-user-pci", "id": "rshim", "bus": "slot1", "enable-migration": "on",
+                                       "socket": {"type": "unix", "path": self.dir + "/card.sock.rshim"}})]
+
+    def misc(self, level=0):
+        return self.out(f"echo DISPLAY_LEVEL {level} > {DEV}/misc && cat {DEV}/misc")
+
+    def order(self, after, wait="20s"):
+        text = self.ask("GET", f"computer/orders?after={after}&wait={wait}")
+        return json.loads(text) if text else None
+
+    def last(self):
+        return json.loads(self.ask("GET", "computer/orders"))["number"]
+
+    def push(self, stream, name):
+        with open(f"{self.dir}/{name}", "wb") as f:
+            f.write(stream)
+        self.put(f"{self.dir}/{name}", f"/root/{name}")
+        start = time.monotonic()
+        self.out(f"cat /root/{name} > {DEV}/boot", timeout=600)
+        return time.monotonic() - start
+
+
+class Console:
+    """The computer's end of the console. What comes is kept."""
+
+    def __init__(self, path):
+        self.sock = socket.socket(socket.AF_UNIX)
+        self.sock.connect(path)
+        self.came = b""
+        threading.Thread(target=self.read, daemon=True).start()
+
+    def read(self):
+        while piece := self.sock.recv(4096):
+            self.came += piece
+
+
+class Peer:
+    """The computer's end of the network, which is 192.168.100.2 and answers questions for that address and pings."""
+
+    MAC = bytes.fromhex("020000000002")
+    IP = bytes((192, 168, 100, 2))
+
+    def __init__(self, base):
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+        self.sock.bind(base + ".net-peer")
+        self.to = base + ".net"
+        threading.Thread(target=self.serve, daemon=True).start()
+
+    def serve(self):
+        while True:
+            f = self.sock.recv(1 << 14)
+            if answer := self.arp(f) or self.icmp(f):
+                try:
+                    self.sock.sendto(f[6:12] + self.MAC + answer, self.to)
+                except OSError:  # the program is between two starts
+                    pass
+
+    def arp(self, f):
+        if f[12:14] == b"\x08\x06" and f[20:22] == b"\0\1" and f[38:42] == self.IP:
+            return f[12:20] + b"\0\2" + self.MAC + self.IP + f[22:32]
+
+    def icmp(self, f):
+        if f[12:14] == b"\x08\x00" and f[14] == 0x45 and f[23] == 1 and f[30:34] == self.IP and f[34] == 8:
+            check = struct.unpack(">H", f[36:38])[0] + 0x800  # that of an answer, whose type is 0
+            return f[12:26] + self.IP + f[26:30] + b"\0\0" + struct.pack(">H", (check & 0xffff) + (check >> 16)) + f[38:]
+
+
+def stream(images, config=""):
+    """A boot stream: images with their heads, and the text of a bf.cfg."""
+    b = b""
+    for n, (number, data) in enumerate(images):
+        follow = sum(1 << i for i, _ in images[n + 1:])
+        data += bytes(-len(data) % 8)
+        length = len(images[n][1])
+        b += struct.pack("<QII", 0x13026642 | 1 << 32 | 2 << 36 | 3 << 52 | number << 56, length, binascii.crc32(data))
+        b += struct.pack("<Q", follow) + data
+    return b + config.encode()
+
+
+def attached(l):
+    until(lambda: l.run(f"test -e {DEV}/misc", check=False)[0] == 0, 30, DEV)
+
+
+def pings(l):
+    l.out("ip addr replace 192.168.100.1/30 dev tmfifo_net0; ip link set tmfifo_net0 up")
+    until(lambda: l.run("ping -c 1 -W 1 192.168.100.2", check=False)[0] == 0, 20, "an answer")
+    return has(l.out("ping -c 20 -i 0.05 -s 1400 192.168.100.2"), " 0% packet loss")
+
+
+with Server(int(sys.argv[1]) if len(sys.argv) > 1 else 22391, card=CARD_FILE) as l:
+    l.start()
+    base = l.dir + "/card.sock"
+    has(l.out("lspci -nn -s 02:00.0"), r"\[0801\]: .*\[15b3:c2d4\]")
+    if deb := os.environ.get("DEB"):
+        l.put(deb, "/root/rshim.deb")
+        l.out("apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq /root/rshim.deb", timeout=600)
+    l.out("modprobe -a cuse tun && systemctl restart rshim")
+    attached(l)
+    has(l.misc(1), r"BOOT_MODE +1 ", r"DEV_INFO +BlueField-3\(", "OPN_STR +SIM-BF3-1R", r"UP_TIME +\d+\(s\)")
+    assert l.status()["computer"]["rshim"]["attached"]
+    print("ok the driver has it as", DEV, flush=True)
+
+    c, peer = Console(base + ".console"), Peer(base)
+    l.out(f"systemd-run -q --unit=line sh -c 'exec 3<>{DEV}/console; echo from the server >&3; head -n 1 <&3 > /root/line'")
+    until(lambda: b"from the server\n" in c.came, 20, "the server's line")  # with which it has the console open
+    c.sock.sendall(b"a line of the computer\n")
+    until(lambda: l.out("cat /root/line") == "a line of the computer\n", 20, "the computer's line")
+    print("ok text on the console, both ways", flush=True)
+    pings(l)
+    print("ok pings over tmfifo_net0", flush=True)
+
+    kernel, initramfs = os.urandom(300001), os.urandom(500003)
+    good = stream([(1, b"firmware"), (59, ARGUMENTS.encode()), (62, kernel), (63, initramfs)], CONFIG)
+    number = l.last()
+    assert l.order(number, "1s") is None
+    heard = []
+    asks = threading.Thread(target=lambda: heard.append(l.order(number)))
+    asks.start()
+    took = l.push(good, "good")
+    asks.join()
+    assert heard == [{"number": number + 1, "order": "hold"}], heard
+    boot = l.order(number + 1)
+    assert boot == {"number": number + 2, "order": "boot", "arguments": ARGUMENTS}, boot
+    file = lambda name: l.ask("GET", f"computer/boot/{name}?number={boot['number']}")
+    assert file("kernel") == kernel, "another kernel"
+    got = file("initramfs")
+    assert got.startswith(initramfs + bytes(1) + b"070701"), "another initramfs"
+    with open(l.dir + "/bf.cpio", "wb") as f:
+        f.write(got[len(initramfs) + 1:])
+    l.put(l.dir + "/bf.cpio", "/root/bf.cpio")
+    assert l.out("cpio -i --quiet --to-stdout etc/bf.cfg < /root/bf.cpio") == CONFIG
+    has(l.misc(2), r"INFO\[MISC\]: the stream is whole")
+    print(f"ok a push: hold, then boot with both files and a bf.cfg ({len(good) / took / 1e6:.2f} MB/s with the reset)", flush=True)
+
+    l.push(good[:-400000] + bytes(8) + good[-400000 + 8:], "broken")
+    until(lambda: not l.status()["computer"]["rshim"]["pushing"], 10, "the end of it")
+    assert l.order(boot["number"]) == {"number": number + 3, "order": "hold"} and l.order(number + 3, "2s") is None
+    has(l.status()["computer"]["rshim"]["refused"], "checksum")
+    has(l.misc(2), r"ERR\[MISC\]: the stream is refused: .*checksum")
+    print("ok a broken one: hold, and the reason", flush=True)
+
+    l.out(f"echo SW_RESET 1 > {DEV}/misc")
+    assert l.order(number + 3) == {"number": number + 4, "order": "reset"}
+    print("ok a reset from the disk", flush=True)
+
+    before = l.out("pidof rshim")
+    l.snapshot()
+    until(lambda: l.status()["computer"]["rshim"]["attached"], 10, "the machine")
+    c = Console(base + ".console")
+    pings(l)
+    has(l.misc(1), "OPN_STR +SIM-BF3-1R")
+    assert l.out("pidof rshim") == before and l.last() == 0, "the driver has started again, or there is an order"
+    print("ok a snapshot, over which the driver goes on", flush=True)
+
+    l.out(f"systemd-run -q --unit=push sh -c 'cat /root/good /root/good /root/good > {DEV}/boot'")
+    until(lambda: l.status()["computer"]["rshim"]["pushedBytes"] > 100000, 30, "the push")
+    l.snapshot()
+    assert l.order(0) == {"number": 1, "order": "hold"}
+    has(l.status()["computer"]["rshim"]["refused"], "snapshot")
+    until(lambda: l.run("systemctl is-active push", check=False)[1].strip() != "active", 60, "the driver's end of it")
+    assert l.last() == 1
+    l.push(good, "good")
+    assert l.order(2)["order"] == "boot"
+    print("ok a snapshot in a push, which is refused, and the next", flush=True)
+    odd = complaints(l, "a stream is refused|mlxbf|function=rshim")
+    assert not odd, odd
