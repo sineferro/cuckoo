@@ -4,6 +4,7 @@ package control
 
 import (
 	"bufio"
+	"context"
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
@@ -100,6 +101,8 @@ func TestOrders(t *testing.T) {
 	want("computer/boot/kernel?number=4", 200, kernel)
 	want("computer/boot/initramfs?number=4", 200, "initramfs")
 	want("computer/boot/kernel?number=3", 409, `{"reason":"other-order"}`)
+	b.PowerCycle()
+	want("computer/orders", 200, `{"number":4}`) // as the computer has got both files
 	b.reset(1)
 	want("computer/boot/kernel?number=4", 409, `{"reason":"other-order"}`)
 
@@ -236,13 +239,51 @@ func TestALongFile(t *testing.T) {
 			t.Errorf("%d bytes came", n)
 		}
 		c.Close()
-
-		c, a = ask()
-		io.CopyN(io.Discard, a.Body, 1<<20)
-		b.reset(1)
-		if _, err := io.Copy(io.Discard, a.Body); err == nil {
-			t.Error("a file is whole that another order took away")
-		}
-		c.Close()
 	})
+}
+
+// A file on its way is cut by whatever order comes next, so that whoever takes it hears of that at once.
+func TestAFileOfAnOlderOrder(t *testing.T) {
+	const size = 2 << 20
+	kernel := strings.Repeat("a kernel", size/8)
+	for name, c := range map[string]struct {
+		does  func(b besides)
+		order string
+	}{
+		"hold":            {func(b besides) { b.reset(0) }, rshim.Hold},
+		"reset":           {func(b besides) { b.reset(1) }, rshim.Reset},
+		"boot":            {func(b besides) { b.pushes("another") }, rshim.Boot},
+		"a loss of power": {func(b besides) { b.PowerCycle() }, rshim.Reset},
+		"a snapshot": {func(b besides) {
+			s, err := b.Save()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := b.Load(s); err != nil {
+				t.Fatal(err)
+			}
+		}, rshim.Hold},
+	} {
+		served(t, func(b besides, dial func() net.Conn) {
+			b.pushes(kernel)
+			number, _ := b.Last()
+			conn := dial()
+			fmt.Fprintf(conn, "GET /v0/computer/boot/kernel?number=%d HTTP/1.1\r\nHost: cuckoo\r\n\r\n", number)
+			a, err := http.ReadResponse(bufio.NewReader(conn), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			io.CopyN(io.Discard, a.Body, 1<<20)
+			c.does(b)
+			start := time.Now()
+			more, err := io.Copy(io.Discard, a.Body)
+			if err == nil || more > 64<<10 || time.Since(start) != 0 {
+				t.Errorf("%s: %d bytes more, after %s: %v", name, more, time.Since(start), err)
+			}
+			if o, is := b.Next(context.Background(), number, 0); !is || o.Name != c.order {
+				t.Errorf("%s: %+v", name, o)
+			}
+			conn.Close()
+		})
+	}
 }

@@ -87,11 +87,17 @@ func (d *Device) Close() {
 	d.push, d.files = nil, files{}
 }
 
-// start gives the function its registers as they are with new power. A computer that was waiting for a stream is left waiting.
+// start gives the function and the computer new power. The computer then starts from its disk, for which it needs an order where
+// it is held, or where nobody has got what it was to start from. A driver may still be in the midst of a push.
 func (d *Device) start() {
-	d.abandon("the card's power was gone")
+	if d.push != nil {
+		d.refuse("the card's power was gone")
+	}
+	if d.waits() {
+		d.give(Reset, "")
+	}
 	d.newSpace()
-	d.registers = registers{Boot: bootDisk}
+	d.registers = registers{Boot: bootDisk, Spills: d.Spills}
 	d.started = d.Clock.Now()
 	d.empty()
 }
@@ -215,6 +221,7 @@ func (d *Device) Detach() {
 	defer d.mu.Unlock()
 	d.stopped = false
 	d.abandon("the server's machine has gone")
+	d.Spills = false // as its driver has gone too
 }
 
 // Attached tells whether a machine has the function. It waits for nobody.
@@ -244,6 +251,7 @@ func (d *Device) PowerCycle() {
 func (d *Device) FallOff() {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	d.abandon("the card fell off the bus")
 	d.off = true
 }
 
@@ -272,7 +280,7 @@ func (d *Device) Status() Status {
 
 // stateVersion changes with the form of what is saved, to which TestSavedForm holds it, and with its meaning, which no test sees,
 // as where a capability moves in the configuration space.
-const stateVersion = 1
+const stateVersion = 2
 
 type saved struct {
 	Space        [pci.Size]byte
@@ -281,22 +289,24 @@ type saved struct {
 	Registers    registers
 	Up           time.Duration
 	In, Out      []byte
-	Held         bool // the computer
-	Waits        bool // for a stream, or the rest of it
+	Held         bool // the computer, or nobody has got yet what it is to start from
+	Lost         bool // with this program: a stream on its way, or the files of one
 }
 
 // Save implements [vfiouser.Device].
 func (d *Device) Save() ([]byte, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	r := d.registers
+	r.Spills = r.Spills || d.push != nil && !d.push.closed
 	return state.Encode(stateVersion, saved{
-		Space: d.space.Bytes, Speed: d.speed, Width: d.width, Off: d.off, Registers: d.registers,
-		Up: d.Clock.Now() - d.started, In: d.in.Partial(), Out: d.out, Held: d.held(), Waits: d.push != nil,
+		Space: d.space.Bytes, Speed: d.speed, Width: d.width, Off: d.off, Registers: r,
+		Up: d.Clock.Now() - d.started, In: d.in.Partial(), Out: d.out, Held: d.waits(), Lost: d.push != nil || len(d.untaken) > 0,
 	})
 }
 
-// Load implements [vfiouser.Device]. The files of a stream are not saved, so that one that was on its way has no end. The
-// computer is held then, as it was.
+// Load implements [vfiouser.Device]. The files of a stream are not saved, so that one that was on its way has no end, and one
+// that was whole is lost unless it was taken before. The computer is held then, as it was.
 func (d *Device) Load(b []byte) error {
 	var s saved
 	if err := state.Decode(b, stateVersion, &s); err != nil {
@@ -323,7 +333,7 @@ func (d *Device) Load(b []byte) error {
 	d.started = d.Clock.Now() - s.Up
 	if s.Held {
 		d.give(Hold, "")
-		if s.Waits {
+		if s.Lost {
 			d.refuse("it was on its way when the server was saved, and is not in the snapshot")
 		}
 	}

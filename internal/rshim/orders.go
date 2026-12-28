@@ -8,6 +8,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"slices"
 	"time"
 
 	"github.com/sineferro/cuckoo/internal/bootstream"
@@ -31,6 +32,7 @@ type Order struct {
 type orders struct {
 	order   Order
 	files   files         // of the order, if it is Boot
+	untaken []string      // those of them that nobody has got to the end
 	changed chan struct{} // closed when another order comes
 	pushed  uint64
 	refused string
@@ -68,7 +70,7 @@ const lastWordIn = time.Second
 // give is another order, with which the files of the one before are gone.
 func (d *Device) give(name, arguments string) {
 	d.files.close()
-	d.files = files{}
+	d.files, d.untaken = files{}, nil
 	d.order = Order{d.order.Number + 1, name, arguments}
 	close(d.changed)
 	d.changed = make(chan struct{})
@@ -81,6 +83,7 @@ func (d *Device) resetComputer() {
 	d.push, d.pushed, d.refused = nil, 0, ""
 	d.empty()
 	d.Fifo, d.Spills, d.LogIndex, d.Said = nil, false, 0, nil
+	d.started = d.Clock.Now()
 	if d.Boot != bootStream {
 		d.give(Reset, "")
 		return
@@ -166,7 +169,7 @@ func (d *Device) finish() {
 	f := d.push.files
 	d.push = nil
 	d.give(Boot, arguments)
-	d.files = f
+	d.files, d.untaken = f, []string{Kernel, Initramfs}
 	d.say(info, "the stream is whole")
 }
 
@@ -175,14 +178,16 @@ func (d *Device) fail(err error) {
 	why := err.Error()
 	if _, is := errors.AsType[*fs.PathError](err); is {
 		d.Log.Error("a stream cannot be kept", "error", err)
-		why = "the computer that the card runs on has no room for it"
+		why = "the computer that the card runs on cannot keep it"
 	}
 	d.refuse(why)
 }
 
 // refuse ends a stream that comes to nothing. The computer stays held.
 func (d *Device) refuse(why string) {
-	d.Spills = d.push == nil || !d.push.closed
+	if d.push != nil { // else a snapshot says it
+		d.Spills = !d.push.closed
+	}
 	d.push.close()
 	d.push, d.refused = nil, why
 	d.Log.Warn("a stream is refused, and the card's own computer is held until its next reset", "why", why)
@@ -209,6 +214,9 @@ func (d *Device) Last() (number uint64, held bool) {
 
 // held tells whether the computer waits for a stream, or for a reset after one that was refused.
 func (d *Device) held() bool { return d.order.Name == Hold }
+
+// waits tells of a computer that is held, or has an order to start of which nobody has got the files.
+func (d *Device) waits() bool { return d.held() || len(d.untaken) > 0 }
 
 // Next waits for the last order to be another than that of a number, and gives it. To a number from before this start of the
 // program it gives one without a name if there was no order since.
@@ -237,8 +245,26 @@ const (
 	Initramfs = "initramfs"
 )
 
-// File gives a file of the order Boot with a number, or false if that is not the last order. It ends early if another comes.
-func (d *Device) File(number uint64, name string) (*io.SectionReader, bool) {
+// File is one of these on its way to whoever asked. It ends early, with an error, if another order comes.
+type File struct {
+	from  *io.SectionReader
+	taken func()
+}
+
+// Size is all of it, in bytes.
+func (f *File) Size() int64 { return f.from.Size() }
+
+// Read implements [io.Reader].
+func (f *File) Read(p []byte) (int, error) {
+	n, err := f.from.Read(p)
+	if at, _ := f.from.Seek(0, io.SeekCurrent); at == f.Size() {
+		f.taken()
+	}
+	return n, err
+}
+
+// File gives a file of the order Boot with a number, or false if that is not the last order.
+func (d *Device) File(number uint64, name string) (*File, bool) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	f := d.files.kernel
@@ -253,5 +279,14 @@ func (d *Device) File(number uint64, name string) (*io.SectionReader, bool) {
 		d.Log.Error("a file of a stream cannot be read", "error", err)
 		return nil, false
 	}
-	return io.NewSectionReader(f, 0, is.Size()), true
+	return &File{io.NewSectionReader(f, 0, is.Size()), func() { d.taken(number, name) }}, true
+}
+
+// taken is the end of a file that was asked for.
+func (d *Device) taken(number uint64, name string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if number == d.order.Number {
+		d.untaken = slices.DeleteFunc(d.untaken, func(other string) bool { return other == name })
+	}
 }

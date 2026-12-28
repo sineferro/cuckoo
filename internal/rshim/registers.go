@@ -29,7 +29,6 @@ const (
 	toServer     = 0x5000
 	toComputerIs = 0x6000 // how many words wait there
 	toServerIs   = 0x6100
-	watchdog     = 0x40000
 	partNumberAt = 0x409bdc
 )
 
@@ -136,6 +135,11 @@ func (d *Device) register(at uint64, direct bool) (v uint64) {
 		d.LogTaken = true
 	case bootCount:
 		return uint64(len(d.Fifo))
+	case bootData:
+		if len(d.Fifo) > 0 {
+			v = d.Fifo[0]
+			d.Fifo = d.Fifo[1:]
+		}
 	case toServer:
 		if len(d.out) > 0 {
 			v = le.Uint64(d.out)
@@ -198,7 +202,6 @@ func (d *Device) writeRegister(at uint64, p []byte) {
 			d.Said = nil
 			d.log(said)
 		}
-	case watchdog: // which the driver stops, and there is none
 	default:
 		d.Log.Debug("a write to the rshim where there is nothing", "at", at)
 	}

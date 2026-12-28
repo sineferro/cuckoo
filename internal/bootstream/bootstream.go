@@ -22,7 +22,7 @@ const (
 	maxKernel    = 256 << 20
 	maxInitramfs = 3 << 30
 	maxArguments = 4 << 10
-	maxConfig    = 1 << 20
+	maxConfig    = 1<<20 - 1<<10 // so that it is no more than a mebibyte with the heads of its archive
 )
 
 // The head of an image: three numbers, with the lowest byte first.

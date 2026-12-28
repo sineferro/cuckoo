@@ -181,7 +181,7 @@ func (f *Function) Attach(h *vfiouser.Host) {
 	f.card.mu.Lock()
 	firmware := f.leads()
 	f.card.mu.Unlock()
-	f.card.power(f.side.functions, firmware)
+	f.card.power(f.side.functions, firmware, none{})
 }
 
 // Detach implements [vfiouser.Device].

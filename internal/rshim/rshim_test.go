@@ -4,6 +4,7 @@ package rshim
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"errors"
 	"hash/crc32"
@@ -12,6 +13,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/sineferro/cuckoo/internal/clock"
@@ -60,6 +62,14 @@ type rig struct {
 // start gives a machine the function.
 func start(t testing.TB) *rig {
 	t.Helper()
+	r := newRig(t)
+	t.Cleanup(r.Close)
+	return r
+}
+
+// newRig is for a test that closes the function by itself.
+func newRig(t testing.TB) *rig {
+	t.Helper()
 	r := &rig{t: t, cable: &cable{frames: make(chan []byte), asked: make(chan bool, 1)}, screen: &screen{}, log: &bytes.Buffer{},
 		ticks: make(chan time.Time), alarms: make(chan chan time.Time, 16)}
 	r.Device = New(Config{
@@ -74,7 +84,6 @@ func start(t testing.TB) *rig {
 			}},
 		Log: slog.New(slog.NewTextHandler(r.log, &slog.HandlerOptions{Level: slog.LevelDebug})),
 	})
-	t.Cleanup(r.Close)
 	r.Attach(&vfiouser.Host{})
 	return r
 }
@@ -99,7 +108,6 @@ func (r *rig) put(at uint64, v uint64) { r.Write(0, at, le.AppendUint64(nil, v))
 // push does what the driver does with what is written to its boot device.
 func (r *rig) open() {
 	r.put(bootControl, bootStream)
-	r.put(watchdog, 0)
 	r.put(resetControl, r.get(resetControl)|resetKey)
 }
 
@@ -149,7 +157,30 @@ func (r *rig) file(number uint64, name string) string {
 	}
 	b, err := io.ReadAll(f)
 	r.must(err)
+	if f.Size() != int64(len(b)) {
+		r.t.Errorf("%s has %d bytes, and is said to have %d", name, len(b), f.Size())
+	}
 	return string(b)
+}
+
+// takes has the asker get both files of an order.
+func (r *rig) takes(number uint64) {
+	r.t.Helper()
+	if r.file(number, Kernel) == "none" || r.file(number, Initramfs) == "none" {
+		r.t.Fatal("no files of order", number)
+	}
+}
+
+// takesPart has it get the kernel, and the beginning of the initramfs.
+func (r *rig) takesPart(number uint64) {
+	r.t.Helper()
+	r.file(number, Kernel)
+	f, is := r.File(number, Initramfs)
+	if !is {
+		r.t.Fatal("no file")
+	}
+	_, err := io.ReadFull(f, make([]byte, f.Size()-1))
+	r.must(err)
 }
 
 func image(id byte, data string, follow uint64) []byte {
@@ -181,6 +212,9 @@ func TestIdentity(t *testing.T) {
 	if string(name) != "SIM-BF3-1E\x00\x00\x00\x00\x00\x00" {
 		t.Errorf("%q", name)
 	}
+	if v := r.get(partNumberAt + 4); v != 0 {
+		t.Errorf("8 bytes of it at a time: %#x", v)
+	}
 	if r.get(fabric) == 0 || r.get(bootControl) != bootDisk {
 		t.Error("a driver takes the function for one that is broken, or in the midst of a push")
 	}
@@ -199,11 +233,27 @@ func TestMode(t *testing.T) {
 
 func TestUptime(t *testing.T) {
 	r := start(t)
-	if r.now += 3 * time.Second; r.get(uptime) != 3*ticksPerSec {
-		t.Error(r.get(uptime))
+	for name, again := range map[string]func(){
+		"a power cycle": r.PowerCycle, "a reset of the computer": func() { r.put(resetControl, resetKey) },
+	} {
+		if r.now += 3 * time.Second; r.get(uptime) != 3*ticksPerSec {
+			t.Error(r.get(uptime))
+		}
+		if r.Reset(); r.get(uptime) != 3*ticksPerSec {
+			t.Error("a reset of the function is one of the computer")
+		}
+		if again(); r.get(uptime) != 0 {
+			t.Error("it goes on over", name)
+		}
 	}
-	if r.PowerCycle(); r.get(uptime) != 0 {
-		t.Error("it goes on over a power cycle")
+}
+
+func TestBootMode(t *testing.T) {
+	r := start(t)
+	for in, want := range map[uint64]uint64{0: 0, 1: 1, 4: 0, 1<<40 | 7: 3} {
+		if r.put(bootControl, in); r.get(bootControl) != want {
+			t.Errorf("%#x becomes %#x", in, r.get(bootControl))
+		}
 	}
 }
 
@@ -322,6 +372,70 @@ func TestReset(t *testing.T) {
 	}
 }
 
+// What the computer had before a reset is gone with it.
+func TestAResetBeginsAnew(t *testing.T) {
+	for name, mode := range map[string]uint64{"from the disk": bootDisk, "for a stream": bootStream} {
+		r := start(t)
+		r.pushes([]byte("no such stream at all...."))
+		r.put(bootData, 1)
+		if s := r.Status(); s.Pushed == 0 || s.Refused == "" || r.get(logIndex) == 0 || r.get(bootCount) == 0 {
+			t.Fatalf("%+v", s)
+		}
+		r.get(semaphore)
+		r.say(info, "while the driver reads")
+		r.put(bootControl, mode)
+		r.put(resetControl, resetKey)
+		if s := r.Status(); s.Pushed != 0 || s.Refused != "" || r.get(logIndex) != 0 || r.get(bootCount) != 0 {
+			t.Errorf("%s: %+v, %d, %d", name, s, r.get(logIndex), r.get(bootCount))
+		}
+		if r.put(semaphore, 0); r.get(logIndex) != 0 {
+			t.Errorf("%s: what was to be said before it is said", name)
+		}
+
+		r.open()
+		r.put(bootData, 1)
+		r.PowerCycle() // since which the rest of the stream is dropped
+		r.put(resetControl, resetKey)
+		if r.put(bootData, 1); r.get(bootCount) != 1 {
+			t.Errorf("%s: words are dropped still", name)
+		}
+	}
+}
+
+// The files of a stream have no name, so that nobody would see one that stays open.
+func TestFilesAreClosed(t *testing.T) {
+	for name, c := range map[string]struct {
+		whole bool
+		ends  func(*rig)
+	}{
+		"another reset":           {false, func(r *rig) { r.put(resetControl, resetKey) }},
+		"a mistake":               {false, func(r *rig) { r.words(bootData, make([]byte, 24)) }},
+		"the end of the program":  {false, func(r *rig) { r.Close() }},
+		"another order":           {true, func(r *rig) { r.put(resetControl, resetKey) }},
+		"the end, with the order": {true, func(r *rig) { r.Close() }},
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			r := newRig(t)
+			r.open()
+			had := r.push.files
+			if c.whole {
+				r.words(bootData, stream())
+				r.shut([]byte("x"))
+				had = r.files
+			}
+			c.ends(r)
+			for _, f := range []*os.File{had.kernel, had.initramfs} {
+				if _, err := f.Stat(); !errors.Is(err, os.ErrClosed) {
+					t.Errorf("%s: %v", name, err)
+				}
+			}
+			if !strings.HasPrefix(name, "the end") {
+				r.Close()
+			}
+		})
+	}
+}
+
 func TestPush(t *testing.T) {
 	r := start(t)
 	r.open()
@@ -337,6 +451,9 @@ func TestPush(t *testing.T) {
 	r.wants(Boot, 2)
 	if s := r.Status(); s.Pushing || s.Refused != "" || s.Pushed != uint64(len(b)) {
 		t.Errorf("%+v", s)
+	}
+	if got := r.shown(); got != "0[0]: the stream is whole\n" {
+		t.Errorf("the driver shows %q", got)
 	}
 	a, k, i := r.last().Arguments, r.file(2, Kernel), r.file(2, Initramfs)
 	if a != "quiet" || k != "a kernel" || i != "an initramfs" {
@@ -472,6 +589,14 @@ func TestTheBootFIFOIsFull(t *testing.T) {
 		}
 		r.put(bootData, n)
 	}
+	for n := uint64(bootWords); n > 0; n-- { // as a tool empties it that pushes without a reset
+		if got := r.get(bootCount); got != n || r.get(bootData) != bootWords-n {
+			t.Fatalf("%d wait, not %d", got, n)
+		}
+	}
+	if r.get(bootData) != 0 || r.get(bootCount) != 0 {
+		t.Error("there is more than was written")
+	}
 	r.pushes(append(stream(), 'x'))
 	r.wants(Boot, 2)
 }
@@ -479,7 +604,7 @@ func TestTheBootFIFOIsFull(t *testing.T) {
 func TestAPushThatIsCutOff(t *testing.T) {
 	for name, cut := range map[string]func(*rig){
 		"the server's machine has gone": func(r *rig) { r.Detach() },
-		"the card's power was gone":     func(r *rig) { r.PowerCycle() },
+		"the card fell off the bus":     func(r *rig) { r.FallOff() },
 	} {
 		r := start(t)
 		r.open()
@@ -497,12 +622,77 @@ func TestAPushThatIsCutOff(t *testing.T) {
 	}
 }
 
+// The computer loses its power with the card, and starts from its disk. That is an order where it would not do so by itself.
+func TestPowerIsLost(t *testing.T) {
+	for name, c := range map[string]struct {
+		before        func(r *rig)
+		order         string
+		cycled, moved uint64 // the order's number after a power cycle, and with another machine
+	}{
+		"with nothing":           {func(*rig) {}, "", 0, 0},
+		"after a reset":          {func(r *rig) { r.put(resetControl, resetKey) }, Reset, 1, 1},
+		"in a push":              {func(r *rig) { r.open(); r.words(bootData, stream()[:64]) }, Reset, 2, 2},
+		"after a refused stream": {func(r *rig) { r.pushes([]byte("no such stream at all....")) }, Reset, 2, 2},
+		"before the last word":   {func(r *rig) { r.pushes(stream()) }, Reset, 2, 3},
+		"before the files went":  {func(r *rig) { r.pushes(append(stream(), 'x')); r.takesPart(2) }, Reset, 3, 3},
+		"after they did":         {func(r *rig) { r.pushes(append(stream(), 'x')); r.takes(2) }, Boot, 2, 2},
+	} {
+		for how, loses := range map[string]func(r *rig) uint64{
+			"a power cycle":   func(r *rig) uint64 { r.PowerCycle(); return c.cycled },
+			"another machine": func(r *rig) uint64 { r.Detach(); r.Attach(&vfiouser.Host{}); return c.moved },
+		} {
+			t.Run(name+", "+how, func(t *testing.T) {
+				r := start(t)
+				c.before(r)
+				r.wants(c.order, loses(r))
+				if _, held := r.Last(); held || r.Status().Pushing {
+					t.Error("it is held")
+				}
+				if c.order == Reset && r.file(2, Kernel) != "none" {
+					t.Error("the files are there still")
+				}
+				if n := r.last().Number; n > 0 {
+					loses(r)
+					r.wants(c.order, n)
+				}
+			})
+		}
+	}
+}
+
+// A driver that is in the midst of a push gets to its end, though the card has lost its power, and finds a FIFO behind it.
+func TestPowerIsLostUnderTheDriver(t *testing.T) {
+	for name, begins := range map[string][]byte{"a stream": stream()[:64], "a refused one": make([]byte, 64)} {
+		for _, ends := range []bool{true, false} {
+			r := start(t)
+			r.open()
+			r.words(bootData, begins)
+			r.PowerCycle()
+			for range bootWords + 1 {
+				r.put(bootData, 1)
+			}
+			if n := r.get(bootCount); n != 0 {
+				t.Fatalf("%s: %d words wait", name, n)
+			}
+			if ends {
+				r.shut(nil)
+			} else {
+				r.Detach()
+				r.Attach(&vfiouser.Host{})
+			}
+			if r.put(bootData, 1); r.get(bootCount) != 1 {
+				t.Errorf("%s: words are dropped after its end", name)
+			}
+		}
+	}
+}
+
 func TestADirectoryThatIsGone(t *testing.T) {
 	r := start(t)
 	r.must(os.Remove(r.Dir))
 	r.pushes(append(stream(), 'x'))
 	r.wants(Hold, 1)
-	if s := r.Status(); s.Pushing || !strings.Contains(s.Refused, "no room") || strings.Contains(s.Refused, r.Dir) {
+	if s := r.Status(); s.Pushing || !strings.Contains(s.Refused, "cannot keep it") || strings.Contains(s.Refused, r.Dir) {
 		t.Errorf("%+v", s)
 	}
 }
@@ -546,6 +736,25 @@ func TestNext(t *testing.T) {
 	}
 }
 
+// Nobody waits on for an asker that has gone.
+func TestNextOfAnAskerThatGoes(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		ctx, goes := context.WithCancel(t.Context())
+		ended := make(chan bool)
+		go func() {
+			_, is := r.Next(ctx, 0, time.Minute)
+			ended <- is
+		}()
+		synctest.Wait()
+		goes()
+		if <-ended {
+			t.Error("there is an order")
+		}
+		r.Close()
+	})
+}
+
 // Each start of the program has numbers of its own.
 func TestNumbersBeginWhereTheyAreTold(t *testing.T) {
 	r := start(t)
@@ -581,7 +790,11 @@ func TestHeld(t *testing.T) {
 	is("before the last word", true)
 	r.rings()
 	is("started", false)
-	started := r.save()
+	waiting := r.save()
+	r.takesPart(3)
+	part := r.save()
+	r.takes(3)
+	taken := r.save()
 	r.pushes([]byte("no such stream at all...."))
 	is("refused", true)
 	refused := r.save()
@@ -589,15 +802,53 @@ func TestHeld(t *testing.T) {
 	is("reset again", false)
 
 	for name, c := range map[string]struct {
-		state []byte
-		held  bool
-	}{"a push": {pushing, true}, "a start": {started, false}, "a refused stream": {refused, true}} {
+		state       []byte
+		held, tells bool // that a stream was lost
+	}{
+		"a push": {pushing, true, true}, "a start": {waiting, true, true}, "a start on its way": {part, true, true},
+		"a start that was taken": {taken, false, false}, "a refused stream": {refused, true, false},
+	} {
 		r = start(t)
 		r.must(r.Load(c.state))
 		if is("a snapshot of "+name, c.held); (r.last() == Order{1, Hold, ""}) != c.held || r.Status().Pushing {
 			t.Errorf("a snapshot of %s: %+v", name, r.last())
 		}
+		if why := r.Status().Refused; strings.Contains(why, "snapshot") != c.tells || !c.tells && why != "" {
+			t.Errorf("a snapshot of %s: %q", name, why)
+		}
 	}
+
+	r = start(t)
+	r.pushes(append(stream(), 'x'))
+	b := r.save()
+	r.Detach()
+	r.Attach(&vfiouser.Host{})
+	r.must(r.Load(b))
+	r.wants(Hold, 4) // after a reset, for the new machine's power
+}
+
+// Whoever is late with an order's files has not got those of the next.
+func TestFilesOfAnOlderOrder(t *testing.T) {
+	r := start(t)
+	r.pushes(append(stream(), 'x'))
+	var old []*File
+	for _, name := range []string{Kernel, Initramfs} {
+		f, is := r.File(2, name)
+		if !is {
+			t.Fatal("no file")
+		}
+		_, err := io.ReadFull(f, make([]byte, f.Size()))
+		r.must(err)
+		old = append(old, f)
+	}
+	r.pushes(append(stream(), 'x'))
+	for _, f := range old {
+		if n, err := f.Read(make([]byte, 1)); n != 0 || err == nil {
+			t.Error(n, err)
+		}
+	}
+	r.PowerCycle()
+	r.wants(Reset, 5)
 }
 
 func TestFallOff(t *testing.T) {
@@ -688,6 +939,22 @@ func TestSnapshot(t *testing.T) {
 	}
 }
 
+// Words are dropped after a snapshot in a push only while its driver has not ended it.
+func TestSnapshotAtTheEndOfAPush(t *testing.T) {
+	for closed, want := range map[bool]uint64{false: 0, true: 1} {
+		r, o := start(t), start(t)
+		r.open()
+		r.words(bootData, stream())
+		if closed {
+			r.shut(nil)
+		}
+		r.must(o.Load(r.save()))
+		if o.put(bootData, 1); o.get(bootCount) != want {
+			t.Errorf("ended %t, and %d words wait", closed, o.get(bootCount))
+		}
+	}
+}
+
 // A stream that was on its way does not survive, whatever its machine still writes of it, and the computer is held.
 func TestSnapshotInAPush(t *testing.T) {
 	r, o := start(t), start(t)
@@ -707,6 +974,7 @@ func TestSnapshotInAPush(t *testing.T) {
 	r.pushes(append(stream(), 'x'))
 	r.wants(Boot, 4)
 
+	r.takes(4)
 	before := r.save()
 	r.open()
 	r.must(r.Load(before))

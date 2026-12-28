@@ -74,17 +74,22 @@ Behaviour of the network card:
   - The number of cores (257), and that places without a register read as zeros.
   - That a register takes 4 bytes too, either half of it.
   - That a reset of the function leaves the registers of the computer as they are, and a new machine finds them new.
-  - That a reset of the computer empties the FIFOs and the log, whatever it is started from.
+  - That a reset of the computer empties the FIFOs and the log, whatever it is started from, and that the uptime starts again
+    with it. By a comment in the driver it is that since the last reset of any kind.
+  - That a computer which loses its power with the card starts from its disk, also where it was held or had not begun with what
+    was pushed, and that a stream is lost then, a whole one too. The start of the server's machine is such a loss of power.
   - That the computer takes each word at once, console and network alike, so that this FIFO is never full, also while no system
     runs there. A real one fills up, and the driver waits for it with everything else.
   - That nobody reads the boot FIFO while no stream is awaited, and that a stream that is refused is read to its end. A real
     boot ROM may well stop there, and the driver would wait for five minutes.
   - That the boot ROM takes the images of version 2, or of the highest below. The tool that makes streams speaks of a chip's
     version, and does not say which chip has which.
-  - That a computer whose stream is refused waits until its next reset, and that a stream without a kernel is refused.
+  - That a computer whose stream is refused waits until its next reset or loss of power, and that a stream without a kernel is
+    refused.
   - All that a real computer's firmware does with a stream: it is passed over, and the kernel starts from the images. That the
     text behind them becomes `/etc/bf.cfg`, for root alone.
-  - What is in the log: whether a stream was whole, and why it was not. The text is cuckoo's.
+  - What is in the log: whether a stream was whole, and why it was not. The text is cuckoo's. The computer writes nothing there,
+    though the driver's script `bfb-install` waits for it to.
   - That the computer has no answer when the driver asks it for its address, its PXE identifier and its VLANs.
 - When new settings and images are used: at a cold start, or at a warm reset that a tool has asked for by the reset
   register. For images this is what the tools say; that a new image asks for it by itself is a guess from what they print.

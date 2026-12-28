@@ -118,7 +118,7 @@ The function rshim, in the sources of [its driver](https://github.com/Mellanox/r
 | What | Where |
 | --- | --- |
 | The registers (`internal/rshim`), which have the driver's names with `BF3_RSH_` | `src/rshim_regs.h` |
-| Where the watchdog and the part number are | `src/rshim_pcie.c` (`bf3_rshim_pcie_chan_map`), `src/rshim.h` (`RSHIM_YU_BF3_BOOT_RECORD_OPN`) |
+| Where the part number is | `src/rshim_pcie.c` (`bf3_rshim_pcie_chan_map`), `src/rshim.h` (`RSHIM_YU_BF3_BOOT_RECORD_OPN`) |
 | The key of a reset, and how a stream is pushed and ended | `src/rshim.c` (`rshim_reset_control`, `rshim_boot_open`, `rshim_boot_release`) |
 | The pace of the uptime, 200 MHz | `src/rshim_fuse.c` (`BF3_REF_CLK_IN_HZ`) |
 | The mode in the second scratchpad | `src/rshim_fuse.c`, where `misc` is read |

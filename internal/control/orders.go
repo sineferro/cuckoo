@@ -52,15 +52,16 @@ func orderCalls(d *rshim.Device) []call {
 	return []call{
 		{path: "computer/orders", group: "Computer", summary: "What is to happen to the card's own computer",
 			text: "The server resets that computer, and starts it, by the card's function rshim. The computer is no part of " +
-				"this program: whoever has its machine asks here, and does it. Without `after` the answer is the number of the " +
-				"last order, at once, and that order is not to be carried out any more. But with `held` whoever asks is to " +
-				"hold the computer now, as for `hold`: its stream has not come yet, or was refused. With `after` the answer is " +
-				"the last order as soon as that has another number, or 204 if there was none within `wait`. A number from " +
-				"before this program was started again is another too, and gets the present one at once, without an order if " +
-				"there was none since. Orders that came between are not told, as the last says all. `hold`: the " +
-				"computer's system is gone, its power stays, and it waits. `boot`: it " +
-				"starts once from the kernel, the initramfs and the arguments of this order, and its next reset is from its " +
-				"disk. `reset`: it is reset. A card without the function refuses with `unsupported`.",
+				"this program: whoever has its machine asks here, and does it. Without `after` the answer is the number of " +
+				"the last order, at once, and that order is not to be carried out any more. But with `held` whoever asks is " +
+				"to hold the computer now, as for `hold`: its stream has not come yet, was refused or is lost. With `after` " +
+				"the answer is the last order as soon as that has another number, or 204 if there was none within `wait`. A " +
+				"number from before this program was started again is another too, and gets the present one at once, without " +
+				"an order if there was none since. Orders that came between are not told, as the last says all. `hold`: the " +
+				"computer's system is gone, its power stays, and it waits. `boot`: it starts once from the kernel, the " +
+				"initramfs and the arguments of this order, and its next reset is from its disk. `reset`: it is reset, which " +
+				"also is told when the card has lost its power and the computer was held or had not got both files yet. A " +
+				"card without the function refuses with `unsupported`.",
 			refuses: []string{badQuery, unsupported}, do: nextOrder(d)},
 		file(rshim.Kernel, "kernel"),
 		file(rshim.Initramfs, "initramfs"),
@@ -73,7 +74,6 @@ var errNoRshim = refused(unsupported, "the card has no function rshim")
 func patient(ctx huma.Context, next func(huma.Context)) {
 	_, w := humago.Unwrap(ctx)
 	c := http.NewResponseController(w)
-	_ = c.SetReadDeadline(time.Time{}) // which else ends the call, as the server reads on to hear of a client that goes
 	_ = c.SetWriteDeadline(clock.In(maxWait + answerIn))
 	next(ctx)
 }
@@ -143,7 +143,7 @@ func fileOf(d *rshim.Device, name string) doer {
 }
 
 // send gives a file that may be long. A client is cut off that does not take a piece of it in the time that a call has.
-func send(ctx huma.Context, f *io.SectionReader) {
+func send(ctx huma.Context, f *rshim.File) {
 	const piece = 1 << 20
 	_, w := humago.Unwrap(ctx)
 	ctx.SetHeader("Content-Type", bytesType)

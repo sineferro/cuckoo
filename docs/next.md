@@ -34,6 +34,8 @@ What is not done yet, and what is known to be too small. What the card has and d
   port for each function of the server's and rules that the card carries out, is refused.
 - Of the function rshim: a setting by which the server does not get it, or loses it to the card's BMC; a reset of the card that
   the driver agrees to; and the answer to what the driver asks the computer for its address and its PXE identifier.
+- Lines of the computer's own in the log of the function rshim. A tool of the server's that waits for them, as `bfb-install` does,
+  waits for ever.
 - The mode in which the server can change nothing on the card. Either machine can change the settings now.
 - A disk for the server that the card's computer provides.
 - InfiniBand with a computer.

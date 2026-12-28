@@ -99,10 +99,16 @@ cat image.bfb bf.cfg > /dev/rshim0/boot
 The driver resets the computer first, which waits then. cuckoo takes three things out of the stream: the kernel, the initramfs
 and the kernel's arguments. The `bf.cfg` is added to the initramfs, so that the system finds it as `/etc/bf.cfg`. The firmware
 in the stream is passed over. What was taken is in files of the directory of `--flash`, which have no name there and are gone
-with the next order or with cuckoo. A stream of a gigabyte wants so much room, so do not have that directory in memory, as
-`/tmp` often is. It goes at about 0.8 MB/s, each word of it being an access of its own that leaves the machine.
+with the next order or with cuckoo. The `bf.cfg` can have up to 1023 KiB. A stream of a gigabyte wants so much room, so do not
+have that directory in memory, as `/tmp` often is. It goes at about 0.8 MB/s, each word of it being an access of its own that
+leaves the machine.
 
-`echo SW_RESET 1 > /dev/rshim0/misc` resets the computer without a stream.
+Push with `cat`, and nothing else behind the `bf.cfg`. The driver's script `bfb-install` pushes in the same way, but then waits
+without an end for words in the log, such as `DPU is ready`, that a real computer writes there and nothing writes here. And the
+file that its option `--rootfs` puts behind the `bf.cfg` would be taken for more of that text.
+
+`echo SW_RESET 1 > /dev/rshim0/misc` resets the computer without a stream, or holds it while `BOOT_MODE` is 0. That is so where
+the server was reset in the midst of a push: `echo BOOT_MODE 1 > /dev/rshim0/misc` comes first then.
 
 **What becomes of it** is an order, which whoever has the computer's machine asks for at [the control socket](control.md):
 
@@ -110,7 +116,7 @@ with the next order or with cuckoo. A stream of a gigabyte wants so much room, s
 | --- | --- | --- |
 | `hold` | The server reset the computer to push a stream | Its system is gone, its power stays |
 | `boot` | The stream was whole | Start once from what was pushed. The next reset is from the disk |
-| `reset` | The server reset the computer and pushes nothing | Reset |
+| `reset` | The server reset the computer and pushes nothing, or the card lost its power while the computer was held or had not got both files | Reset |
 
 ```sh
 card() { curl -sS --unix-socket /tmp/bf3.control "http://cuckoo/v0/$@"; }
@@ -123,10 +129,20 @@ The numbers only tell one order from another, and cuckoo has others after each s
 before answers at once. The first answer has `"held":true` as well if the computer is to be held at that moment, because its
 stream has not come yet or was refused: then hold it, as with `hold`.
 
+A file that is on its way when another order comes is cut off before its end, and what came of it is of no use.
+
 A stream that is damaged, that is cut off or that has no kernel gives no order, and the computer waits on. The reason is in
 `status`, in `computer.rshim.refused`, in the log, and in the server with `echo DISPLAY_LEVEL 2 > /dev/rshim0/misc` before
-`misc` is read. A snapshot of the server keeps its driver at work, but not a stream that is on its way: that is refused. The
-order is `hold` once more, as it is where the computer was held already.
+`misc` is read.
+
+The card loses its power by `card/power-cycle`, and also when a machine is started with the function: a computer that is held then
+gets the order `reset`, and a stream is lost even if it was whole.
+
+A snapshot of the server keeps its driver at work, but has nothing of what was pushed. A stream that was on its way is refused,
+and so is a whole one of which nobody had read both files to the end. The order is `hold` once more, as it is where the computer
+was held already. If the same cuckoo goes on with the snapshot, an order `reset` comes just before it, for the new machine's
+power. A cuckoo that is started again without a snapshot knows nothing of the time before: nobody is told that a computer was
+held, or had yet to start from what was pushed. Reset it then.
 
 ## The mode
 

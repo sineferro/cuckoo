@@ -70,7 +70,7 @@ func (alone) Attached(hca.Side, bool) {}
 func (alone) Cross(_, _ bool)         {}
 
 // Beside is a function that the server's machine has of the card and that no adapter is behind. What the bus does to
-// the card is done to it too.
+// the card is done to it too, with the card locked: it asks nothing of the card then.
 type Beside interface {
 	Attached() bool // which waits for nobody
 	PowerCycle()
@@ -209,13 +209,13 @@ func (c *Card) vpd() []pci.Field {
 // PowerCycle takes the card's power and gives it back, as unplugging and a cold start of the machine do. The card's own computer
 // finds its functions reset too.
 func (c *Card) PowerCycle() {
-	c.power(c.functions, true)
-	c.beside.PowerCycle()
+	c.power(c.functions, true, c.beside)
 }
 
 // power has some functions, all of a side or more, start as after a loss of power, and the firmware too or not. It holds them
-// meanwhile, so that none is saved with its space from after it and its adapter from before.
-func (c *Card) power(functions []*Function, firmware bool) {
+// meanwhile, so that none is saved with its space from after it and its adapter from before. The function beside gets its
+// power at the same moment as the bus, so that a card which falls off meanwhile is off it with both or with neither.
+func (c *Card) power(functions []*Function, firmware bool, b Beside) {
 	for _, f := range functions {
 		f.run.Lock()
 		defer f.run.Unlock()
@@ -231,6 +231,7 @@ func (c *Card) power(functions []*Function, firmware bool) {
 		}
 		f.space = c.space(f)
 	}
+	b.PowerCycle()
 	c.mu.Unlock()
 	if firmware {
 		c.change(functions)
@@ -354,6 +355,7 @@ func (c *Card) FallOff() {
 	s := c.server()
 	c.mu.Lock()
 	s.off.Store(true)
+	c.beside.FallOff()
 	c.mu.Unlock()
 	for _, f := range s.functions {
 		f.run.Lock()
@@ -362,7 +364,6 @@ func (c *Card) FallOff() {
 		}
 		f.run.Unlock()
 	}
-	c.beside.FallOff()
 }
 
 // FailFlash has writes to the flash fail once so many more bytes were written.

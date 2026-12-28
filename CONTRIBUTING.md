@@ -50,6 +50,10 @@ CI runs all four on a pull request. [How cuckoo is laid out and tested](docs/dev
 checked in virtual machines, by [the scripts of e2e](e2e/README.md), which CI does not run: say in the pull request what you
 ran. `make help` lists all targets.
 
+`TestTool` is skipped in all of these: it compares our reading of a boot stream with the open tool that writes them. After a
+change to `internal/bootstream` run it with that tool, `mlx-mkbfb` of [bfscripts](https://github.com/Mellanox/bfscripts):
+`MKBFB=/path/to/mlx-mkbfb go test -run '^TestTool$' ./internal/bootstream`.
+
 ## Commits and pull requests
 
 - Commit messages say what changed and why.

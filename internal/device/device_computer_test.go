@@ -319,13 +319,31 @@ func TestSnapshotsOfBothMachines(t *testing.T) {
 type beside struct {
 	attached bool
 	did      []string
+	acting   func() // what happens while the bus does something to it, if anything does
 }
 
 func (b *beside) Attached() bool { return b.attached }
-func (b *beside) PowerCycle()    { b.did = append(b.did, "power") }
-func (b *beside) FallOff()       { b.did = append(b.did, "off") }
+func (b *beside) PowerCycle()    { b.did = append(b.did, "power"); then(b.acting) }
+func (b *beside) FallOff()       { b.did = append(b.did, "off"); then(b.acting) }
 func (b *beside) SetLink(speed, width int) {
 	b.did = append(b.did, fmt.Sprintf("link %d x%d", speed, width))
+}
+
+// The function beside is on the bus or off it with the card, whatever comes at the same moment.
+func TestActsOnTheCardAreWhole(t *testing.T) {
+	r, b := dpu(t), &beside{}
+	r.Join(b)
+	b.acting = func() {
+		if r.mu.TryLock() {
+			r.mu.Unlock()
+			t.Errorf("something may come between the card and its %q", b.did[len(b.did)-1])
+		}
+	}
+	r.FallOff()
+	r.PowerCycle()
+	if len(b.did) != 2 {
+		t.Errorf("%q", b.did)
+	}
 }
 
 func TestAFunctionBeside(t *testing.T) {

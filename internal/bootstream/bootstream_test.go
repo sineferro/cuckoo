@@ -112,6 +112,8 @@ func TestBroken(t *testing.T) {
 	for range maxImages {
 		many = append(many, picture{6, 0, ""})
 	}
+	empty := stream(picture{6, 0, ""}, picture{kernelID, 0, ""})[:headSize]
+	empty[12] ^= 1
 	for name, c := range map[string]struct {
 		in   []byte
 		want error
@@ -123,6 +125,7 @@ func TestBroken(t *testing.T) {
 		"a longer head":          {with(6, 0x70), errVersion},
 		"a byte is another":      {with(headSize, 1), errSum},
 		"a sum is another":       {with(12, 1), errSum},
+		"one of an empty image":  {append(empty, good...), errSum},
 		"the fill is another":    {with(len(good)-1, 1), errSum},
 		"cut in a head":          {good[:headSize-1], errShort},
 		"cut in an image":        {good[:len(good)-8], errShort},
@@ -159,7 +162,7 @@ func TestConfig(t *testing.T) {
 	cpio, _ := exec.LookPath("cpio")
 	for n := range 9 {
 		text := config + strings.Repeat("#", n)
-		in := []picture{{kernelID, 0, kernel}, {initramfsID, 0, initramfs[:n]}}
+		in := []picture{{kernelID, 0, kernel}, {initramfsID, 0, "x"}, {initramfsID, 1, initramfs[:n]}}
 		b := append(stream(in...), text...)
 		b = append(b, make([]byte, -len(b)&7)...)
 		got, err := read(t, b, 8)
@@ -182,6 +185,19 @@ func TestConfig(t *testing.T) {
 	got, err := read(t, append(stream(usual...), 0, 0, 0, 0, 0, 0, 0, 0), 8)
 	if err != nil || got.initramfs != initramfs {
 		t.Errorf("zeros alone are a config: %q %v", got, err)
+	}
+}
+
+// The longest text that is taken adds no more than a mebibyte to an initramfs, with the heads of its archive.
+func TestALongConfig(t *testing.T) {
+	long := bytes.Repeat([]byte("#"), maxConfig)
+	if _, err := read(t, append(stream(usual...), long...), 1<<16); err != nil {
+		t.Error(err)
+	}
+	for behind := range 4 {
+		if n := len(archive(behind, long)); n > 1<<20 {
+			t.Errorf("%d bytes behind %d", n, behind)
+		}
 	}
 }
 

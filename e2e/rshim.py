@@ -190,5 +190,21 @@ with Server(int(sys.argv[1]) if len(sys.argv) > 1 else 22391, card=CARD_FILE) as
     l.push(good, "good")
     assert l.order(second + 1)["order"] == "boot"
     print("ok a snapshot in a push, which is refused, and the next", flush=True)
+
+    l.snapshot()
+    third, held = l.last()
+    assert held and l.order(second + 2) == {"number": third, "order": "hold"}
+    has(l.status()["computer"]["rshim"]["refused"], "snapshot")
+    print("ok a snapshot before anybody has got the files, which are lost", flush=True)
+
     odd = complaints(l, "a stream is refused|mlxbf|function=rshim")
-    assert not odd, odd
+    assert not odd, odd  # after a loss of power there are, of the network card's driver
+
+    l.out(f"systemd-run -q --unit=lost sh -c 'cat /root/good /root/good /root/good > {DEV}/boot'")
+    until(lambda: l.status()["computer"]["rshim"]["pushedBytes"] > 100000, 30, "the push")
+    l.ask("POST", "card/power-cycle")
+    assert l.order(third + 1) == {"number": third + 2, "order": "reset"} and l.last() == (third + 2, False)
+    until(lambda: l.run("systemctl is-active lost", check=False)[1].strip() != "active", 60, "the driver's end of it")
+    l.push(good, "good")
+    assert l.order(third + 3)["order"] == "boot"
+    print("ok a loss of power in a push, which the driver gets over, and the next", flush=True)
