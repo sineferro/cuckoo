@@ -4,6 +4,7 @@ package device
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"testing"
 
@@ -311,5 +312,56 @@ func TestSnapshotsOfBothMachines(t *testing.T) {
 	}
 	if err := r.Functions()[atPort].Load(server); err == nil {
 		t.Error("the state of the server's function was loaded")
+	}
+}
+
+// beside is a function that is no adapter's.
+type beside struct {
+	attached bool
+	did      []string
+}
+
+func (b *beside) Attached() bool { return b.attached }
+func (b *beside) PowerCycle()    { b.did = append(b.did, "power") }
+func (b *beside) FallOff()       { b.did = append(b.did, "off") }
+func (b *beside) SetLink(speed, width int) {
+	b.did = append(b.did, fmt.Sprintf("link %d x%d", speed, width))
+}
+
+func TestAFunctionBeside(t *testing.T) {
+	r, b := dpu(t), &beside{}
+	r.Join(b)
+	r.plug(ofServer)
+	if len(b.did) != 0 {
+		t.Error("the machine of another function has done", b.did)
+	}
+	r.FallOff()
+	if err := r.SetLink(pcitext.Link{Speed: 3}); err != nil {
+		t.Fatal(err)
+	}
+	r.PowerCycle()
+	if want := []string{"off", "link 3 x0", "power"}; !slices.Equal(b.did, want) {
+		t.Errorf("%q, not %q", b.did, want)
+	}
+
+	part, direct := r.Shown()
+	r.setDirect(true)
+	if now, still := r.Shown(); part != "SIM-BF3-1D" || direct || now != part || still {
+		t.Errorf("%s %v, %s %v", part, direct, now, still)
+	}
+	r.PowerCycle()
+	if _, direct := r.Shown(); !direct {
+		t.Error("the mode is not shown")
+	}
+
+	r.Functions()[ofServer].Detach()
+	b.attached = true
+	if err := r.Identify("ANOTHER", cardfile.Unit{}); !errors.Is(err, pcitext.ErrAttached) {
+		t.Error("a machine has the function, and the card is another:", err)
+	}
+	b.attached = false
+	r.identify("ANOTHER", cardfile.Unit{})
+	if part, _ := r.Shown(); part != "ANOTHER" {
+		t.Error(part)
 	}
 }

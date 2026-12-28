@@ -39,7 +39,8 @@ Read [the concepts](docs/concepts.md) first. Then pick what you want to do:
    the server by [tyto](https://github.com/sineferro/tyto), which simulates the server's management controller (BMC).
 3. **Describe another card**: [the card file](docs/guides/card-file.md).
 4. **Have a machine list a GPU** that is not there: [a listed device](docs/guides/listed-device.md).
-5. **Have a BlueField with a computer of its own**, which the server's traffic passes: [its guide](docs/guides/bluefield.md).
+5. **Have a BlueField with a computer of its own**, which the server's traffic passes, and which the server can
+   reset and start: [its guide](docs/guides/bluefield.md).
 6. **Break the card**, or look at it: [the control socket](docs/guides/control.md).
 7. **Run the card in a container**: [its image](docs/guides/container.md).
 8. **Give cards to a guest without a PCI device**: [cards in the guest](docs/guides/guest.md).

@@ -34,6 +34,7 @@ type Card struct {
 	functions []*Function // of all sides, each side's together
 	sides     []*side     // by their numbers: that of the server, and of the card's own computer if it has one
 	inside    Inside
+	beside    Beside
 	crossing  sync.Mutex // held while the mode is read and brought into force, and taken with nothing else held but run
 
 	mu        sync.Mutex // of what is below, and of each function's space and each side
@@ -68,6 +69,41 @@ type alone struct{}
 func (alone) Attached(hca.Side, bool) {}
 func (alone) Cross(_, _ bool)         {}
 
+// Beside is a function that the server's machine has of the card and that no adapter is behind. What the bus does to
+// the card is done to it too.
+type Beside interface {
+	Attached() bool // which waits for nobody
+	PowerCycle()
+	FallOff()
+	SetLink(speed, width int) // with a zero for the best
+}
+
+// none is beside a card that has no such function.
+type none struct{}
+
+func (none) Attached() bool   { return false }
+func (none) PowerCycle()      {}
+func (none) FallOff()         {}
+func (none) SetLink(_, _ int) {}
+
+// Join puts a function beside the card's. It is done before a machine has either.
+func (c *Card) Join(b Beside) { c.beside = b }
+
+// Common is what the bus sees alike of all functions of the server's side.
+func (c *Card) Common() pci.Function {
+	return pci.Function{
+		SubsystemVendor: c.file.PCI.Subsystem.Vendor, Subsystem: c.file.PCI.Subsystem.Device,
+		Revision: uint8(c.file.PCI.Revision), Speed: int(c.file.PCI.MaxLink.Speed), Width: c.file.PCI.MaxLink.Width,
+	}
+}
+
+// Shown is what a function beside the card tells of it: its part number, and whether the server has the port itself.
+func (c *Card) Shown() (partNumber string, direct bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.file.PartNumber, c.registers.Direct()
+}
+
 // New makes a card that has no power yet: that comes with a machine. It makes an adapter for each function, the physical one
 // first. An adapter may reach the card's registers while it works, so the card asks nothing of one with its own lock held, but
 // for Master, which waits for nobody. What joins them is nil for a card without a computer.
@@ -88,7 +124,7 @@ func New(c cardfile.Card, f cardfile.Family, fl *flash.Flash, adapter func(hca.P
 	if inside == nil {
 		inside = alone{}
 	}
-	card := &Card{file: c, log: log, inside: inside, flash: fl, registers: registers.New(id, fl, log)}
+	card := &Card{file: c, log: log, inside: inside, beside: none{}, flash: fl, registers: registers.New(id, fl, log)}
 	for _, setting := range card.registers.Misfits(fl.Settings) {
 		log.Warn("a setting that was kept is left out, as it does not fit the card file", "setting", setting)
 		delete(fl.Settings, setting)
@@ -138,12 +174,8 @@ func (c *Card) Functions() []*Function { return c.functions }
 // space is the configuration space of a function as the firmware makes it when it starts.
 func (c *Card) space(function *Function) *pci.Space {
 	const ethernetController, infiniBandController = 0x020000, 0x020700
-	f := pci.Function{
-		Vendor: c.file.PCI.ID.Vendor, Device: c.file.PCI.ID.Device,
-		SubsystemVendor: c.file.PCI.Subsystem.Vendor, Subsystem: c.file.PCI.Subsystem.Device,
-		Revision: uint8(c.file.PCI.Revision), Class: ethernetController, Vectors: vectors,
-		Speed: int(c.file.PCI.MaxLink.Speed), Width: c.file.PCI.MaxLink.Width,
-	}
+	f := c.Common()
+	f.Vendor, f.Device, f.Class, f.Vectors = c.file.PCI.ID.Vendor, c.file.PCI.ID.Device, ethernetController, vectors
 	if c.registers.InfiniBand() {
 		f.Class = infiniBandController
 	}
@@ -176,7 +208,10 @@ func (c *Card) vpd() []pci.Field {
 
 // PowerCycle takes the card's power and gives it back, as unplugging and a cold start of the machine do. The card's own computer
 // finds its functions reset too.
-func (c *Card) PowerCycle() { c.power(c.functions, true) }
+func (c *Card) PowerCycle() {
+	c.power(c.functions, true)
+	c.beside.PowerCycle()
+}
 
 // power has some functions, all of a side or more, start as after a loss of power, and the firmware too or not. It holds them
 // meanwhile, so that none is saved with its space from after it and its adapter from before.
@@ -271,7 +306,7 @@ func (c *Card) identify(partNumber string, unit cardfile.Unit) (_ cardfile.Unit,
 		return unit, false, err
 	case is.PartNumber == c.file.PartNumber && is.Unit == c.file.Unit:
 		return unit, false, nil
-	case slices.ContainsFunc(c.functions, func(f *Function) bool { return f.attached }):
+	case c.beside.Attached() || slices.ContainsFunc(c.functions, func(f *Function) bool { return f.attached }):
 		return unit, false, pcitext.ErrAttached
 	}
 	c.file.PartNumber, c.file.Unit = is.PartNumber, is.Unit // and no more, as the rest is read without the lock
@@ -303,6 +338,7 @@ func (c *Card) SetLink(l pcitext.Link) error {
 	for _, f := range s.functions {
 		f.space.SetLink(s.Speed, s.Width)
 	}
+	c.beside.SetLink(s.Speed, s.Width)
 	return nil
 }
 
@@ -326,6 +362,7 @@ func (c *Card) FallOff() {
 		}
 		f.run.Unlock()
 	}
+	c.beside.FallOff()
 }
 
 // FailFlash has writes to the flash fail once so many more bytes were written.

@@ -8,7 +8,7 @@
             "type": "boolean"
           },
           "mode": {
-            "description": "Who has the port, by the settings in force: the card's own computer, or the server.",
+            "description": "Who has the port, by the settings in force: that computer, or the server.",
             "enum": [
               "dpu",
               "nic"
@@ -22,6 +22,9 @@
               "nic"
             ],
             "type": "string"
+          },
+          "rshim": {
+            "$ref": "#/components/schemas/RshimFunction"
           }
         },
         "required": [
@@ -382,6 +385,33 @@
         ],
         "type": "object"
       },
+      "Order": {
+        "properties": {
+          "arguments": {
+            "description": "The arguments of the kernel, with boot, if there are any.",
+            "type": "string"
+          },
+          "number": {
+            "description": "The order's number. The first since the program started is 1, and 0 is before it.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "order": {
+            "description": "What is to happen to the computer. It is there with \"after\" alone.",
+            "enum": [
+              "hold",
+              "boot",
+              "reset"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "number"
+        ],
+        "type": "object"
+      },
       "PciBus": {
         "properties": {
           "link": {
@@ -423,6 +453,34 @@
           "up",
           "connected",
           "failedOffloads"
+        ],
+        "type": "object"
+      },
+      "RshimFunction": {
+        "properties": {
+          "attached": {
+            "description": "Whether a machine has the function by which the server reaches the computer.",
+            "type": "boolean"
+          },
+          "pushedBytes": {
+            "description": "How many bytes of that stream have come, or else of the last one.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "pushing": {
+            "description": "Whether the computer waits for a stream to start from, or gets it.",
+            "type": "boolean"
+          },
+          "refused": {
+            "description": "Why the last stream was not taken, for a person to read.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "attached",
+          "pushing",
+          "pushedBytes"
         ],
         "type": "object"
       },
@@ -1264,6 +1322,345 @@
           "Card"
         ],
         "x-max-body-bytes": 4096
+      }
+    },
+    "/v0/computer/boot/initramfs": {
+      "get": {
+        "description": "Gives the initramfs of the order `boot` whose number is in the query. Once another order has come it is refused with `other-order`, and an answer that is under way then ends before its `Content-Length`.",
+        "operationId": "computer-boot-initramfs",
+        "parameters": [
+          {
+            "description": "The number of the order.",
+            "explode": false,
+            "in": "query",
+            "name": "number",
+            "schema": {
+              "description": "The number of the order.",
+              "examples": [
+                "3"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "contentMediaType": "application/octet-stream",
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "It is so."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "detail": {
+                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
+                      "type": "string"
+                    },
+                    "reason": {
+                      "description": "Why it came to nothing, a fixed word.",
+                      "enum": [
+                        "bad-query"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "reason"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Bad Request, with one of these reasons:\n\n- `bad-query`: The query is not as this document has it."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "detail": {
+                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
+                      "type": "string"
+                    },
+                    "reason": {
+                      "description": "Why it came to nothing, a fixed word.",
+                      "enum": [
+                        "other-order"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "reason"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Conflict, with one of these reasons:\n\n- `other-order`: The last order has another number, or it is one that has no files."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "detail": {
+                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
+                      "type": "string"
+                    },
+                    "reason": {
+                      "description": "Why it came to nothing, a fixed word.",
+                      "enum": [
+                        "unsupported"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "reason"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Unprocessable Entity, with one of these reasons:\n\n- `unsupported`: The body is as this document has it, but this card cannot do it."
+          }
+        },
+        "summary": "The initramfs to start from",
+        "tags": [
+          "Computer"
+        ]
+      }
+    },
+    "/v0/computer/boot/kernel": {
+      "get": {
+        "description": "Gives the kernel of the order `boot` whose number is in the query. Once another order has come it is refused with `other-order`, and an answer that is under way then ends before its `Content-Length`.",
+        "operationId": "computer-boot-kernel",
+        "parameters": [
+          {
+            "description": "The number of the order.",
+            "explode": false,
+            "in": "query",
+            "name": "number",
+            "schema": {
+              "description": "The number of the order.",
+              "examples": [
+                "3"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "contentMediaType": "application/octet-stream",
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "It is so."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "detail": {
+                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
+                      "type": "string"
+                    },
+                    "reason": {
+                      "description": "Why it came to nothing, a fixed word.",
+                      "enum": [
+                        "bad-query"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "reason"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Bad Request, with one of these reasons:\n\n- `bad-query`: The query is not as this document has it."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "detail": {
+                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
+                      "type": "string"
+                    },
+                    "reason": {
+                      "description": "Why it came to nothing, a fixed word.",
+                      "enum": [
+                        "other-order"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "reason"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Conflict, with one of these reasons:\n\n- `other-order`: The last order has another number, or it is one that has no files."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "detail": {
+                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
+                      "type": "string"
+                    },
+                    "reason": {
+                      "description": "Why it came to nothing, a fixed word.",
+                      "enum": [
+                        "unsupported"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "reason"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Unprocessable Entity, with one of these reasons:\n\n- `unsupported`: The body is as this document has it, but this card cannot do it."
+          }
+        },
+        "summary": "The kernel to start from",
+        "tags": [
+          "Computer"
+        ]
+      }
+    },
+    "/v0/computer/orders": {
+      "get": {
+        "description": "The server resets that computer, and starts it, by the card's function rshim. The computer is no part of this program: whoever has its machine asks here, and does it. Without `after` the answer is the number of the last order, at once, and that order is not to be carried out any more. With `after` it is the last order as soon as that has another number, or 204 if there was none within `wait`. Orders that came between are not told, as the last says all. `hold`: the computer's system is gone, its power stays, and it waits. `boot`: it starts once from the kernel, the initramfs and the arguments of this order, and its next reset is from its disk. `reset`: it is reset. A card without the function refuses with `unsupported`.",
+        "operationId": "computer-orders",
+        "parameters": [
+          {
+            "description": "The number of the order that the asker knows. Without it nobody waits.",
+            "explode": false,
+            "in": "query",
+            "name": "after",
+            "schema": {
+              "description": "The number of the order that the asker knows. Without it nobody waits.",
+              "examples": [
+                "3"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "How long to wait for another, up to 1m. Without it, 0s.",
+            "explode": false,
+            "in": "query",
+            "name": "wait",
+            "schema": {
+              "description": "How long to wait for another, up to 1m. Without it, 0s.",
+              "examples": [
+                "30s"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Order"
+                }
+              }
+            },
+            "description": "It is so."
+          },
+          "204": {
+            "description": "No other order came in that time. There is no body."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "detail": {
+                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
+                      "type": "string"
+                    },
+                    "reason": {
+                      "description": "Why it came to nothing, a fixed word.",
+                      "enum": [
+                        "bad-query"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "reason"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Bad Request, with one of these reasons:\n\n- `bad-query`: The query is not as this document has it."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "detail": {
+                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
+                      "type": "string"
+                    },
+                    "reason": {
+                      "description": "Why it came to nothing, a fixed word.",
+                      "enum": [
+                        "unsupported"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "reason"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Unprocessable Entity, with one of these reasons:\n\n- `unsupported`: The body is as this document has it, but this card cannot do it."
+          }
+        },
+        "summary": "What is to happen to the card's own computer",
+        "tags": [
+          "Computer"
+        ]
       }
     },
     "/v0/firmware/hang": {
@@ -2382,6 +2779,10 @@
     {
       "description": "The network port, and the frames that leave it.",
       "name": "Port"
+    },
+    {
+      "description": "What the server does to the card's own computer, for the program that has its machine.",
+      "name": "Computer"
     },
     {
       "description": "What the driver talks to.",

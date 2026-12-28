@@ -31,7 +31,8 @@ flightpath gives the adapter behind a port the number before its port's, and ref
 
 [An example](../../examples/bluefield-3-ethernet.yaml) is the network controller of a BlueField-3 as the server sees it, of the
 family `bluefield-3`. With `computer` in its file such a card has a computer of its own, which is a second virtual machine:
-[the guide](bluefield.md) starts one. Its port is Ethernet's.
+[the guide](bluefield.md) starts one. Its port is Ethernet's. With `rshim: true` below that the server
+[can reset and start it](bluefield.md#reach-it-from-the-server), as in [this example](../../examples/bluefield-3-rshim.yaml).
 
 ## Firmware
 

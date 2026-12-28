@@ -48,6 +48,82 @@ nft add rule bridge f c ip protocol icmp drop
 
 The server's link stays up, and its pings are lost.
 
+## Reach it from the server
+
+A server has a function more of a real BlueField, by which it resets the card's computer, starts it from a file, and has a console
+and a network with it. The open driver [rshim](https://github.com/Mellanox/rshim-user-space) makes `/dev/rshim0` of that, and
+Debian has it as the package `rshim`. It was run here as it is, in version 2.2.2.
+
+[Another example](../../examples/bluefield-3-rshim.yaml) has `rshim: true` below `computer` in its card file. The function has a
+socket of its own, and the computer's end of it has others:
+
+```sh
+bin/cuckoo serve --card examples/bluefield-3-rshim.yaml --flash /var/tmp/bf3 --socket /tmp/bf3.sock \
+    --listen unix:/tmp/bf3.control --wire /tmp/bf3.wire --peer /tmp/other.wire
+```
+
+| Socket | What is there |
+| --- | --- |
+| `/tmp/bf3.sock.rshim` | The function, for the server's machine: [attach](attach.md#qemu) it in a slot of its own |
+| `/tmp/bf3.sock.console` | The computer's console: a stream socket at which cuckoo listens, for one client at a time |
+| `/tmp/bf3.sock.net`, `.net-peer` | The computer's network with the server: datagram sockets as those of [the cable](attach.md), with one frame in each message. cuckoo has the first, and whoever is the computer makes the second |
+
+The line of JSON at the start has them in `rshim`. In the server:
+
+```sh
+modprobe -a cuse tun
+systemctl start rshim
+cat /dev/rshim0/misc
+```
+
+The computer is no part of cuckoo, so what is at the other end is up to whoever has its machine. A machine of QEMU's has its
+console there with `-chardev socket,id=c0,path=/tmp/bf3.sock.console` and a device for it, such as `virtconsole`, and a card with
+`-netdev dgram,id=n0,local.type=unix,local.path=/tmp/bf3.sock.net-peer,remote.type=unix,remote.path=/tmp/bf3.sock.net`.
+
+**The console** is `screen /dev/rshim0/console` in the server. What is written while nobody is at the other end is
+lost. With `virtconsole` there, `systemctl start serial-getty@hvc0` in the computer gives a login.
+
+**The network** is the port `tmfifo_net0` in the server. By custom the server is 192.168.100.1 and the computer 192.168.100.2:
+
+```sh
+ip addr add 192.168.100.1/30 dev tmfifo_net0
+ping 192.168.100.2
+```
+
+**A push** starts the computer from a boot stream, a file that is called a BFB, with the settings for an installation behind it:
+
+```sh
+cat image.bfb bf.cfg > /dev/rshim0/boot
+```
+
+The driver resets the computer first, which waits then. cuckoo takes three things out of the stream: the kernel, the initramfs
+and the kernel's arguments. The `bf.cfg` is added to the initramfs, so that the system finds it as `/etc/bf.cfg`. The firmware
+in the stream is passed over. What was taken is in files of the directory of `--flash`, which have no name there and are gone
+with the next order or with cuckoo. A stream of a gigabyte wants so much room, so do not have that directory in memory, as
+`/tmp` often is. It goes at about 0.8 MB/s, each word of it being an access of its own that leaves the machine.
+
+`echo SW_RESET 1 > /dev/rshim0/misc` resets the computer without a stream.
+
+**What becomes of it** is an order, which whoever has the computer's machine asks for at [the control socket](control.md):
+
+| Order | When | What the machine is to do |
+| --- | --- | --- |
+| `hold` | The server reset the computer to push a stream | Its system is gone, its power stays |
+| `boot` | The stream was whole | Start once from what was pushed. The next reset is from the disk |
+| `reset` | The server reset the computer and pushes nothing | Reset |
+
+```sh
+card() { curl -sS --unix-socket /tmp/bf3.control "http://cuckoo/v0/$@"; }
+card computer/orders                           # {"number":0}: what was before is over
+card 'computer/orders?after=0&wait=30s'        # the next one, or nothing after 30 seconds
+card 'computer/boot/kernel?number=2' -o kernel # with boot: this and computer/boot/initramfs
+```
+
+A stream that is damaged, that is cut off or that has no kernel gives no order, and the computer waits on. The reason is in
+`status`, in `computer.rshim.refused`, in the log, and in the server with `echo DISPLAY_LEVEL 2 > /dev/rshim0/misc` before
+`misc` is read. A snapshot of the server keeps its driver at work, but not a stream that is on its way: that is refused, and
+the order is `hold` once more.
+
 ## The mode
 
 | Mode | Who has the port |
@@ -91,8 +167,9 @@ It is in force when the firmware starts again. Until then `status` has it as `co
 
 - **Offload.** The computer's kernel copies each frame. A real card can be told to pass a flow by itself, and has a port for each
   function of the server's there. Here `devlink dev eswitch set ... mode switchdev` is refused.
-- The way from the server to the computer's console and boot (rshim), the mode in which a server may change nothing on the card,
-  and storage. [What comes next](../next.md#what-a-bluefield-has-not) lists them.
+- The mode in which a server may change nothing on the card, and storage. [What comes next](../next.md#what-a-bluefield-has-not)
+  lists them.
+- The firmware of the real computer. A stream that is pushed starts a kernel at once, and what ATF and UEFI would do is left out.
 - The devices of the real computer: a machine of QEMU's has QEMU's. So an image that is made for the real one is not expected to
   boot, and none was tried.
 

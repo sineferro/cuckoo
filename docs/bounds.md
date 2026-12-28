@@ -119,6 +119,29 @@ frames are dropped until it takes one again.
 | Sections of one | 64 | `image.maxSections` | The rest is not looked at |
 | A piece of a download | 128 bytes | `registers.maxDownload` | The register is refused |
 
+## The way to the card's own computer
+
+For a card whose file has `rshim`. What the driver does never waits for the computer's end.
+
+| What | At most | Constant | Past it |
+| --- | --- | --- | --- |
+| What the computer sent and the server's driver has not read | 64 KiB with heads | `rshim.maxWaiting` | A frame or a piece of text is lost |
+| How much of that the driver is told of at a time | 256 words of 8 bytes | `rshim.fifoWords` | It is told of the rest later |
+| A frame of that network, each way | 1536 bytes | `tmfifo.MaxFrame` | Dropped |
+| A piece of text on the console, each way | 4096 bytes | `tmfifo.MaxText` | From the driver it is dropped, and from the computer it is cut into pieces |
+| Text that a client of the console sends at a time | 4 KiB | `console.maxPiece` | It is taken in pieces |
+| Pieces of text that wait for that client | 256 | `console.depth` | Lost |
+| Words that wait in the boot FIFO while no stream is awaited | 512 | `rshim.bootWords` | The FIFO shows that it is full, and words are lost |
+| Words of the log that the driver shows | 128 | `rshim.logWords` | The log starts anew |
+| Images in a stream | 256 | `bootstream.maxImages` | The stream is refused |
+| A kernel | 256 MiB, in a file | `bootstream.maxKernel` | The stream is refused |
+| An initramfs | 3 GiB, in a file | `bootstream.maxInitramfs` | The stream is refused |
+| The kernel's arguments | 4096 bytes | `bootstream.maxArguments` | The stream is refused |
+| The text behind the images | 1 MiB | `bootstream.maxConfig` | The stream is refused |
+| Time for a last word once the driver has ended a stream | 1 s | `rshim.lastWordIn` | The stream ends without it |
+
+Images that are passed over have no bound but the four gigabytes that a head can tell, and are kept nowhere.
+
 ## The control socket
 
 Only the user who runs the program can connect, and root. The bounds are for a client that hangs, or a script that starts too
@@ -133,6 +156,8 @@ many.
 | Time for the body | 5 s | `control.bodyIn` | `too-late` |
 | Time for both, also where no call takes the body | 10 s | `control.callIn` | The client is cut off |
 | Time for the act and its answer | 30 s from the head on | `control.answerIn` | The client is cut off. The act is done nevertheless |
+| Time that a call waits for an order | 1 min | `control.maxWait` | `bad-query` |
+| Time for each MiB of a file of an order | 30 s | `control.answerIn` | The client is cut off |
 | Time between two calls of a connection | 10 s | `control.idleFor` | The client is cut off |
 
 ## The cards in the guest

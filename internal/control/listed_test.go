@@ -98,7 +98,7 @@ func TestListedDevice(t *testing.T) {
 
 // Both documents say the same of an act that both kinds have, but for the words on what it does to one or the other.
 func TestSharedActsHaveOneForm(t *testing.T) {
-	_, card := newAPI(info(), groups, calls(nil, nil, nil), nil)
+	_, card := newAPI(info(), groups, append(calls(nil, nil, nil, nil), orderCalls(nil)...), nil)
 	_, device := newAPI(listedInfo(), listedGroups, listedCalls(nil), nil)
 	for path, item := range device.Paths {
 		if item.Post == nil {

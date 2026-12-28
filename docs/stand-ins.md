@@ -10,7 +10,7 @@ the guest.
 
 Identities, in the example files:
 
-- Names, part, serial and revision numbers, board configurations (`SIM...`), subsystem numbers (f001, f002, f004, f005), and
+- Names, part, serial and revision numbers, board configurations (`SIM...`), subsystem numbers (f001, f002, f004, f005, f006), and
   firmware versions (x.99.y) and dates. MAC addresses and GUIDs are of the locally administered kind.
 - The vendor and device numbers are the real ones, since drivers and tools go by them.
 
@@ -65,6 +65,27 @@ Behaviour of the network card:
   functions that rule the server's. Their addresses, which follow the card's own. That they stay in NIC mode, without a link. That
   the firmware starts with the server, and with the computer only where there is no server, and that this does not reset the
   other machine's functions.
+- Of the function rshim, all that its open driver does not show:
+  - Its number is `15b3:c2d4`. The driver takes `c2d5` for a BlueField-3 in the same way, and the list pci.ids has that one beside
+    the network controller of our examples, and `c2d4` for a BlueField-3 Lx. Its BAR is of 32 bits, it has no interrupts, and
+    its link is the card's.
+  - The third scratchpad's place, which follows from those of the others. The driver has no name for it. What a scratchpad
+    holds does nothing here, but for the card's mode in the second.
+  - The number of cores (257), and that places without a register read as zeros.
+  - That a register takes 4 bytes too, either half of it.
+  - That a reset of the function leaves the registers of the computer as they are, and a new machine finds them new.
+  - That a reset of the computer empties the FIFOs and the log, whatever it is started from.
+  - That the computer takes each word at once, console and network alike, so that this FIFO is never full, also while no system
+    runs there. A real one fills up, and the driver waits for it with everything else.
+  - That nobody reads the boot FIFO while no stream is awaited, and that a stream that is refused is read to its end. A real
+    boot ROM may well stop there, and the driver would wait for five minutes.
+  - That the boot ROM takes the images of version 2, or of the highest below. The tool that makes streams speaks of a chip's
+    version, and does not say which chip has which.
+  - That a computer whose stream is refused waits until its next reset, and that a stream without a kernel is refused.
+  - All that a real computer's firmware does with a stream: it is passed over, and the kernel starts from the images. That the
+    text behind them becomes `/etc/bf.cfg`, for root alone.
+  - What is in the log: whether a stream was whole, and why it was not. The text is cuckoo's.
+  - That the computer has no answer when the driver asks it for its address, its PXE identifier and its VLANs.
 - When new settings and images are used: at a cold start, or at a warm reset that a tool has asked for by the reset
   register. For images this is what the tools say; that a new image asks for it by itself is a guess from what they print.
 - Which status a refused register access gets, where more than one would fit.

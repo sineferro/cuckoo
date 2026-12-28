@@ -97,6 +97,9 @@ var refusals = map[string]struct {
 	flashFailed: {http.StatusInsufficientStorage, "The flash does not take the write, and has what it had."},
 	tooLate: {http.StatusRequestTimeout,
 		"The body did not come within " + strconv.Itoa(int(bodyIn/time.Second)) + " seconds."},
+	badQuery: {http.StatusBadRequest, "The query is not as this document has it."},
+	otherOrder: {http.StatusConflict,
+		"The last order has another number, or it is one that has no files."},
 	tooLarge: {http.StatusRequestEntityTooLarge, "The body has more than " + strconv.Itoa(maxBody) + " bytes."},
 	noRoute:  {http.StatusNotFound, "The API has no such path."},
 	noMethod: {http.StatusMethodNotAllowed, "The path does not take this method. The header `Allow` has those that it does."},
@@ -220,13 +223,19 @@ func describe(op *huma.Operation, c call, all huma.Registry) {
 	delete(op.Responses, "default")
 	if done := op.Responses["200"]; done != nil {
 		done.Description = "It is so."
-		open(done.Content[jsonType].Schema, all)
+		if is := done.Content[jsonType]; is != nil {
+			open(is.Schema, all)
+		}
+		describeRefusals(op, c.refuses)
 		return
 	}
 	op.Responses["204"].Description = "It is done. There is no body."
 	op.RequestBody.Content[jsonType].Example = example(c.example)
 	op.Extensions = map[string]any{"x-max-body-bytes": maxBody}
-	words := append([]string{badBody, tooLarge, tooLate}, c.refuses...)
+	describeRefusals(op, append([]string{badBody, tooLarge, tooLate}, c.refuses...))
+}
+
+func describeRefusals(op *huma.Operation, words []string) {
 	by := map[int][]string{}
 	for _, word := range words {
 		by[refusals[word].status] = append(by[refusals[word].status], word)

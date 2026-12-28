@@ -79,6 +79,9 @@ type Computer struct {
 	// The default of the setting INTERNAL_CPU_OFFLOAD_ENGINE. With `dpu` the computer has the port, and passes on what the
 	// server sends and gets. With `nic` the server has it.
 	Mode string `yaml:"mode"`
+	// Whether the server has the function rshim, by which it resets that computer, starts it from a stream, and has a console and
+	// a network with it. It may be left out, and is `false` then.
+	Rshim bool `yaml:"rshim"`
 }
 
 // The modes of a card that has a computer.

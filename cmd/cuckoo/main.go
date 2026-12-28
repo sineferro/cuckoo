@@ -31,6 +31,7 @@ import (
 	"github.com/sineferro/cuckoo/internal/listedfile"
 	"github.com/sineferro/cuckoo/internal/pcitext"
 	"github.com/sineferro/cuckoo/internal/program"
+	"github.com/sineferro/cuckoo/internal/rshim"
 	"github.com/sineferro/cuckoo/internal/vfiouser"
 	"github.com/sineferro/cuckoo/internal/wire"
 	"github.com/sineferro/cuckoo/internal/yamlfile"
@@ -68,8 +69,12 @@ func serveCommand() *cobra.Command {
 
 Once all sockets are there it prints one line of JSON: functions has the paths of the functions' sockets, that of the
 physical one first, computer those of the functions for the card's own computer if it has one, the one at the port first and then
-the one at the server, api the operator API's address, as unix:/path, and wire the path of the cable's own end. Those
-that there are none of are left out.
+the one at the server, rshim the paths of what the server reaches that computer by if the card's file asks for it, api the
+operator API's address, as unix:/path, and wire the path of the cable's own end. Those that there are none of are left out.
+
+In rshim function is the socket of the function for the server, console a stream socket at which cuckoo listens for the
+computer's end of its console, and net and netPeer the two ends of the computer's network with the server, datagram sockets
+as those of the cable, of which cuckoo has the first.
 
 An Ethernet port has --wire and --peer, and an InfiniBand one --switch. The card's file says what the port is, unless a
 setting that was made in the card and is kept in --flash says otherwise. A port without either has no cable in it.
@@ -82,7 +87,7 @@ so it takes none of the options for them, --flash included.`}
 		"the `directory` of a network card's flash, which is made if it is not there (required for such a card)")
 	fl.StringVar(&o.socket, "socket", "",
 		"the `path` of the function's socket; a virtual one's has .vf1 and so on behind it, and those of the card's own "+
-			"computer have .port and .server (required)")
+			"computer have .port and .server, and those of its rshim .rshim, .console, .net and .net-peer (required)")
 	fl.StringVar(&o.unit.SerialNumber, "serial-number", "", "the board's serial number, in the place of the file's")
 	fl.Var(&o.unit.MAC, "mac", "the port's address, as 02:00:00:00:71:01, in the place of the file's")
 	fl.Var(&o.unit.GUID, "guid", "the port's GUID, as 02:00:00:03:00:00:71:01, in the place of the file's")
@@ -154,6 +159,7 @@ var errServing = errors.New("the card is served no more")
 type ready struct {
 	Functions []string `json:"functions"`
 	Computer  []string `json:"computer,omitempty"`
+	Rshim     *way     `json:"rshim,omitempty"`
 	API       string   `json:"api,omitempty"`
 	Wire      string   `json:"wire,omitempty"`
 }
@@ -210,8 +216,9 @@ func serve(ctx context.Context, o options, log *slog.Logger, tell func(ready)) e
 	}
 	is := ready{Wire: o.wire}
 	is.Functions, is.Computer = o.sockets(c)
+	is.Rshim = wayOf(c, o.socket)
 	api := strings.TrimPrefix(o.listen, unix)
-	if err := apart(slices.Concat([]string{api, o.wire, o.peer}, is.Functions, is.Computer)...); err != nil {
+	if err := apart(slices.Concat([]string{api, o.wire, o.peer}, is.Functions, is.Computer, is.Rshim.paths())...); err != nil {
 		return err
 	}
 	f, err := flash.Open(o.flash)
@@ -258,8 +265,18 @@ func serve(ctx context.Context, o options, log *slog.Logger, tell func(ready)) e
 	for _, f := range card.Functions() {
 		functions = append(functions, f)
 	}
+	var beside *rshim.Device
+	var others []func() error
+	if is.Rshim != nil {
+		b, err := is.Rshim.open(card, o.flash, log)
+		if err != nil {
+			return err
+		}
+		defer b.end()
+		beside, functions, others = b.Device, append(functions, b), append(others, b.talk)
+	}
 	return attend(ctx, o, c.Name, is, functions,
-		func(l net.Listener) error { return control.Serve(l, card, made.server, made.atPort, log) }, log, tell)
+		func(l net.Listener) error { return control.Serve(l, card, made.server, made.atPort, beside, log) }, log, tell, others...)
 }
 
 // made is what a card has of adapters: one, or those of a card with a computer of its own and what joins them.
@@ -286,9 +303,9 @@ func adapters(c cardfile.Card, port hca.Config, cable *wire.Wire) (made, error) 
 	return made{all.Server(), all.AtPort, all.Function, all, all.Close}, nil
 }
 
-// attend has the functions at their sockets and the operator API at its own, until the context ends.
+// attend has the functions at their sockets, the operator API at its own, and what others do, until the context ends.
 func attend(ctx context.Context, o options, name string, is ready, functions []vfiouser.Device,
-	operate func(net.Listener) error, log *slog.Logger, tell func(ready)) error {
+	operate func(net.Listener) error, log *slog.Logger, tell func(ready), others ...func() error) error {
 	ended := make(chan error, 1)
 	end := func(err error) {
 		select {
@@ -297,6 +314,12 @@ func attend(ctx context.Context, o options, name string, is ready, functions []v
 		}
 	}
 	sockets := slices.Concat(is.Functions, is.Computer)
+	if is.Rshim != nil {
+		sockets = append(sockets, is.Rshim.Function)
+	}
+	for _, other := range others {
+		go func() { end(other()) }()
+	}
 	if api := strings.TrimPrefix(o.listen, unix); api != "" {
 		at, err := filepath.Abs(api)
 		if err != nil {

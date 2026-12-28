@@ -113,6 +113,22 @@ The settings, and the chips' numbers, in `internal/registers` and `internal/card
 | The computer's mode: `INTERNAL_CPU_MODEL`, `INTERNAL_CPU_OFFLOAD_ENGINE` | mstflint, `mlxconfig/mlxconfig_dbs/mlxconfig_host.db`: `nv_internal_cpu_conf`, `nv_internal_cpu_cap` |
 | The chip's number of a family | mstflint, `dev_mgt/tools_dev_types.c` |
 
+The function rshim, in the sources of [its driver](https://github.com/Mellanox/rshim-user-space) of version 2.2.2:
+
+| What | Where |
+| --- | --- |
+| The registers (`internal/rshim`), which have the driver's names with `BF3_RSH_` | `src/rshim_regs.h` |
+| Where the watchdog and the part number are | `src/rshim_pcie.c` (`bf3_rshim_pcie_chan_map`), `src/rshim.h` (`RSHIM_YU_BF3_BOOT_RECORD_OPN`) |
+| The key of a reset, and how a stream is pushed and ended | `src/rshim.c` (`rshim_reset_control`, `rshim_boot_open`, `rshim_boot_release`) |
+| The pace of the uptime, 200 MHz | `src/rshim_fuse.c` (`BF3_REF_CLK_IN_HZ`) |
+| The mode in the second scratchpad | `src/rshim_fuse.c`, where `misc` is read |
+| The log's messages | `src/rshim_log.c` |
+| Heads of messages, their kinds and their sums (`internal/tmfifo`) | `src/rshim.h` (`rshim_tmfifo_msg_hdr_t`), `src/rshim.c` (`rshim_fifo_ctrl_checksum`) |
+| The function's numbers, and the size of its BAR | `src/rshim_pcie.c` |
+| The class `0801`, of a controller of DMA | `include/linux/pci_ids.h` of Linux (`PCI_CLASS_SYSTEM_DMA`) |
+| The head of an image, its checksum and the images' numbers (`internal/bootstream`) | `mlx-mkbfb` of [bfscripts](https://github.com/Mellanox/bfscripts) |
+| An archive behind an initramfs | `Documentation/driver-api/early-userspace/buffer-format.rst` of Linux |
+
 The numbers of devices, in the examples and the tests:
 
 | What | Where |

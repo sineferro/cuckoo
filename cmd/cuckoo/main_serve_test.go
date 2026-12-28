@@ -137,8 +137,8 @@ func (s *served) attachTo(socket string) net.Conn {
 	return c
 }
 
-// ask sends a message of vfio-user, and waits for the answer.
-func ask(t *testing.T, c net.Conn, command uint16, body []byte) {
+// ask sends a message of vfio-user, and gives what is in the answer.
+func ask(t *testing.T, c net.Conn, command uint16, body []byte) []byte {
 	t.Helper()
 	const head = 16
 	le := binary.LittleEndian
@@ -150,9 +150,11 @@ func ask(t *testing.T, c net.Conn, command uint16, body []byte) {
 	if _, err := io.ReadFull(c, answer); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := io.CopyN(io.Discard, c, int64(le.Uint32(answer[4:]))-head); err != nil {
+	answer = make([]byte, le.Uint32(answer[4:])-head)
+	if _, err := io.ReadFull(c, answer); err != nil {
 		t.Fatal(err)
 	}
+	return answer
 }
 
 func TestAnEthernetCable(t *testing.T) {

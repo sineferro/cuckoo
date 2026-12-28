@@ -1,0 +1,253 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package rshim
+
+import (
+	"context"
+	"errors"
+	"io"
+	"io/fs"
+	"os"
+	"time"
+
+	"github.com/sineferro/cuckoo/internal/bootstream"
+)
+
+// What is to happen to the computer.
+const (
+	Hold  = "hold"  // its system is gone, and it waits for a stream
+	Boot  = "boot"  // it starts once from what was pushed
+	Reset = "reset" // it starts from its disk
+)
+
+// Order is one of these. Orders are counted from 1.
+type Order struct {
+	Number    uint64
+	Name      string
+	Arguments string // of the kernel, with Boot
+}
+
+// orders are what is given out, which is the last order alone.
+type orders struct {
+	order   Order
+	files   files         // of the order, if it is Boot
+	changed chan struct{} // closed when another order comes
+	pushed  uint64
+	refused string
+}
+
+// files are what a computer starts from.
+type files struct{ kernel, initramfs *os.File }
+
+func (f files) close() {
+	if f.kernel != nil {
+		f.kernel.Close()
+	}
+	if f.initramfs != nil {
+		f.initramfs.Close()
+	}
+}
+
+// push is a stream on its way.
+type push struct {
+	*bootstream.Reader
+	files
+	closed bool // the driver has set the boot mode back
+}
+
+func (p *push) close() {
+	if p != nil {
+		p.files.close()
+	}
+}
+
+// lastWordIn is how long the end of a stream waits for a word more. The driver sets the boot mode back first, and then writes
+// what it has left if that is no whole word.
+const lastWordIn = time.Second
+
+// give is another order, with which the files of the one before are gone.
+func (d *Device) give(name, arguments string) {
+	d.files.close()
+	d.files = files{}
+	d.order = Order{d.order.Number + 1, name, arguments}
+	close(d.changed)
+	d.changed = make(chan struct{})
+	d.Log.Info("an order for the card's own computer", "order", name, "number", d.order.Number)
+}
+
+// resetComputer is what the driver asks for by the key.
+func (d *Device) resetComputer() {
+	d.push.close()
+	d.push, d.pushed, d.refused = nil, 0, ""
+	d.empty()
+	d.Fifo, d.Spills, d.LogIndex, d.Said = nil, false, 0, nil
+	if d.Boot != bootStream {
+		d.give(Reset, "")
+		return
+	}
+	d.give(Hold, "")
+	p := &push{}
+	var err error
+	if p.kernel, err = d.unnamed(); err == nil {
+		p.initramfs, err = d.unnamed()
+	}
+	p.Reader = bootstream.NewReader(p.kernel, p.initramfs)
+	d.push = p
+	if err != nil {
+		d.fail(err)
+	}
+}
+
+// unnamed makes a file that is gone with this process, however that ends.
+func (d *Device) unnamed() (*os.File, error) {
+	f, err := os.CreateTemp(d.Dir, "pushed-*")
+	if err != nil {
+		return nil, err
+	}
+	if err := os.Remove(f.Name()); err != nil {
+		f.Close()
+		return nil, err
+	}
+	return f, nil
+}
+
+// pushedWord takes a word of the boot FIFO. While no stream is awaited nobody reads that, and it fills up. What comes behind a
+// mistake is dropped, so that the driver gets to its end.
+func (d *Device) pushedWord(w [8]byte) {
+	p := d.push
+	if p == nil {
+		if !d.Spills && len(d.Fifo) < bootWords {
+			d.Fifo = append(d.Fifo, le.Uint64(w[:]))
+		}
+		return
+	}
+	d.pushed += uint64(len(w))
+	if err := p.Write(w[:]); err != nil {
+		d.fail(err)
+	} else if p.closed {
+		d.finish()
+	}
+}
+
+// driverHasClosed is the end of a stream but for a last word, which comes at once or not at all.
+func (d *Device) driverHasClosed() {
+	d.Spills = false
+	if d.push == nil {
+		return
+	}
+	d.push.closed = true
+	select {
+	case d.closing <- struct{}{}:
+	default:
+	}
+}
+
+// settle ends a stream whose last word has not come. A machine that stands still gets more time.
+func (d *Device) settle() (again bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.push == nil || !d.push.closed {
+		return false
+	}
+	if d.stopped {
+		return true
+	}
+	d.finish()
+	return false
+}
+
+// finish has the computer start, if the stream is whole.
+func (d *Device) finish() {
+	arguments, err := d.push.End()
+	if err != nil {
+		d.fail(err)
+		return
+	}
+	f := d.push.files
+	d.push = nil
+	d.give(Boot, arguments)
+	d.files = f
+	d.say(info, "the stream is whole")
+}
+
+// fail refuses a stream for an error.
+func (d *Device) fail(err error) {
+	why := err.Error()
+	if _, is := errors.AsType[*fs.PathError](err); is {
+		d.Log.Error("a stream cannot be kept", "error", err)
+		why = "the computer that the card runs on has no room for it"
+	}
+	d.refuse(why)
+}
+
+// refuse ends a stream that comes to nothing. The computer stays held.
+func (d *Device) refuse(why string) {
+	d.Spills = d.push == nil || !d.push.closed
+	d.push.close()
+	d.push, d.refused = nil, why
+	d.Log.Warn("a stream is refused, and the card's own computer is held until its next reset", "why", why)
+	d.say(failure, "the stream is refused: %s", why)
+}
+
+// abandon ends a stream that nothing more will come of, if there is one.
+func (d *Device) abandon(why string) {
+	switch {
+	case d.push == nil:
+	case d.push.closed:
+		d.finish()
+	default:
+		d.refuse(why)
+	}
+}
+
+// Last is the number of the last order, or 0 before the first.
+func (d *Device) Last() uint64 {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.order.Number
+}
+
+// Next waits for the last order to be another than that of a number, and gives it.
+func (d *Device) Next(ctx context.Context, after uint64, wait time.Duration) (Order, bool) {
+	over := d.Clock.Alarm(wait)
+	for {
+		d.mu.Lock()
+		last, changed := d.order, d.changed
+		d.mu.Unlock()
+		if last.Number != after && last.Number != 0 {
+			return last, true
+		}
+		select {
+		case <-changed:
+		case <-over:
+			return Order{}, false
+		case <-ctx.Done():
+			return Order{}, false
+		}
+	}
+}
+
+// The files of an order.
+const (
+	Kernel    = "kernel"
+	Initramfs = "initramfs"
+)
+
+// File gives a file of the order Boot with a number, or false if that is not the last order. It ends early if another comes.
+func (d *Device) File(number uint64, name string) (*io.SectionReader, bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	f := d.files.kernel
+	if name == Initramfs {
+		f = d.files.initramfs
+	}
+	if f == nil || number != d.order.Number {
+		return nil, false
+	}
+	is, err := f.Stat()
+	if err != nil {
+		d.Log.Error("a file of a stream cannot be read", "error", err)
+		return nil, false
+	}
+	return io.NewSectionReader(f, 0, is.Size()), true
+}
