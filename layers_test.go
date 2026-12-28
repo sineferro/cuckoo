@@ -29,6 +29,8 @@ var layers = map[string][]string{
 	"internal/bits":       {},
 	"internal/clock":      {},
 	"internal/wire":       {},
+	"internal/tmfifo":     {},
+	"internal/bootstream": {},
 	"internal/steering":   {},
 	"internal/roce":       {},
 	"internal/infiniband": {},
