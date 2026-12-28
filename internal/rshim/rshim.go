@@ -88,18 +88,27 @@ func (d *Device) Close() {
 }
 
 // start gives the function and the computer new power. The computer then starts from its disk, for which it needs an order where
-// it is held, or where nobody has got what it was to start from. A driver may still be in the midst of a push.
+// it is held, or where nobody has got what it was to start from. A driver may still be in the midst of a push, whose end the new
+// log tells.
 func (d *Device) start() {
+	d.newSpace()
+	d.registers = registers{Boot: bootDisk, Spills: d.Spills}
+	d.started = d.Clock.Now()
+	d.empty()
 	if d.push != nil {
 		d.refuse("the card's power was gone")
 	}
 	if d.waits() {
 		d.give(Reset, "")
 	}
+}
+
+// restart has the server's end of the function be new, and is nothing to the computer. Whoever was in the midst of a message or
+// had the log is gone.
+func (d *Device) restart() {
 	d.newSpace()
-	d.registers = registers{Boot: bootDisk, Spills: d.Spills}
-	d.started = d.Clock.Now()
 	d.empty()
+	d.freeLog()
 }
 
 func (d *Device) newSpace() {
@@ -197,21 +206,25 @@ func (d *Device) Write(region uint32, offset uint64, p []byte) {
 	case region != vfiouser.RegionConfig:
 		d.writeRegister(offset, p)
 	case d.space.Write(offset, p):
-		d.newSpace()
+		d.restart()
 	}
 }
 
-// Reset implements [vfiouser.Device]. It is of the function, and nothing to the computer.
+// Reset implements [vfiouser.Device].
 func (d *Device) Reset() {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	d.newSpace()
+	d.restart()
 }
 
-// Attach implements [vfiouser.Device]. The function has its power of the machine, as the card has.
+// Attach implements [vfiouser.Device]. The card had its power all the while, and so had its computer: only [Device.PowerCycle]
+// takes it. The function is on the bus again, as the card's others are with a new machine.
 func (d *Device) Attach(*vfiouser.Host) {
 	d.attached.Store(true)
-	d.PowerCycle()
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.off = false
+	d.restart()
 }
 
 // Detach implements [vfiouser.Device].
@@ -239,7 +252,7 @@ func (d *Device) stop(is bool) {
 	d.stopped = is
 }
 
-// PowerCycle takes the function's power and gives it back.
+// PowerCycle takes the power of the function and of the computer, and gives it back.
 func (d *Device) PowerCycle() {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -307,6 +320,8 @@ func (d *Device) Save() ([]byte, error) {
 
 // Load implements [vfiouser.Device]. The files of a stream are not saved, so that one that was on its way has no end, and one
 // that was whole is lost unless it was taken before. The computer is held then, as it was.
+//
+// A computer that is held for what the snapshot does not know of is reset, as nobody in that machine would do it.
 func (d *Device) Load(b []byte) error {
 	var s saved
 	if err := state.Decode(b, stateVersion, &s); err != nil {
@@ -331,11 +346,14 @@ func (d *Device) Load(b []byte) error {
 	d.space.Bytes = s.Space
 	d.registers, d.in, d.out = s.Registers, in, s.Out
 	d.started = d.Clock.Now() - s.Up
-	if s.Held {
+	switch {
+	case s.Held:
 		d.give(Hold, "")
 		if s.Lost {
 			d.refuse("it was on its way when the server was saved, and is not in the snapshot")
 		}
+	case d.waits():
+		d.give(Reset, "")
 	}
 	return nil
 }

@@ -87,7 +87,7 @@ func (d *Device) resetComputer() {
 	d.push.close()
 	d.push, d.pushed, d.refused = nil, 0, ""
 	d.empty()
-	d.Fifo, d.Spills, d.LogIndex, d.Said = nil, false, 0, nil
+	d.Fifo, d.Spills, d.LogIndex, d.LogTaken, d.Said = nil, false, 0, false, nil
 	d.started = d.Clock.Now()
 	if d.Boot != bootStream {
 		d.give(Reset, "")

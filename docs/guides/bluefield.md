@@ -129,7 +129,7 @@ Its options `--rootfs` and `--runtime` are of no use here: the file of the first
 for the second nobody reads the stream.
 
 `echo SW_RESET 1 > /dev/rshim0/misc` resets the computer without a stream, or holds it while `BOOT_MODE` is 0. That is so where
-the server was reset in the midst of a push: `echo BOOT_MODE 1 > /dev/rshim0/misc` comes first then.
+the server was reset or switched off in the midst of a push: `echo BOOT_MODE 1 > /dev/rshim0/misc` comes first then.
 
 **What becomes of it** is an order, which whoever has the computer's machine asks for at [the control socket](control.md):
 
@@ -137,7 +137,7 @@ the server was reset in the midst of a push: `echo BOOT_MODE 1 > /dev/rshim0/mis
 | --- | --- | --- |
 | `hold` | The server reset the computer to push a stream | Its system is gone, its power stays |
 | `boot` | The stream was whole | Start once from what was pushed. The next reset is from the disk |
-| `reset` | The server reset the computer and pushes nothing, or the card lost its power while the computer was held or had not got both files | Reset |
+| `reset` | The server reset the computer and pushes nothing, or the computer was held or had not got both files, and the card lost its power or the server went back to a snapshot from before the push | Reset |
 
 ```sh
 card() { curl -sS --unix-socket /tmp/bf3.control "http://cuckoo/v0/$@"; }
@@ -161,14 +161,18 @@ A stream that is damaged, that is cut off or that has no kernel gives no order, 
 `status`, in `computer.rshim.refused`, in the log, and in the server with `echo DISPLAY_LEVEL 2 > /dev/rshim0/misc` before
 `misc` is read.
 
-The card loses its power by `card/power-cycle`, and also when a machine is started with the function: a computer that is held then
-gets the order `reset`, and a stream is lost even if it was whole.
+The card's computer loses its power by `card/power-cycle` alone. One that is held then gets the order `reset`, and a stream is
+lost even if it was whole. A server that is switched off, started, reset or given the function anew takes no power there: the
+computer stays held if it was, and `BOOT_MODE`, the uptime and the log are as they were. A push that the server's end cut off is
+refused, and the computer waits for the next. A new driver does not find what was halfway: text of the console and frames that
+nobody had read, and the log's semaphore, if the last driver had it.
 
 A snapshot of the server keeps its driver at work, but has nothing of what was pushed. A stream that was on its way is refused,
 and so is a whole one of which nobody had read both files to the end. The order is `hold` once more, as it is where the computer
-was held already. If the same cuckoo goes on with the snapshot, an order `reset` comes just before it, for the new machine's
-power. A cuckoo that is started again without a snapshot has no hold, whatever was before, and its first answer says so: it is
-without `held`. Whoever has the computer's machine may take that for the end of the hold, and reset a computer that still waits.
+was held already. A snapshot from before a push, loaded at the same cuckoo while the computer is held or has not got both files,
+gives the order `reset`, as nobody in that machine knows that it waits. A cuckoo that is started again without a snapshot has no
+hold, whatever was before, and its first answer says so: it is without `held`. Whoever has the computer's machine may take that
+for the end of the hold, and reset a computer that still waits.
 
 ## The mode
 
@@ -218,9 +222,8 @@ another chip is refused.
 ## Who depends on whom
 
 - **Neither machine takes the other with it.** The server can be rebooted, or its power taken, and the computer's functions go
-  on. It is the same the other way. Only by [rshim](#reach-it-from-the-server) does the server reset the computer, and a computer
-  that is held gets the order `reset` when a machine of the server starts with that function. `card/power-cycle` takes the power
-  of all functions, and both drivers find that out.
+  on. It is the same the other way. Only by [rshim](#reach-it-from-the-server) does the server reset the computer.
+  `card/power-cycle` takes the power of all functions, and both drivers find that out.
 - **The server's link is up while a machine has the computer's function at it.** It stays up while that machine is rebooted
   or hangs, though nothing passes then. It goes down when the machine goes. The computer's link to the server is
   up in the same way.

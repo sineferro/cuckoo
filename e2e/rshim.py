@@ -292,3 +292,21 @@ with Server(int(sys.argv[1]) if len(sys.argv) > 1 else 22391, card=CARD_FILE) as
     assert l.order(number + 1)["order"] == "boot"
     assert l.out("cat /proc/sys/kernel/random/boot_id") == before
     print("ok the card's end in a push, which the server outlasts, and a new one in its place", flush=True)
+
+    l.out(f"systemd-run -q --unit=off sh -c 'cat /root/good /root/good /root/good > {DEV}/boot'")
+    until(lambda: (r := l.status()["computer"]["rshim"])["pushing"] and r["pushedBytes"] > 100000, 30, "the push")
+    l.qmp("quit")
+    l.qemu.wait(PATIENCE)
+    until(lambda: not l.status()["computer"]["rshim"]["attached"], 10, "the server's end")
+    number, held = l.last()
+    assert held
+    l.boot()
+    l.up()
+    l.out("modprobe -a cuse tun && systemctl restart rshim")
+    attached(l)
+    assert l.last() == (number, True) and l.order(number, "1s") is None, "a server that starts ends the hold"
+    has(l.status()["computer"]["rshim"]["refused"], "machine has gone")
+    has(l.misc(2), r"BOOT_MODE +0 ", r"ERR\[MISC\]: CRITICAL ERROR: the stream is refused: .*machine has gone")
+    l.push(good, "good")
+    assert l.order(number + 1)["order"] == "boot"
+    print("ok a server that is switched off in a push and on again: the computer is held until the next", flush=True)

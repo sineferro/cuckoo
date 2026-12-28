@@ -74,11 +74,13 @@ Behaviour of the network card:
     holds does nothing here, but for the card's mode in the second.
   - The number of cores (257), and that places without a register read as zeros.
   - That a register takes 4 bytes too, either half of it.
-  - That a reset of the function leaves the registers of the computer as they are, and a new machine finds them new.
+  - That a reset of the function leaves the registers of the computer as they are, and so does a new machine. That both free the
+    log's semaphore, and empty the FIFOs of the console and the network.
   - That a reset of the computer empties the FIFOs and the log, whatever it is started from, and that the uptime starts again
     with it. By a comment in the driver it is that since the last reset of any kind.
   - That a computer which loses its power with the card starts from its disk, also where it was held or had not begun with what
-    was pushed, and that a stream is lost then, a whole one too. The start of the server's machine is such a loss of power.
+    was pushed, and that a stream is lost then, a whole one too. That the server's machine has no part in that power, though the
+    network controller starts its firmware with that machine.
   - That the computer takes each word at once, console and network alike, so that this FIFO is never full, also while no system
     runs there. A real one fills up, and the driver waits for it with everything else.
   - That nobody reads the boot FIFO while no stream is awaited, and that a stream that is refused is read to its end. A real

@@ -198,10 +198,10 @@ func (d *Device) writeRegister(at uint64, p []byte) {
 		d.Lines[d.LogIndex] = v
 		d.LogIndex = (d.LogIndex + 1) % logWords
 	case semaphore:
-		if d.LogTaken = v != 0; !d.LogTaken {
-			said := d.Said
-			d.Said = nil
-			d.log(said)
+		if v != 0 {
+			d.LogTaken = true
+		} else {
+			d.freeLog()
 		}
 	default:
 		d.Log.Debug("a write to the rshim where there is nothing", "at", at)
@@ -268,6 +268,13 @@ func (d *Device) put(words []uint64) {
 		return
 	}
 	d.log(words)
+}
+
+// freeLog takes the semaphore from whoever has it, and what was said meanwhile is in the log.
+func (d *Device) freeLog() {
+	said := d.Said
+	d.LogTaken, d.Said = false, nil
+	d.log(said)
 }
 
 // log starts anew where there is no room.

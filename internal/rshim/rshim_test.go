@@ -685,40 +685,75 @@ func TestAPushThatIsCutOff(t *testing.T) {
 }
 
 // The computer loses its power with the card, and starts from its disk. That is an order where it would not do so by itself.
+// Another machine of the server's takes the power of nothing, and what it finds is as it was.
 func TestPowerIsLost(t *testing.T) {
 	for name, c := range map[string]struct {
 		before        func(r *rig)
-		order         string
-		cycled, moved uint64 // the order's number after a power cycle, and with another machine
+		cycled, moved Order // the last one after a power cycle, and with another machine
+		held, files   bool  // with another machine
 	}{
-		"with nothing":           {func(*rig) {}, "", 0, 0},
-		"after a reset":          {func(r *rig) { r.put(resetControl, resetKey) }, Reset, 1, 1},
-		"in a push":              {func(r *rig) { r.open(); r.words(bootData, stream()[:64]) }, Reset, 2, 2},
-		"after a refused stream": {func(r *rig) { r.pushes([]byte("no such stream at all....")) }, Reset, 2, 2},
-		"before the last word":   {func(r *rig) { r.pushes(stream()) }, Reset, 2, 3},
-		"before the files went":  {func(r *rig) { r.pushes(append(stream(), 'x')); r.takesPart(2) }, Reset, 3, 3},
-		"after they did":         {func(r *rig) { r.pushes(append(stream(), 'x')); r.takes(2) }, Boot, 2, 2},
+		"with nothing":  {func(*rig) {}, Order{}, Order{}, false, false},
+		"after a reset": {func(r *rig) { r.put(resetControl, resetKey) }, Order{1, Reset, ""}, Order{1, Reset, ""}, false, false},
+		"in a push": {func(r *rig) { r.open(); r.words(bootData, stream()[:64]) },
+			Order{2, Reset, ""}, Order{1, Hold, ""}, true, false},
+		"after a refused stream": {func(r *rig) { r.pushes([]byte("no such stream at all....")) },
+			Order{2, Reset, ""}, Order{1, Hold, ""}, true, false},
+		"before the last word": {func(r *rig) { r.pushes(stream()) }, Order{2, Reset, ""}, Order{2, Boot, "quiet"}, true, true},
+		"before the files went": {func(r *rig) { r.pushes(append(stream(), 'x')); r.takesPart(2) },
+			Order{3, Reset, ""}, Order{2, Boot, "quiet"}, true, true},
+		"after they did": {func(r *rig) { r.pushes(append(stream(), 'x')); r.takes(2) },
+			Order{2, Boot, "quiet"}, Order{2, Boot, "quiet"}, false, true},
 	} {
-		for how, loses := range map[string]func(r *rig) uint64{
-			"a power cycle":   func(r *rig) uint64 { r.PowerCycle(); return c.cycled },
-			"another machine": func(r *rig) uint64 { r.Detach(); r.Attach(&vfiouser.Host{}); return c.moved },
-		} {
-			t.Run(name+", "+how, func(t *testing.T) {
-				r := start(t)
-				c.before(r)
-				r.wants(c.order, loses(r))
-				if _, held := r.Last(); held || r.Status().Pushing {
-					t.Error("it is held")
+		t.Run(name+", a power cycle", func(t *testing.T) {
+			r := start(t)
+			c.before(r)
+			for range 2 {
+				r.PowerCycle()
+				if _, held := r.Last(); r.last() != c.cycled || held || r.Status().Pushing {
+					t.Errorf("%+v, held %t", r.last(), held)
 				}
-				if c.order == Reset && r.file(2, Kernel) != "none" {
-					t.Error("the files are there still")
+			}
+			if c.cycled.Name == Reset && r.file(2, Kernel) != "none" {
+				t.Error("the files are there still")
+			}
+		})
+		t.Run(name+", another machine", func(t *testing.T) {
+			r := start(t)
+			c.before(r)
+			for range 2 {
+				r.Detach()
+				r.Attach(&vfiouser.Host{})
+				if _, held := r.Last(); r.last() != c.moved || held != c.held || r.Status().Pushing {
+					t.Errorf("%+v, held %t", r.last(), held)
 				}
-				if n := r.last().Number; n > 0 {
-					loses(r)
-					r.wants(c.order, n)
-				}
-			})
-		}
+			}
+			if (r.file(2, Kernel) == "a kernel") != c.files {
+				t.Error("the files are not as they were")
+			}
+			r.PowerCycle()
+			if _, held := r.Last(); held {
+				t.Error("it is held without power")
+			}
+			r.pushes(append(stream(), 'x'))
+			if r.last().Name != Boot {
+				t.Errorf("the next push: %+v", r.last())
+			}
+		})
+	}
+}
+
+// A script that waits for the end of its push finds the reason in the log of a card that has new power.
+func TestPowerIsLostInTheLog(t *testing.T) {
+	r := start(t)
+	r.open()
+	r.words(bootData, stream()[:64])
+	r.PowerCycle()
+	const refusal = "0[0]: the stream is over\n2[0]: CRITICAL ERROR: the stream is refused: the card's power was gone\n"
+	if got := r.shown(); got != refusal {
+		t.Errorf("%q", got)
+	}
+	if r.PowerCycle(); r.shown() != "" {
+		t.Error("the log outlasts the power")
 	}
 }
 
@@ -742,6 +777,46 @@ func TestARefusalIsOneInTheLog(t *testing.T) {
 			if got := r.shown(); !strings.HasSuffix(got, refusal) {
 				t.Fatalf("behind %d words, taken %t: %q", size, taken, got)
 			}
+		}
+	}
+}
+
+// Whoever had the log's semaphore is gone after a reset, and what was said meanwhile is there.
+func TestTheSemaphoreIsFreeAfterAReset(t *testing.T) {
+	for name, c := range map[string]struct {
+		again func(*rig)
+		shows string
+	}{
+		"of the machine":  {func(r *rig) { r.Reset() }, "0[0]: before\n0[0]: meanwhile\n"},
+		"of the function": {func(r *rig) { r.Write(config, 0x69, []byte{0x80}) }, "0[0]: before\n0[0]: meanwhile\n"},
+		"another machine": {func(r *rig) { r.Detach(); r.Attach(&vfiouser.Host{}) }, "0[0]: before\n0[0]: meanwhile\n"},
+		"of the computer": {func(r *rig) { r.put(resetControl, resetKey) }, ""},
+	} {
+		r := start(t)
+		r.Report([]byte("before"))
+		r.get(semaphore)
+		r.Report([]byte("meanwhile"))
+		if c.again(r); r.shown() != c.shows {
+			t.Errorf("%s: %q", name, r.shown())
+		}
+	}
+}
+
+// A reset of the server takes what was halfway between it and the computer, as who sent or read it is gone.
+func TestHalfAMessageOfADriverThatIsGone(t *testing.T) {
+	message := tmfifo.Append(nil, tmfifo.Console, []byte("a longer text"))
+	for name, again := range map[string]func(*rig){
+		"a reset": func(r *rig) { r.Reset() }, "another machine": func(r *rig) { r.Detach(); r.Attach(&vfiouser.Host{}) },
+	} {
+		r := start(t)
+		r.words(toComputer, message[:16])
+		r.Type([]byte("for the last one"))
+		r.get(toServer)
+		if again(r); r.get(toServerIs) != 0 {
+			t.Errorf("%s: the next driver finds half of a message", name)
+		}
+		if r.words(toComputer, message); r.screen.String() != "a longer text" {
+			t.Errorf("%s: %q", name, r.screen)
 		}
 	}
 }
@@ -959,7 +1034,7 @@ func TestHeld(t *testing.T) {
 	r.Detach()
 	r.Attach(&vfiouser.Host{})
 	r.must(r.Load(b))
-	r.wants(Hold, 4) // after a reset, for the new machine's power
+	r.wants(Hold, 3)
 }
 
 // Whoever is late with an order's files has not got those of the next.
@@ -1025,8 +1100,9 @@ func TestAnotherMachine(t *testing.T) {
 	if r.Detach(); r.Attached() || r.Status().Attached {
 		t.Error("a machine has it still")
 	}
-	if r.Attach(&vfiouser.Host{}); !r.Attached() || r.get(scratch1) != 0 {
-		t.Error("it has not come back with its power")
+	r.now += time.Second
+	if r.Attach(&vfiouser.Host{}); !r.Attached() || r.get(scratch1) != 1 || r.get(uptime) != ticksPerSec {
+		t.Error("it is not on the bus as it was")
 	}
 	r.pushes(stream())
 	r.rings()
@@ -1113,8 +1189,34 @@ func TestSnapshotInAPush(t *testing.T) {
 	before := r.save()
 	r.open()
 	r.must(r.Load(before))
-	if r.wants(Hold, 5); r.Status().Pushing || !strings.Contains(r.Status().Refused, "snapshot") {
+	if r.wants(Reset, 6); r.Status().Pushing || !strings.Contains(r.Status().Refused, "snapshot") {
 		t.Error("the stream goes on in a machine that knows of none")
+	}
+}
+
+// A snapshot that knows of no hold ends one, as nobody in that machine would.
+func TestSnapshotOfBeforeAPush(t *testing.T) {
+	for name, c := range map[string]struct {
+		since  func(*rig)
+		order  string
+		number uint64
+	}{
+		"nothing":            {func(*rig) {}, "", 0},
+		"a push on its way":  {func(r *rig) { r.open() }, Reset, 2},
+		"a refused one":      {func(r *rig) { r.pushes([]byte("no such stream at all....")) }, Reset, 2},
+		"one at its end":     {func(r *rig) { r.pushes(stream()) }, Reset, 3},
+		"files that wait":    {func(r *rig) { r.pushes(append(stream(), 'x')) }, Reset, 3},
+		"files that went":    {func(r *rig) { r.pushes(append(stream(), 'x')); r.takes(2) }, Boot, 2},
+		"a reset of its own": {func(r *rig) { r.put(resetControl, resetKey) }, Reset, 1},
+	} {
+		r := start(t)
+		before := r.save()
+		c.since(r)
+		r.must(r.Load(before))
+		r.wants(c.order, c.number)
+		if _, held := r.Last(); held || r.Status().Pushing || r.get(bootControl) != bootDisk {
+			t.Errorf("%s: it is held", name)
+		}
 	}
 }
 
