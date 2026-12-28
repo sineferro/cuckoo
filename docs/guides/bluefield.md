@@ -111,10 +111,13 @@ cat image.bfb bf.cfg > /dev/rshim0/boot
 
 The driver resets the computer first, which waits then. cuckoo takes three things out of the stream: the kernel, the initramfs
 and the kernel's arguments. The `bf.cfg` is added to the initramfs, so that the system finds it as `/etc/bf.cfg`. The firmware
-in the stream is passed over. What was taken is in files of the directory of `--flash`, which have no name there and are gone
-with the next order or with cuckoo. The `bf.cfg` can have up to 1023 KiB. A stream of a gigabyte wants so much room, so do not
-have that directory in memory, as `/tmp` often is. It goes at about 0.8 MB/s, each word of it being an access of its own that
-leaves the machine.
+in the stream is passed over. The `bf.cfg` can have up to 1023 KiB. A push goes at about 0.8 MB/s, each word of it being an
+access of its own that leaves the machine.
+
+**Room for a push.** What was taken is in files of the directory of `--flash`, which have no name there, so that `ls` does not
+show them, and are gone with the next order or with cuckoo. They are as large as the kernel and the initramfs of the image: at
+most 256 MiB and 3 GiB, so about 3.25 GiB for each card. Do not have that directory in a file system that is in memory, as `/tmp`
+often is, and a `tmpfs` of a container always: they would take that much of the computer's memory, or of the container's.
 
 The driver's script does the same, `bfb-install --bfb image.bfb --config bf.cfg --rshim rshim0`, and then shows the log until a
 line says that the system is there, such as `DPU is ready` or `Linux up`. cuckoo never writes that: the system that was
