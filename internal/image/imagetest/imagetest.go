@@ -7,6 +7,7 @@ package imagetest
 import (
 	"encoding/binary"
 	"math/rand/v2"
+	"slices"
 
 	"github.com/sineferro/cuckoo/internal/image"
 )
@@ -129,7 +130,11 @@ func write(b []byte, info image.Info, size int) {
 	be.PutUint16(b[10:], v.Sub)
 	b[12], b[13], b[14] = image.BCD(at.Second()), image.BCD(at.Minute()), image.BCD(at.Hour())
 	b[16], b[17], b[18], b[19] = image.BCD(at.Year()/100), image.BCD(at.Year()), image.BCD(int(at.Month())), image.BCD(at.Day())
-	be.PutUint16(b[28:], 0x1021)
+	device := uint16(0x1021) // a ConnectX-7
+	if slices.Contains(info.HardwareIDs, 0x21c) {
+		device = 0xa2dc // a BlueField-3
+	}
+	be.PutUint16(b[28:], device)
 	be.PutUint16(b[30:], 0x15b3)
 	copy(b[36:52], info.PSID)
 	for i, id := range info.HardwareIDs {

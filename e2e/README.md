@@ -30,7 +30,7 @@ it.
 | `tools.py` | lspci, mstvpd, mstflint and mstconfig: query, set, reset, burn, a burn that is killed, a server that is killed |
 | `listed.py` | a listed device, the example of a GPU: lspci, lshw, a driver that finds nothing, each fault, a snapshot, unplugged and plugged in |
 | `infiniband.py` | the ConnectX-8 example, whose port has no switch there |
-| `bluefield.py` | the example of a BlueField-3's network controller: the driver knows it and has a port, a virtual function |
+| `bluefield.py` | the example of a BlueField-3's network controller: the driver knows it and has a port, a burn with a reboot, a virtual function |
 | `dpu.py` | a BlueField-3 with a computer of its own, a second machine: nothing passes by itself, a bridge, a rule, a snapshot of both, hung, rebooted and gone, NIC mode and back |
 | `rshim.py` | the server's way to that computer, under the open driver rshim: the console, a network, a push, a broken one, a reset, a snapshot, one in a push and one before the files are taken, the driver's bfb-install with what the computer says, a loss of power, and the card's end in a push with a new one in its place |
 | `lifetimes.py` | unplugged and plugged in five times, a function reset, two virtual functions and a snapshot with them |

@@ -187,6 +187,30 @@ It is in force when the firmware starts again. Until then `status` has it as `co
 - when the server is rebooted, if a tool has asked for that, which `mstconfig` does in either machine;
 - with the card's computer by the same rules, but only while no server has the card.
 
+## Burn another firmware
+
+`mstflint` works on the server's function as on any card. A vendor's image is never needed: a program of ours makes one that
+has no firmware in it, for this card alone. It is in no release's files, but Go 1.27 builds and runs it without a clone. The PSID
+has to be the one that the query shows, which is `SIM0000000006` in the example with rshim:
+
+```sh
+go run github.com/sineferro/cuckoo/e2e/mkimage@v0.5.0 -family bluefield-3 -psid SIM0000000006 -size 65536 firmware.bin
+```
+
+Copy the file into the server, and there, with Debian's `mstflint`:
+
+```sh
+mstflint -d 01:00.0 q                              # FW Version: 32.99.1000, and the PSID
+mstflint -y -d 01:00.0 -i firmware.bin burn        # some seconds, as the image is small
+mstflint -d 01:00.0 q                              # FW Version: 32.99.2000, FW Version(Running): 32.99.1000
+reboot
+mstflint -d 01:00.0 q                              # FW Version: 32.99.2000
+```
+
+The reboot is the reset: `mstfwreset`, which `mstflint` names too, refuses to work in a virtual machine. `card/power-cycle` at the
+control socket does it without a reboot. `-sub 3000` gives the next image a version of its own, and an image for another board or
+another chip is refused.
+
 ## Who depends on whom
 
 - **Neither machine resets the other.** The server can be rebooted, or its power taken, and the computer's functions go on. It is

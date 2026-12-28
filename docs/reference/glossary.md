@@ -24,7 +24,7 @@ Words as cuckoo uses them. [names.md](../names.md) has what Linux's driver calls
 | Guest | The inside of the virtual machine that the card is in: its system and programs |
 | Host | Not used for a computer here. The one that runs QEMU is called just that, or your computer. In tyto and parliament the host is the computer inside a simulated machine, whose system the guest is. In flightpath it is a computer on a network |
 | Identity | The numbers that make a card this one and no other of its kind: serial number, part number, MAC and GUID. `card/identity` gives it another |
-| Image | A firmware's file. Those that the tests make hold no code |
+| Image | A firmware's file. Those that [`mkimage`](../guides/bluefield.md#burn-another-firmware) makes hold no code |
 | Invented | What was made up, as no public source says it. [The list](../stand-ins.md) |
 | Key | What names a part of the machine's memory for RDMA |
 | Level | Not used here. In roost and tyto it is the version of a controller's firmware, and in flightpath and parliament how far up a switch is in its network |

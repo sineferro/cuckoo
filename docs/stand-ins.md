@@ -127,7 +127,7 @@ Known differences from a real card:
 
 - No image is checked for a signature, though the card says that its firmware is signed: tools use the way of burning that
   goes through the firmware only then. The parts of an image that a card would refuse are its checksums and chip.
-- Images that the tests make hold no code, and zeros for keys, signature and addresses.
+- Images that `e2e/mkimage` and the tests make hold no code, and zeros for keys, signature and addresses.
 - Vital product data cannot be written.
 - There is no temperature, no cable module, no resource dump and no tracer: tools that ask for them are refused.
 - The card does not say why a link is down. `ethtool` asks for that at each look at a port without one, and the driver then logs a

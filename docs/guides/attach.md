@@ -143,6 +143,8 @@ the sockets of as many.
   was given [another identity](control.md#swap-it) has to be given it again first. The faults in force are saved too, all but a
   failing flash, and take the place of those that were set at the new server.
 - **A burn through the configuration space is slow**: less than 10 KB each second. Test images are best small.
+  [How to make one](bluefield.md#burn-another-firmware) is the same for a ConnectX-7, but with
+  `-family connectx-7` and the PSID of that card.
 - **One machine at a time.** A second one waits until the first has gone.
 
 ## What v0 promises

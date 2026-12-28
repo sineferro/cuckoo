@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""The example of a BlueField-3's network controller, from the host's side: the driver knows its number, and has a port of it."""
+"""The example of a BlueField-3's network controller, from the host's side: the driver knows its number, and has a port of it. Its
+firmware is another after a burn and a reboot."""
 from lab import *
 
 with Lab(int(sys.argv[1]) if len(sys.argv) > 1 else 21191, vfs=2, card=HERE + "/../examples/bluefield-3-ethernet.yaml") as l:
@@ -14,6 +15,18 @@ with Lab(int(sys.argv[1]) if len(sys.argv) > 1 else 21191, vfs=2, card=HERE + "/
     print("ok its port")
     has(l.out(f"mstflint -d {SLOT} q"), r"FW Version: +32.99.1000", r"PSID: +SIM0000000003")
     print("ok mstflint query")
+    l.image("firmware.bin", family="bluefield-3", psid="SIM0000000003", size=65536)
+    l.image("chip.bin", family="connectx-7", psid="SIM0000000003", size=65536)
+    code, said = l.run(f"mstflint -y -d {SLOT} -i chip.bin burn", check=False)
+    assert code != 0 and "pending" not in l.status()["firmware"], said
+    print("ok an image for another chip is refused")
+    l.out(f"mstflint -y -d {SLOT} -i firmware.bin burn")
+    has(l.out(f"mstflint -d {SLOT} q"), r"FW Version: +32.99.2000", r"FW Version\(Running\): +32.99.1000")
+    l.reboot()
+    assert "Running" not in has(l.out(f"mstflint -d {SLOT} q"), r"FW Version: +32.99.2000", r"PSID: +SIM0000000003")
+    port = until(lambda: l.out(f"ls /sys/bus/pci/devices/{SLOT}/net", check=False).strip(), 20, "the port")
+    has(l.out(f"ethtool -i {port}"), r"firmware-version: 32.99.2000 \(SIM0000000003\)")
+    print("ok another firmware, burnt and running after a reboot")
     l.out(f"echo 1 > /sys/bus/pci/devices/{SLOT}/sriov_numvfs")
     has(l.out("lspci -nnk -s 01:00.1"), r"\[15b3:101e\]", "Kernel driver in use: mlx5_core")
     print("ok a virtual function")
