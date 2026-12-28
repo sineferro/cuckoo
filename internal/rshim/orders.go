@@ -20,7 +20,7 @@ const (
 	Reset = "reset" // it starts from its disk
 )
 
-// Order is one of these. Orders are counted from 1.
+// Order is one of these. Its number only tells it from others.
 type Order struct {
 	Number    uint64
 	Name      string
@@ -200,21 +200,25 @@ func (d *Device) abandon(why string) {
 	}
 }
 
-// Last is the number of the last order, or 0 before the first.
-func (d *Device) Last() uint64 {
+// Last is the number of the last order, or that of no order before the first, and whether the computer is held.
+func (d *Device) Last() (number uint64, held bool) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return d.order.Number
+	return d.order.Number, d.held()
 }
 
-// Next waits for the last order to be another than that of a number, and gives it.
+// held tells whether the computer waits for a stream, or for a reset after one that was refused.
+func (d *Device) held() bool { return d.order.Name == Hold }
+
+// Next waits for the last order to be another than that of a number, and gives it. To a number from before this start of the
+// program it gives one without a name if there was no order since.
 func (d *Device) Next(ctx context.Context, after uint64, wait time.Duration) (Order, bool) {
 	over := d.Clock.Alarm(wait)
 	for {
 		d.mu.Lock()
 		last, changed := d.order, d.changed
 		d.mu.Unlock()
-		if last.Number != after && last.Number != 0 {
+		if last.Number != after {
 			return last, true
 		}
 		select {

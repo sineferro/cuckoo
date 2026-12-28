@@ -29,7 +29,9 @@ class Server(Lab):
         return json.loads(text) if text else None
 
     def last(self):
-        return json.loads(self.ask("GET", "computer/orders"))["number"]
+        """The number of the last order, and whether the computer is to be held."""
+        answer = json.loads(self.ask("GET", "computer/orders"))
+        return answer["number"], answer.get("held", False)
 
     def push(self, stream, name):
         with open(f"{self.dir}/{name}", "wb") as f:
@@ -131,7 +133,8 @@ with Server(int(sys.argv[1]) if len(sys.argv) > 1 else 22391, card=CARD_FILE) as
 
     kernel, initramfs = os.urandom(300001), os.urandom(500003)
     good = stream([(1, b"firmware"), (59, ARGUMENTS.encode()), (62, kernel), (63, initramfs)], CONFIG)
-    number = l.last()
+    number, held = l.last()
+    assert not held
     assert l.order(number, "1s") is None
     heard = []
     asks = threading.Thread(target=lambda: heard.append(l.order(number)))
@@ -155,12 +158,14 @@ with Server(int(sys.argv[1]) if len(sys.argv) > 1 else 22391, card=CARD_FILE) as
     l.push(good[:-400000] + bytes(8) + good[-400000 + 8:], "broken")
     until(lambda: not l.status()["computer"]["rshim"]["pushing"], 10, "the end of it")
     assert l.order(boot["number"]) == {"number": number + 3, "order": "hold"} and l.order(number + 3, "2s") is None
+    assert l.last() == (number + 3, True)
     has(l.status()["computer"]["rshim"]["refused"], "checksum")
     has(l.misc(2), r"ERR\[MISC\]: the stream is refused: .*checksum")
     print("ok a broken one: hold, and the reason", flush=True)
 
     l.out(f"echo SW_RESET 1 > {DEV}/misc")
     assert l.order(number + 3) == {"number": number + 4, "order": "reset"}
+    assert l.last() == (number + 4, False)
     print("ok a reset from the disk", flush=True)
 
     before = l.out("pidof rshim")
@@ -169,18 +174,21 @@ with Server(int(sys.argv[1]) if len(sys.argv) > 1 else 22391, card=CARD_FILE) as
     c = Console(base + ".console")
     pings(l)
     has(l.misc(1), "OPN_STR +SIM-BF3-1R")
-    assert l.out("pidof rshim") == before and l.last() == 0, "the driver has started again, or there is an order"
+    assert l.out("pidof rshim") == before, "the driver has started again"
+    first, held = l.last()
+    assert first > number + 4 and not held and l.order(number + 4) == {"number": first}, "there is an order"
     print("ok a snapshot, over which the driver goes on", flush=True)
 
     l.out(f"systemd-run -q --unit=push sh -c 'cat /root/good /root/good /root/good > {DEV}/boot'")
     until(lambda: l.status()["computer"]["rshim"]["pushedBytes"] > 100000, 30, "the push")
     l.snapshot()
-    assert l.order(0) == {"number": 1, "order": "hold"}
+    second, held = l.last()
+    assert second > first and held and l.order(first) == {"number": second, "order": "hold"}
     has(l.status()["computer"]["rshim"]["refused"], "snapshot")
     until(lambda: l.run("systemctl is-active push", check=False)[1].strip() != "active", 60, "the driver's end of it")
-    assert l.last() == 1
+    assert l.last() == (second, True)
     l.push(good, "good")
-    assert l.order(2)["order"] == "boot"
+    assert l.order(second + 1)["order"] == "boot"
     print("ok a snapshot in a push, which is refused, and the next", flush=True)
     odd = complaints(l, "a stream is refused|mlxbf|function=rshim")
     assert not odd, odd

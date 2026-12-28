@@ -247,7 +247,7 @@ func TestAccessesThatAreNotTaken(t *testing.T) {
 		t.Error("the high half is taken for the low one")
 	}
 	r.Write(0, resetControl, le.AppendUint32(nil, resetKey+1))
-	if r.Last() != 0 {
+	if r.last().Number != 0 {
 		t.Error("a reset without the key")
 	}
 }
@@ -521,14 +521,16 @@ func TestNext(t *testing.T) {
 		}()
 		return got, <-r.alarms
 	}
-	for _, after := range []uint64{0, 7} { // before the first there is none, whatever the asker had
-		got, alarm := ask(after)
-		alarm <- time.Time{}
-		if a := <-got; a.is {
-			t.Errorf("after %d: %+v", after, a)
-		}
+	got, _ := ask(7) // which is of an earlier start: the asker hears of the new one, and of no order
+	if a := <-got; !a.is || a.Order != (Order{}) {
+		t.Errorf("%+v", a)
 	}
-	got, _ := ask(0)
+	got, alarm := ask(0)
+	alarm <- time.Time{}
+	if a := <-got; a.is {
+		t.Errorf("before the first: %+v", a)
+	}
+	got, _ = ask(0)
 	r.put(resetControl, resetKey)
 	if a := <-got; !a.is || a.Order != (Order{1, Reset, ""}) {
 		t.Errorf("%+v", a)
@@ -537,10 +539,64 @@ func TestNext(t *testing.T) {
 	if a := <-got; !a.is || a.Number != 1 {
 		t.Errorf("%+v", a)
 	}
-	got, alarm := ask(1)
+	got, alarm = ask(1)
 	alarm <- time.Time{}
 	if a := <-got; a.is {
 		t.Errorf("%+v", a)
+	}
+}
+
+// Each start of the program has numbers of its own.
+func TestNumbersBeginWhereTheyAreTold(t *testing.T) {
+	r := start(t)
+	r.First = 1000
+	d := New(r.Config)
+	t.Cleanup(d.Close)
+	if n, held := d.Last(); n != 1000 || held {
+		t.Error(n, held)
+	}
+	d.Write(0, resetControl, le.AppendUint64(nil, resetKey))
+	if n, _ := d.Last(); n != 1001 {
+		t.Error(n)
+	}
+}
+
+// The computer is held from a reset for a stream until it starts, whatever becomes of the stream.
+func TestHeld(t *testing.T) {
+	r := start(t)
+	is := func(when string, want bool) {
+		t.Helper()
+		if _, held := r.Last(); held != want {
+			t.Errorf("%s: %t", when, held)
+		}
+	}
+	is("new", false)
+	r.put(resetControl, resetKey)
+	is("reset", false)
+	r.open()
+	is("in a push", true)
+	pushing := r.save()
+	r.words(bootData, stream())
+	r.shut(nil)
+	is("before the last word", true)
+	r.rings()
+	is("started", false)
+	started := r.save()
+	r.pushes([]byte("no such stream at all...."))
+	is("refused", true)
+	refused := r.save()
+	r.put(resetControl, resetKey)
+	is("reset again", false)
+
+	for name, c := range map[string]struct {
+		state []byte
+		held  bool
+	}{"a push": {pushing, true}, "a start": {started, false}, "a refused stream": {refused, true}} {
+		r = start(t)
+		r.must(r.Load(c.state))
+		if is("a snapshot of "+name, c.held); (r.last() == Order{1, Hold, ""}) != c.held || r.Status().Pushing {
+			t.Errorf("a snapshot of %s: %+v", name, r.last())
+		}
 	}
 }
 
@@ -549,8 +605,8 @@ func TestFallOff(t *testing.T) {
 	r.FallOff()
 	r.put(resetControl, resetKey)
 	b := make([]byte, 4)
-	if r.Read(config, 0, b); r.get(scratch1) != 1<<64-1 || le.Uint32(b) != 1<<32-1 || r.Last() != 0 {
-		t.Errorf("%#x, % x, %d", r.get(scratch1), b, r.Last())
+	if r.Read(config, 0, b); r.get(scratch1) != 1<<64-1 || le.Uint32(b) != 1<<32-1 || r.last().Number != 0 {
+		t.Errorf("%#x, % x, %d", r.get(scratch1), b, r.last().Number)
 	}
 	if r.PowerCycle(); r.get(scratch1) != 0 {
 		t.Error("it has not come back")
@@ -623,7 +679,7 @@ func TestSnapshot(t *testing.T) {
 	if o.words(toComputer, message[16:]); o.screen.String() != "half of it" {
 		t.Errorf("%q", o.screen)
 	}
-	if o.Last() != 0 {
+	if o.last().Number != 0 {
 		t.Error("there is an order")
 	}
 	r.FallOff()

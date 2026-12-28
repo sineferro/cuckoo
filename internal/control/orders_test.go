@@ -84,16 +84,18 @@ func TestOrders(t *testing.T) {
 	}
 	want("computer/orders", 200, `{"number":0}`)
 	want("computer/orders?after=0", 204, "")
-	want("computer/orders?after=4&wait=1ms", 204, "")
+	want("computer/orders?after=4&wait=1m", 200, `{"number":0}`)
 	b.reset(1)
 	want("computer/orders", 200, `{"number":1}`)
 	want("computer/orders?after=0&wait=30s", 200, `{"number":1,"order":"reset"}`)
 	want("computer/orders?after=1", 204, "")
 	b.reset(0)
+	want("computer/orders", 200, `{"number":2,"held":true}`)
 	want("computer/orders?after=1", 200, `{"number":2,"order":"hold"}`)
 	want("computer/boot/kernel?number=2", 409, `{"reason":"other-order"}`)
 	kernel := strings.Repeat("a kernel", 1<<18) + "."
 	b.pushes(kernel)
+	want("computer/orders", 200, `{"number":4}`)
 	want("computer/orders?after=1", 200, `{"number":4,"order":"boot","arguments":"quiet"}`)
 	want("computer/boot/kernel?number=4", 200, kernel)
 	want("computer/boot/initramfs?number=4", 200, "initramfs")
@@ -205,9 +207,10 @@ func TestALongFile(t *testing.T) {
 	served(t, func(b besides, dial func() net.Conn) {
 		const size = 8 << 20
 		b.pushes(strings.Repeat("a kernel", size/8))
+		number, _ := b.Last()
 		ask := func() (net.Conn, *http.Response) {
 			c := dial()
-			fmt.Fprintf(c, "GET /v0/computer/boot/kernel?number=%d HTTP/1.1\r\nHost: cuckoo\r\n\r\n", b.Last())
+			fmt.Fprintf(c, "GET /v0/computer/boot/kernel?number=%d HTTP/1.1\r\nHost: cuckoo\r\n\r\n", number)
 			a, err := http.ReadResponse(bufio.NewReader(c), nil)
 			if err != nil {
 				t.Fatal(err)

@@ -59,7 +59,7 @@ func (w *way) open(card *device.Card, dir string, log *slog.Logger) (*beside, er
 	line := console.New(l)
 	d := rshim.New(rshim.Config{
 		PCI: card.Common(), Card: card.Shown, Dir: dir, Wire: network, Console: line,
-		Clock: clock.New(250 * time.Millisecond), Log: log,
+		First: clock.Date(), Clock: clock.New(250 * time.Millisecond), Log: log,
 	})
 	card.Join(d)
 	return &beside{d, func() error { return line.Serve(d.Type) }, func() { endOf(); d.Close(); network.Close() }}, nil

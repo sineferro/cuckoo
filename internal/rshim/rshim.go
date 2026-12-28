@@ -39,6 +39,7 @@ type Config struct {
 	Dir     string // for the files of a stream, which have no name there
 	Wire    Wire
 	Console interface{ Write(text []byte) } // which waits for nobody
+	First   uint64                          // the number that the orders come after, another at each start of the program
 	Clock   clock.Clock
 	Log     *slog.Logger
 }
@@ -69,7 +70,7 @@ func New(c Config) *Device {
 	c.PCI.Vendor, c.PCI.Device, c.PCI.Class = 0x15b3, 0xc2d4, 0x080100
 	c.PCI.BARs = []pci.BAR{{Size: barSize}}
 	d := &Device{Config: c, end: make(chan struct{}), closing: make(chan struct{}, 1)}
-	d.changed = make(chan struct{})
+	d.order.Number, d.changed = c.First, make(chan struct{})
 	d.start()
 	d.working.Go(d.work)
 	return d
@@ -280,6 +281,7 @@ type saved struct {
 	Registers    registers
 	Up           time.Duration
 	In, Out      []byte
+	Held         bool // the computer
 	Waits        bool // for a stream, or the rest of it
 }
 
@@ -289,7 +291,7 @@ func (d *Device) Save() ([]byte, error) {
 	defer d.mu.Unlock()
 	return state.Encode(stateVersion, saved{
 		Space: d.space.Bytes, Speed: d.speed, Width: d.width, Off: d.off, Registers: d.registers,
-		Up: d.Clock.Now() - d.started, In: d.in.Partial(), Out: d.out, Waits: d.push != nil,
+		Up: d.Clock.Now() - d.started, In: d.in.Partial(), Out: d.out, Held: d.held(), Waits: d.push != nil,
 	})
 }
 
@@ -319,9 +321,11 @@ func (d *Device) Load(b []byte) error {
 	d.space.Bytes = s.Space
 	d.registers, d.in, d.out = s.Registers, in, s.Out
 	d.started = d.Clock.Now() - s.Up
-	if s.Waits {
+	if s.Held {
 		d.give(Hold, "")
-		d.refuse("it was on its way when the server was saved, and is not in the snapshot")
+		if s.Waits {
+			d.refuse("it was on its way when the server was saved, and is not in the snapshot")
+		}
 	}
 	return nil
 }

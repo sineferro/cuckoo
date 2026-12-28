@@ -114,15 +114,19 @@ with the next order or with cuckoo. A stream of a gigabyte wants so much room, s
 
 ```sh
 card() { curl -sS --unix-socket /tmp/bf3.control "http://cuckoo/v0/$@"; }
-card computer/orders                           # {"number":0}: what was before is over
-card 'computer/orders?after=0&wait=30s'        # the next one, or nothing after 30 seconds
-card 'computer/boot/kernel?number=2' -o kernel # with boot: this and computer/boot/initramfs
+N=$(card computer/orders | jq .number)          # what was before is over
+card "computer/orders?after=$N&wait=30s"        # the next one, or nothing after 30 seconds
+card "computer/boot/kernel?number=$M" -o kernel # with boot, whose number is M: this and computer/boot/initramfs
 ```
+
+The numbers only tell one order from another, and cuckoo has others after each start. So one that was asked with a number from
+before answers at once. The first answer has `"held":true` as well if the computer is to be held at that moment, because its
+stream has not come yet or was refused: then hold it, as with `hold`.
 
 A stream that is damaged, that is cut off or that has no kernel gives no order, and the computer waits on. The reason is in
 `status`, in `computer.rshim.refused`, in the log, and in the server with `echo DISPLAY_LEVEL 2 > /dev/rshim0/misc` before
-`misc` is read. A snapshot of the server keeps its driver at work, but not a stream that is on its way: that is refused, and
-the order is `hold` once more.
+`misc` is read. A snapshot of the server keeps its driver at work, but not a stream that is on its way: that is refused. The
+order is `hold` once more, as it is where the computer was held already.
 
 ## The mode
 

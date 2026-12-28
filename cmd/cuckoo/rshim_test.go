@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sineferro/cuckoo/internal/clock"
 	"github.com/sineferro/cuckoo/internal/program"
 )
 
@@ -66,6 +67,22 @@ func TestSocketsOfARshimAreApart(t *testing.T) {
 		io.Discard, io.Discard); code != program.Done {
 		t.Error("a card without the function has its sockets:", code)
 	}
+}
+
+// The numbers of orders are of the time of the start, so that those of an earlier one are none of them.
+func TestNumbersOfAStart(t *testing.T) {
+	before := clock.Date()
+	s := serveBeside(t, withRshim)
+	a, err := s.operator().Get("http://cuckoo/v0/computer/orders")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Body.Close()
+	var last struct{ Number uint64 }
+	if err := json.NewDecoder(a.Body).Decode(&last); err != nil || last.Number < before || last.Number > clock.Date() {
+		t.Error(last.Number, before, err)
+	}
+	s.ends()
 }
 
 // What the driver writes gets to a console and to a network of the computer's.

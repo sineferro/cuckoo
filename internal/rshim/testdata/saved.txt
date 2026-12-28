@@ -7,6 +7,7 @@ rshim.registers.LogTaken bool
 rshim.registers.Said []uint64
 rshim.registers.Scratch [4]uint64
 rshim.registers.Spills bool
+rshim.saved.Held bool
 rshim.saved.In []uint8
 rshim.saved.Off bool
 rshim.saved.Out []uint8

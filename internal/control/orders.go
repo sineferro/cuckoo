@@ -28,8 +28,9 @@ const bytesType = "application/octet-stream"
 
 // order is an answer.
 type order struct {
-	Number    uint64    `json:"number" doc:"The order's number. The first since the program started is 1, and 0 is before it."`
-	Order     orderName `json:"order,omitempty" doc:"What is to happen to the computer. It is there with \"after\" alone."`
+	Number    uint64    `json:"number" doc:"The order's number, which only tells it from any other, of an earlier start too."`
+	Held      bool      `json:"held,omitempty" doc:"The computer is to be held now. It is there without \"after\" alone."`
+	Order     orderName `json:"order,omitempty" doc:"What is to happen to the computer. With \"after\" alone, if there was any."`
 	Arguments string    `json:"arguments,omitempty" doc:"The arguments of the kernel, with boot, if there are any."`
 }
 
@@ -52,9 +53,12 @@ func orderCalls(d *rshim.Device) []call {
 		{path: "computer/orders", group: "Computer", summary: "What is to happen to the card's own computer",
 			text: "The server resets that computer, and starts it, by the card's function rshim. The computer is no part of " +
 				"this program: whoever has its machine asks here, and does it. Without `after` the answer is the number of the " +
-				"last order, at once, and that order is not to be carried out any more. With `after` it is the last order as " +
-				"soon as that has another number, or 204 if there was none within `wait`. Orders that came between are not " +
-				"told, as the last says all. `hold`: the computer's system is gone, its power stays, and it waits. `boot`: it " +
+				"last order, at once, and that order is not to be carried out any more. But with `held` whoever asks is to " +
+				"hold the computer now, as for `hold`: its stream has not come yet, or was refused. With `after` the answer is " +
+				"the last order as soon as that has another number, or 204 if there was none within `wait`. A number from " +
+				"before this program was started again is another too, and gets the present one at once, without an order if " +
+				"there was none since. Orders that came between are not told, as the last says all. `hold`: the " +
+				"computer's system is gone, its power stays, and it waits. `boot`: it " +
 				"starts once from the kernel, the initramfs and the arguments of this order, and its next reset is from its " +
 				"disk. `reset`: it is reset. A card without the function refuses with `unsupported`.",
 			refuses: []string{badQuery, unsupported}, do: nextOrder(d)},
@@ -91,7 +95,8 @@ func nextOrder(d *rshim.Device) doer {
 				return nil, errNoRshim
 			}
 			if in.After == "" {
-				return &answer{http.StatusOK, order{Number: d.Last()}}, nil
+				number, held := d.Last()
+				return &answer{http.StatusOK, order{Number: number, Held: held}}, nil
 			}
 			after, err := strconv.ParseUint(in.After, 10, 64)
 			if err != nil {
@@ -107,7 +112,7 @@ func nextOrder(d *rshim.Device) doer {
 			if !is {
 				return &answer{Status: http.StatusNoContent}, nil
 			}
-			return &answer{http.StatusOK, order{o.Number, orderName(o.Name), o.Arguments}}, nil
+			return &answer{http.StatusOK, order{Number: o.Number, Order: orderName(o.Name), Arguments: o.Arguments}}, nil
 		})
 	}
 }
