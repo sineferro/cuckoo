@@ -74,7 +74,8 @@ operator API's address, as unix:/path, and wire the path of the cable's own end.
 
 In rshim function is the socket of the function for the server, console a stream socket at which cuckoo listens for the
 computer's end of its console, and net and netPeer the two ends of the computer's network with the server, datagram sockets
-as those of the cable, of which cuckoo has the first.
+as those of the cable, of which cuckoo has the first. log is a stream socket too: each line that comes there is a message of the
+computer's in the log that the server's driver shows.
 
 An Ethernet port has --wire and --peer, and an InfiniBand one --switch. The card's file says what the port is, unless a
 setting that was made in the card and is kept in --flash says otherwise. A port without either has no cable in it.
@@ -87,7 +88,7 @@ so it takes none of the options for them, --flash included.`}
 		"the `directory` of a network card's flash, which is made if it is not there (required for such a card)")
 	fl.StringVar(&o.socket, "socket", "",
 		"the `path` of the function's socket; a virtual one's has .vf1 and so on behind it, and those of the card's own "+
-			"computer have .port and .server, and those of its rshim .rshim, .console, .net and .net-peer (required)")
+			"computer have .port and .server, and those of its rshim .rshim, .console, .net, .net-peer and .log (required)")
 	fl.StringVar(&o.unit.SerialNumber, "serial-number", "", "the board's serial number, in the place of the file's")
 	fl.Var(&o.unit.MAC, "mac", "the port's address, as 02:00:00:00:71:01, in the place of the file's")
 	fl.Var(&o.unit.GUID, "guid", "the port's GUID, as 02:00:00:03:00:00:71:01, in the place of the file's")
@@ -273,7 +274,7 @@ func serve(ctx context.Context, o options, log *slog.Logger, tell func(ready)) e
 			return err
 		}
 		defer b.end()
-		beside, functions, others = b.Device, append(functions, b), append(others, b.talk)
+		beside, functions, others = b.Device, append(functions, b), append(others, b.talk...)
 	}
 	return attend(ctx, o, c.Name, is, functions,
 		func(l net.Listener) error { return control.Serve(l, card, made.server, made.atPort, beside, log) }, log, tell, others...)

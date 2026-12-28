@@ -133,6 +133,9 @@ For a card whose file has `rshim`. What the driver does never waits for the comp
 | Pieces of text that wait for that client | 256 | `console.depth` | Lost |
 | Words that wait in the boot FIFO while no stream is awaited | 512 | `rshim.bootWords` | The FIFO shows that it is full, and words are lost |
 | Words of the log that the driver shows | 128 | `rshim.logWords` | The log starts anew |
+| Messages for the log while the driver has it | 127 words together | `rshim.logWords` | Those that wait are lost, and later ones are kept |
+| The text of a message in it | 1008 bytes | `rshim.maxSaid` | The rest is cut off |
+| A line that a client of the log sends, with its level | 1 KiB | `console.maxLine` | The rest is cut off |
 | Images in a stream | 256 | `bootstream.maxImages` | The stream is refused |
 | A kernel | 256 MiB, in a file | `bootstream.maxKernel` | The stream is refused |
 | An initramfs | 3 GiB, in a file | `bootstream.maxInitramfs` | The stream is refused |

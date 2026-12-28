@@ -38,6 +38,7 @@ func TestReadyOfARshim(t *testing.T) {
 	}
 	want := map[string]string{
 		"function": at + ".rshim", "console": at + ".console", "net": at + ".net", "netPeer": at + ".net-peer",
+		"log": at + ".log",
 	}
 	if !reflect.DeepEqual(said.Rshim, want) {
 		t.Errorf("%v", said.Rshim)
@@ -55,7 +56,7 @@ func TestReadyOfARshim(t *testing.T) {
 
 func TestSocketsOfARshimAreApart(t *testing.T) {
 	dir := t.TempDir()
-	for _, name := range []string{"rshim", "console", "net", "net-peer"} {
+	for _, name := range []string{"rshim", "console", "net", "net-peer", "log"} {
 		var stderr bytes.Buffer
 		args := "serve" + withRshim + " --flash " + dir + "/flash --socket " + dir + "/s --listen unix:" + dir + "/s." + name
 		code := run(t, args, io.Discard, &stderr)
@@ -118,6 +119,16 @@ func TestTheComputersEnd(t *testing.T) {
 	write([]byte{'h', 'i', 0, 0, 0, 0, 0, 0})
 	if n, err := line.Read(b); err != nil || string(b[:n]) != "hi" {
 		t.Errorf("%q %v", b[:n], err)
+	}
+	log, err := net.Dial("unix", s.dir+"/socket.log")
+	if err != nil {
+		t.Fatal(err)
+	}
+	io.WriteString(log, "Linux up") // and no more of that line
+	log.Close()
+	for is := byte(0); is == 0; {
+		const regionRead, logIndex = 9, 0x600
+		is = ask(t, machine, regionRead, access(logIndex))[16]
 	}
 	write([]byte{1, 0, 5, 0, 0, 0, 0, 0})
 	write([]byte("frame\x00\x00\x00"))

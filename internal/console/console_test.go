@@ -4,9 +4,11 @@ package console
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"net"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -96,4 +98,42 @@ func TestAClientThatDoesNotRead(t *testing.T) {
 		t.Errorf("%d bytes came", n)
 	}
 	c.Close()
+}
+
+// Each line is told once, whatever pieces it comes in, and one that its client has not ended too.
+func TestLines(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "s")
+	l, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, ended := make(chan string), make(chan error)
+	go func() { ended <- Lines(l, func(line []byte) { got <- string(line) }) }()
+	r := &rig{t: t, path: path}
+	if longest := len("WARN ") + 1008; maxLine < longest {
+		t.Error("the longest message of the log does not fit with its level")
+	}
+	long := strings.Repeat("x", 3*maxLine)
+	first, second := r.dial(), r.dial()
+	io.WriteString(second, "of another\n")
+	second.Close()
+	go func() {
+		for _, text := range []string{"o", "ne\ntwo\r", "\n\n" + long, long, "\nthree\ncut"} {
+			io.WriteString(first, text)
+		}
+		first.(*net.UnixConn).CloseWrite()
+	}()
+	for _, want := range []string{"one", "two", "", long[:maxLine], "three", "cut", "of another"} {
+		if line := <-got; line != want {
+			t.Errorf("%.30q of %d bytes, and not %.30q", line, len(line), want)
+		}
+	}
+	if n, err := first.Read(make([]byte, 1)); err != io.EOF {
+		t.Error("the connection of a client that has gone is open still:", n, err)
+	}
+	first.Close()
+	l.Close()
+	if err := <-ended; !errors.Is(err, net.ErrClosed) {
+		t.Error(err)
+	}
 }

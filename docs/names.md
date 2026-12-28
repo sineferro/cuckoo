@@ -123,6 +123,7 @@ The function rshim, in the sources of [its driver](https://github.com/Mellanox/r
 | The pace of the uptime, 200 MHz | `src/rshim_fuse.c` (`BF3_REF_CLK_IN_HZ`) |
 | The mode in the second scratchpad | `src/rshim_fuse.c`, where `misc` is read |
 | The log's messages | `src/rshim_log.c` |
+| The words of the log that end `bfb-install`, in either case: `Rebooting...`, `finished`, `DPU is ready`, `Linux up`, `CRITICAL ERROR` and `In Enhanced NIC mode`. If `mlxconfig` is there and says that the card is in that mode, only the last. With `--runtime` only `Runtime upgrade finished` | `bfb-install` of its `scripts` (`wait_for_update_to_finish`, `check_nic_mode`) |
 | Heads of messages, their kinds and their sums (`internal/tmfifo`) | `src/rshim.h` (`rshim_tmfifo_msg_hdr_t`), `src/rshim.c` (`rshim_fifo_ctrl_checksum`) |
 | The function's numbers, and the size of its BAR | `src/rshim_pcie.c` |
 | The class `0801`, of a controller of DMA | `include/linux/pci_ids.h` of Linux (`PCI_CLASS_SYSTEM_DMA`) |

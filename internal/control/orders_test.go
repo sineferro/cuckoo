@@ -96,7 +96,7 @@ func TestOrders(t *testing.T) {
 	want("computer/boot/kernel?number=2", 409, `{"reason":"other-order"}`)
 	kernel := strings.Repeat("a kernel", 1<<18) + "."
 	b.pushes(kernel)
-	want("computer/orders", 200, `{"number":4}`)
+	want("computer/orders", 200, `{"number":4,"held":true}`) // until the files have gone
 	want("computer/orders?after=1", 200, `{"number":4,"order":"boot","arguments":"quiet"}`)
 	want("computer/boot/kernel?number=4", 200, kernel)
 	want("computer/boot/initramfs?number=4", 200, "initramfs")

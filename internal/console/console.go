@@ -4,6 +4,7 @@
 package console
 
 import (
+	"bufio"
 	"net"
 	"sync"
 )
@@ -11,6 +12,7 @@ import (
 const (
 	maxPiece = 4 << 10 // of text that a client sends, at a time
 	depth    = 256     // pieces that wait for a client
+	maxLine  = 1 << 10
 )
 
 // Console is such an end. It has one client at a time, and another waits until that has gone.
@@ -76,5 +78,28 @@ func (c *Console) Write(p []byte) {
 	select {
 	case c.queue <- append([]byte(nil), p...): // never, while there is none
 	default:
+	}
+}
+
+// Lines has clients of a line without a way back, one at a time, until the listener closes. It gives what they send by lines,
+// without their ends, and with no more than the beginning of a long one.
+func Lines(l net.Listener, got func(line []byte)) error {
+	for {
+		client, err := l.Accept()
+		if err != nil {
+			return err
+		}
+		r := bufio.NewReaderSize(client, maxLine)
+		for within := false; ; {
+			line, more, err := r.ReadLine()
+			if err != nil {
+				break
+			}
+			if !within {
+				got(line)
+			}
+			within = more
+		}
+		client.Close()
 	}
 }

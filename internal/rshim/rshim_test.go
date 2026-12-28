@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"hash/crc32"
 	"io"
 	"log/slog"
@@ -580,6 +581,66 @@ func TestLog(t *testing.T) {
 	}
 }
 
+// What the computer writes into the log is there as the driver shows it, a line a message.
+func TestLinesOfTheComputer(t *testing.T) {
+	const most = 1008 // of the 128 words one is a head, and one always stays free
+	for in, want := range map[string]string{
+		"INFO one":                               "0[0]: one\n",
+		"WARN two words":                         "1[0]: two words\n",
+		"ERR three":                              "2[0]: three\n",
+		"DPU is ready":                           "0[0]: DPU is ready\n",
+		"ERRATA are none":                        "0[0]: ERRATA are none\n",
+		"info: 100%s":                            "0[0]: info: 100%s\n",
+		"INFO":                                   "0[0]: INFO\n",
+		"":                                       "", // the driver takes a message without text for a failure
+		"WARN ":                                  "",
+		"a\tb\x00c\x7f\xc3\xa9":                  "0[0]: a?b?c???\n",
+		"ERR " + strings.Repeat("x", most):       "2[0]: " + strings.Repeat("x", most) + "\n",
+		"ERR " + strings.Repeat("x", most) + "y": "2[0]: " + strings.Repeat("x", most) + "\n",
+	} {
+		r := start(t)
+		if r.Report([]byte(in)); r.shown() != want {
+			t.Errorf("%.20q: the driver shows %.80q", in, r.shown())
+		}
+	}
+}
+
+func TestALineStaysItsReaders(t *testing.T) {
+	r := start(t)
+	b := []byte("a\tb and the next")
+	if r.Report(b[:3]); string(b) != "a\tb and the next" {
+		t.Errorf("%q", b)
+	}
+}
+
+// Whoever has the log for long holds nobody up, and finds the last lines after it.
+func TestLinesWhileTheDriverReads(t *testing.T) {
+	r := start(t)
+	r.Report([]byte("before"))
+	r.get(semaphore)
+	r.Report([]byte("WARN one"))
+	r.say(failure, "of the card")
+	r.Report([]byte("two"))
+	if r.get(logIndex) != 2 {
+		t.Error("the log changes while the driver has it")
+	}
+	r.put(semaphore, 0)
+	if got := r.shown(); got != "0[0]: before\n1[0]: one\n2[0]: of the card\n0[0]: two\n" {
+		t.Errorf("%q", got)
+	}
+	r.get(semaphore)
+	for n := range 1000 {
+		r.Report(fmt.Appendf(nil, "line %d", n))
+		if size := len(r.Said); size >= logWords {
+			t.Fatalf("%d words wait", size)
+		}
+	}
+	r.put(semaphore, 0)
+	if got := r.shown(); !strings.HasSuffix(got, "0[0]: line 998\n0[0]: line 999\n") {
+		t.Errorf("%q", got)
+	}
+}
+
 // Where nobody waits for a stream the boot FIFO fills up, and shows it.
 func TestTheBootFIFOIsFull(t *testing.T) {
 	r := start(t)
@@ -789,11 +850,13 @@ func TestHeld(t *testing.T) {
 	r.shut(nil)
 	is("before the last word", true)
 	r.rings()
-	is("started", false)
+	is("to be started", true) // so that an asker which has just begun does not start it from its disk
 	waiting := r.save()
 	r.takesPart(3)
+	is("in the midst of that", true)
 	part := r.save()
 	r.takes(3)
+	is("started", false)
 	taken := r.save()
 	r.pushes([]byte("no such stream at all...."))
 	is("refused", true)
@@ -1035,6 +1098,35 @@ func FuzzLoad(f *testing.F) {
 		r.put(bootData, 1)
 		if _, err := r.Save(); err != nil {
 			t.Fatal(err)
+		}
+	})
+}
+
+// FuzzReport has the computer write whatever it wants. The driver finds plain text, and something if there was any.
+func FuzzReport(f *testing.F) {
+	r := start(f)
+	f.Add([]byte("INFO one\nERR two\n\nthree"), false)
+	f.Add(bytes.Repeat([]byte("WARN \xff"), 300), true)
+	f.Fuzz(func(t *testing.T, b []byte, taken bool) {
+		r.put(resetControl, resetKey)
+		if taken {
+			r.get(semaphore)
+		}
+		some := false
+		for line := range bytes.SplitSeq(b, []byte("\n")) {
+			r.Report(line)
+			if s := string(line); s != "" && s != "INFO " && s != "WARN " && s != "ERR " {
+				some = true
+			}
+		}
+		r.put(semaphore, 0)
+		got := r.shown()
+		odd := func(c rune) bool { return (c < ' ' || c > '~') && c != '\n' }
+		if some == (got == "") || strings.ContainsFunc(got, odd) {
+			t.Fatalf("%q ends as %q", b, got)
+		}
+		if n := r.get(logIndex); n >= logWords {
+			t.Fatal(n)
 		}
 	})
 }

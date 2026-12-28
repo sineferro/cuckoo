@@ -3,6 +3,7 @@
 package rshim
 
 import (
+	"bytes"
 	"encoding/binary"
 	"fmt"
 
@@ -210,12 +211,44 @@ func (d *Device) writeRegister(at uint64, p []byte) {
 // The levels of the log that the driver shows.
 const (
 	info    = 0
+	warning = 1
 	failure = 2
 )
 
-// say puts a message into the log, in the name of no part of the firmware.
+// maxSaid is the longest text of a message, in bytes: it has a word before it, and one of the log stays free.
+const maxSaid = 8 * (logWords - 2)
+
+// Report has the computer put a line into the log, whose first word may be a level. Without text there is no message, which the
+// driver would take for a failure.
+func (d *Device) Report(line []byte) {
+	level := uint64(info)
+	for name, is := range map[string]uint64{"INFO ": info, "WARN ": warning, "ERR ": failure} {
+		if text, has := bytes.CutPrefix(line, []byte(name)); has {
+			level, line = is, text
+			break
+		}
+	}
+	if len(line) == 0 {
+		return
+	}
+	text := bytes.Clone(line[:min(len(line), maxSaid)])
+	for i, c := range text {
+		if c < ' ' || c > '~' {
+			text[i] = '?'
+		}
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.put(level, text)
+}
+
+// say puts a message of the card's own into the log.
 func (d *Device) say(level uint64, format string, a ...any) {
-	text := fmt.Appendf(nil, format, a...)
+	d.put(level, fmt.Appendf(nil, format, a...))
+}
+
+// put adds a message to the log, in the name of no part of the firmware.
+func (d *Device) put(level uint64, text []byte) {
 	text = append(text, make([]byte, -len(text)&7)...)
 	const message = 4
 	words := []uint64{message<<56 | uint64(len(text)/8)<<48 | level}
@@ -223,7 +256,10 @@ func (d *Device) say(level uint64, format string, a ...any) {
 		words = append(words, le.Uint64(text))
 	}
 	if d.LogTaken {
-		d.Said = words // and what was said before it is of less interest
+		if len(d.Said)+len(words) >= logWords {
+			d.Said = nil // as the log itself starts anew
+		}
+		d.Said = append(d.Said, words...)
 		return
 	}
 	d.log(words)

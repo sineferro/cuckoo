@@ -66,6 +66,7 @@ bin/cuckoo serve --card examples/bluefield-3-rshim.yaml --flash /var/tmp/bf3 --s
 | --- | --- |
 | `/tmp/bf3.sock.rshim` | The function, for the server's machine: [attach](attach.md#qemu) it in a slot of its own |
 | `/tmp/bf3.sock.console` | The computer's console: a stream socket at which cuckoo listens, for one client at a time |
+| `/tmp/bf3.sock.log` | What the computer has to say in the log that `misc` shows: a stream socket, for one client at a time, with one message in a line |
 | `/tmp/bf3.sock.net`, `.net-peer` | The computer's network with the server: datagram sockets as those of [the cable](attach.md), with one frame in each message. cuckoo has the first, and whoever is the computer makes the second |
 
 The line of JSON at the start has them in `rshim`. In the server:
@@ -82,6 +83,18 @@ console there with `-chardev socket,id=c0,path=/tmp/bf3.sock.console` and a devi
 
 **The console** is `screen /dev/rshim0/console` in the server. What is written while nobody is at the other end is
 lost. With `virtconsole` there, `systemctl start serial-getty@hvc0` in the computer gives a login.
+
+**The log** is what the server sees in `misc` with `echo DISPLAY_LEVEL 2 > /dev/rshim0/misc`. A real computer's installer tells
+there how far it is. A machine of QEMU's gets there by a port of its own, with `-device virtio-serial`,
+`-chardev socket,id=c1,path=/tmp/bf3.sock.log` and `-device virtserialport,chardev=c1,name=log`, and in the computer:
+
+```sh
+echo "INFO Installing" > /dev/virtio-ports/log
+echo "ERR the disk is full" > /dev/virtio-ports/log
+```
+
+`INFO`, `WARN` or `ERR` before the text is the level, and without one it is `INFO`. What is not plain ASCII becomes `?`, and
+what is behind the 1008th character is left out. The log has little room, 1024 bytes for all, and starts anew when that is full.
 
 **The network** is the port `tmfifo_net0` in the server. By custom the server is 192.168.100.1 and the computer 192.168.100.2:
 
@@ -103,9 +116,13 @@ with the next order or with cuckoo. The `bf.cfg` can have up to 1023 KiB. A stre
 have that directory in memory, as `/tmp` often is. It goes at about 0.8 MB/s, each word of it being an access of its own that
 leaves the machine.
 
-Push with `cat`, and nothing else behind the `bf.cfg`. The driver's script `bfb-install` pushes in the same way, but then waits
-without an end for words in the log, such as `DPU is ready`, that a real computer writes there and nothing writes here. And the
-file that its option `--rootfs` puts behind the `bf.cfg` would be taken for more of that text.
+The driver's script does the same, `bfb-install --bfb image.bfb --config bf.cfg --rshim rshim0`, and then shows the log until a
+line says that the system is there, such as `DPU is ready` or `Linux up`. cuckoo never writes such a line: the system that was
+pushed has to, [at the log's socket](#reach-it-from-the-server), or the script waits without an end. [names.md](../names.md) has
+all of the words. `CRITICAL ERROR` is one of them, and the script ends with 0 for it too. At each look it shows the log from the
+first line of the level `INFO` on, and then clears it, so a line that is to end the script had better be one of `INFO`.
+Its options `--rootfs` and `--runtime` are of no use here: the file of the first would be taken for more of the `bf.cfg`, and
+for the second nobody reads the stream.
 
 `echo SW_RESET 1 > /dev/rshim0/misc` resets the computer without a stream, or holds it while `BOOT_MODE` is 0. That is so where
 the server was reset in the midst of a push: `echo BOOT_MODE 1 > /dev/rshim0/misc` comes first then.
@@ -127,7 +144,8 @@ card "computer/boot/kernel?number=$M" -o kernel # with boot, whose number is M: 
 
 The numbers only tell one order from another, and cuckoo has others after each start. So one that was asked with a number from
 before answers at once. The first answer has `"held":true` as well if the computer is to be held at that moment, because its
-stream has not come yet or was refused: then hold it, as with `hold`.
+stream has not come yet or was refused, or because nobody has read both files of a `boot` to the end: then hold it, as with
+`hold`. Whoever begins to ask between a `boot` and its files so loses that start, and the image has to be pushed again.
 
 A file that is on its way when another order comes is cut off before its end, and what came of it is of no use.
 

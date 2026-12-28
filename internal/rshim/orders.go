@@ -205,11 +205,12 @@ func (d *Device) abandon(why string) {
 	}
 }
 
-// Last is the number of the last order, or that of no order before the first, and whether the computer is held.
+// Last is the number of the last order, or that of no order before the first, and whether the computer is to be held by whoever
+// has only begun to ask. Its files are of no use to them, as they do not know the order.
 func (d *Device) Last() (number uint64, held bool) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return d.order.Number, d.held()
+	return d.order.Number, d.waits()
 }
 
 // held tells whether the computer waits for a stream, or for a reset after one that was refused.

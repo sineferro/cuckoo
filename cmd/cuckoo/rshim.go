@@ -20,6 +20,7 @@ type way struct {
 	Console  string `json:"console"`
 	Net      string `json:"net"`
 	NetPeer  string `json:"netPeer"`
+	Log      string `json:"log"`
 }
 
 // wayOf gives the paths of a card's, or nil.
@@ -27,20 +28,20 @@ func wayOf(c cardfile.Card, socket string) *way {
 	if c.Computer == nil || !c.Computer.Rshim {
 		return nil
 	}
-	return &way{socket + ".rshim", socket + ".console", socket + ".net", socket + ".net-peer"}
+	return &way{socket + ".rshim", socket + ".console", socket + ".net", socket + ".net-peer", socket + ".log"}
 }
 
 func (w *way) paths() []string {
 	if w == nil {
 		return nil
 	}
-	return []string{w.Function, w.Console, w.Net, w.NetPeer}
+	return []string{w.Function, w.Console, w.Net, w.NetPeer, w.Log}
 }
 
 // beside is the function with what it needs of this computer.
 type beside struct {
 	*rshim.Device
-	talk func() error // has whoever comes to the console, until the end
+	talk []func() error // each has whoever comes to the console or the log, until the end
 	end  func()
 }
 
@@ -56,11 +57,20 @@ func (w *way) open(card *device.Card, dir string, log *slog.Logger) (*beside, er
 		endOf()
 		return nil, err
 	}
+	lines, endLines, err := listen(w.Log)
+	if err != nil {
+		network.Close()
+		endOf()
+		return nil, err
+	}
 	line := console.New(l)
 	d := rshim.New(rshim.Config{
 		PCI: card.Common(), Card: card.Shown, Dir: dir, Wire: network, Console: line,
 		First: clock.Date(), Clock: clock.New(250 * time.Millisecond), Log: log,
 	})
 	card.Join(d)
-	return &beside{d, func() error { return line.Serve(d.Type) }, func() { endOf(); d.Close(); network.Close() }}, nil
+	return &beside{d, []func() error{
+		func() error { return line.Serve(d.Type) },
+		func() error { return console.Lines(lines, d.Report) },
+	}, func() { endOf(); endLines(); d.Close(); network.Close() }}, nil
 }

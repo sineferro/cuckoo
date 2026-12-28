@@ -19,7 +19,8 @@ class Server(Lab):
     def devices(self):
         return [*super().devices(), "-device", "pcie-root-port,id=slot1,chassis=2,slot=2,addr=0x7,x-speed=32,x-width=16",
                 "-device", json.dumps({"driver": "vfio-user-pci", "id": "rshim", "bus": "slot1", "enable-migration": "on",
-                                       "socket": {"type": "unix", "path": self.dir + "/card.sock.rshim"}})]
+                                       "socket": {"type": "unix", "path": self.dir + "/card.sock.rshim"}}),
+                "-device", "virtio-serial-pci,id=ports,addr=0x8"]
 
     def misc(self, level=0):
         return self.out(f"echo DISPLAY_LEVEL {level} > {DEV}/misc && cat {DEV}/misc")
@@ -85,6 +86,28 @@ class Peer:
         if f[12:14] == b"\x08\x00" and f[14] == 0x45 and f[23] == 1 and f[30:34] == self.IP and f[34] == 8:
             check = struct.unpack(">H", f[36:38])[0] + 0x800  # that of an answer, whose type is 0
             return f[12:26] + self.IP + f[26:30] + b"\0\0" + struct.pack(">H", (check & 0xffff) + (check >> 16)) + f[38:]
+
+
+def installed(l, log, *lines):
+    """Runs the driver's bfb-install with the image, as whoever starts the computer sees it. Once the script shows a first line the
+    computer writes the others, until the script has ended. Gives its exit code and what it said."""
+    ended, (number, _) = [], l.last()
+    does = threading.Thread(target=lambda: ended.append(l.run(
+        "bfb-install --bfb /root/image --config /root/bf.cfg --rshim rshim0", check=False, timeout=200)))
+    does.start()
+    while (order := l.order(number)) and order["order"] != "boot":
+        number = order["number"]
+    assert l.last() == (order["number"], True), "whoever asks anew is not told to hold the computer"
+    for name in ("kernel", "initramfs"):
+        l.ask("GET", f"computer/boot/{name}?number={order['number']}")
+    assert l.last() == (order["number"], False)
+    log.sendall(b"INFO installing\n")
+    until(lambda: l.run("grep -q installing /tmp/bfb-install-rshim0.log", check=False)[0] == 0, 30, "the line")
+    assert does.is_alive(), "the script did not wait"
+    while does.is_alive():  # again and again, as it misses an error that it finds without a line of INFO
+        log.sendall("".join(line + "\n" for line in lines).encode())
+        does.join(2)
+    return ended[0]
 
 
 def stream(images, config=""):
@@ -197,11 +220,38 @@ with Server(int(sys.argv[1]) if len(sys.argv) > 1 else 22391, card=CARD_FILE) as
     has(l.status()["computer"]["rshim"]["refused"], "snapshot")
     print("ok a snapshot before anybody has got the files, which are lost", flush=True)
 
+    with open(l.dir + "/bf.cfg", "w") as f:
+        f.write(CONFIG)
+    with open(l.dir + "/image", "wb") as f:
+        f.write(good[:-len(CONFIG)])
+    for name in ("bf.cfg", "image"):
+        l.put(f"{l.dir}/{name}", "/root/" + name)
+    log = socket.socket(socket.AF_UNIX)
+    log.connect(base + ".log")
+    code, said = installed(l, log, "INFO DPU is ready")
+    assert code == 0, said
+    has(said, r"INFO\[MISC\]: installing", r"INFO\[MISC\]: DPU is ready", "'pv' command not found")
+    print("ok bfb-install, which ends by the computer's word", flush=True)
+    code, said = installed(l, log, "INFO verifying", "ERR CRITICAL ERROR: no disk")
+    assert code == 0, said
+    has(said, r"ERR\[MISC\]: CRITICAL ERROR: no disk")
+    print("ok bfb-install shows an error of the computer's, and ends with 0 as well", flush=True)
+    log.close()
+
+    l.qmp("chardev-add", id="log", backend={"type": "socket", "data": {
+        "addr": {"type": "unix", "data": {"path": base + ".log"}}, "server": False}})
+    l.qmp("device_add", driver="virtserialport", id="log0", chardev="log", name="log", bus="ports.0")
+    until(lambda: l.run("test -e /dev/virtio-ports/log", check=False)[0] == 0, 20, "the port")
+    l.out("echo WARN by a port > /dev/virtio-ports/log")
+    until(lambda: re.search(r"WARN\[MISC\]: by a port", l.misc(2)), 20, "its line")
+    print("ok a line by a serial port of QEMU's", flush=True)
+    third, _ = l.last()
+
     odd = complaints(l, "a stream is refused|mlxbf|function=rshim")
     assert not odd, odd  # after a loss of power there are, of the network card's driver
 
     l.out(f"systemd-run -q --unit=lost sh -c 'cat /root/good /root/good /root/good > {DEV}/boot'")
-    until(lambda: l.status()["computer"]["rshim"]["pushedBytes"] > 100000, 30, "the push")
+    until(lambda: (r := l.status()["computer"]["rshim"])["pushing"] and r["pushedBytes"] > 100000, 30, "the push")
     l.ask("POST", "card/power-cycle")
     assert l.order(third + 1) == {"number": third + 2, "order": "reset"} and l.last() == (third + 2, False)
     until(lambda: l.run("systemctl is-active lost", check=False)[1].strip() != "active", 60, "the driver's end of it")
