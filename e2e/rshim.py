@@ -262,12 +262,15 @@ with Server(int(sys.argv[1]) if len(sys.argv) > 1 else 22391, card=CARD_FILE) as
     print("ok a loss of power in a push, which the driver gets over, and the next", flush=True)
 
     before = l.out("cat /proc/sys/kernel/random/boot_id")
+    gone = lambda: int(l.out("dmesg | grep -c 'mlx5.*PCI slot is unavailable' || true"))
+    seen = gone()
     l.out(f"systemd-run -q --unit=end sh -c 'cat /root/good /root/good /root/good > {DEV}/boot'")
     until(lambda: (r := l.status()["computer"]["rshim"])["pushing"] and r["pushedBytes"] > 100000, 30, "the push")
     stop(l.server)
     assert l.server.returncode == 0, l.server.returncode
     until(lambda: l.run("true", check=False)[0] == 0, 30, "the guest")  # which stands still while QEMU waits for an answer
     l.serve()
+    until(lambda: gone() > seen, 30, "the driver's word")  # before which it waits a minute for an answer if its card is taken
     for name in ("rshim", "card0"):
         l.qmp("device_del", id=name)
         l.qmp.wait(("DEVICE_DELETED", name))
