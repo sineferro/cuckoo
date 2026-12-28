@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | `apiVersion` | text | The version of this format: `cuckoo/v0`. |
 | `kind` | text | What the file describes: `Card`. |
-| `family` | text | `connectx-7` or `connectx-8`: the chip's number, the major version of its firmware, its fastest link. |
+| `family` | text | `connectx-7`, `connectx-8` or `bluefield-3`: the chip's number, the major version of its firmware, its fastest link. |
 | `name` | text | The name of the card, as tools print it. |
 | `description` | text | The product name in the vital product data, as tools print it. |
 | `partNumber` | text | The board's part number, PN in the vital product data. |
@@ -31,6 +31,7 @@
 | `sriov.enabled` | true or false | The default of the setting SRIOV_EN. All of `sriov` may be left out: the card can then have no virtual functions. |
 | `sriov.defaultVfs` | number | The default of the setting NUM_OF_VFS. |
 | `sriov.maxVfs` | number | What NUM_OF_VFS can be raised to, up to 127. |
+| `computer.mode` | text | The default of the setting INTERNAL_CPU_OFFLOAD_ENGINE. With `dpu` the computer has the port, and passes on what the server sends and gets. With `nic` the server has it. |
 | `unit.serialNumber` | text | The board's serial number, SN in the vital product data. `--serial-number` wins over it. |
 | `unit.mac` | text | The port's address: six bytes with colons, in quotes if YAML would take them for a number. `--mac` wins over it. |
 | `unit.guid` | text | The port's GUID: eight bytes with colons, in quotes if YAML would take them for a number. `--guid` wins over it. |

@@ -57,13 +57,8 @@ func Open(local, remote string, log *slog.Logger) (*Wire, error) {
 	if err != nil {
 		return nil, err
 	}
-	const patience = 1000 // microseconds that a sender waits for room, which paces it as a wire does
-	err = errors.Join(
-		syscall.SetsockoptTimeval(fd, syscall.SOL_SOCKET, syscall.SO_SNDTIMEO, &syscall.Timeval{Usec: patience}),
-		syscall.SetsockoptInt(fd, syscall.SOL_SOCKET, syscall.SO_SNDBUF, buffer),
-	)
 	var remove func()
-	if err == nil {
+	if err = pace(fd); err == nil {
 		remove, err = Bind(local, func() error {
 			return os.NewSyscallError("bind "+local, syscall.Bind(fd, &syscall.SockaddrUnix{Name: local}))
 		})
@@ -76,6 +71,32 @@ func Open(local, remote string, log *slog.Logger) (*Wire, error) {
 	warn(log, queueFile)
 	w.working.Go(w.receive)
 	return w, nil
+}
+
+// Pair makes both ends of a cable that is inside this process. Each waits for the other no longer than those of Open do.
+func Pair() (a, b *Wire, err error) {
+	fds, err := syscall.Socketpair(syscall.AF_UNIX, syscall.SOCK_DGRAM|syscall.SOCK_CLOEXEC, 0)
+	if err != nil {
+		return nil, nil, os.NewSyscallError("socketpair", err)
+	}
+	if err := errors.Join(pace(fds[0]), pace(fds[1])); err != nil {
+		syscall.Close(fds[0])
+		syscall.Close(fds[1])
+		return nil, nil, err
+	}
+	a, b = start(fds[0], func() {}, nil, nil), start(fds[1], func() {}, nil, nil)
+	a.working.Go(a.receive)
+	b.working.Go(b.receive)
+	return a, b, nil
+}
+
+// pace has a sender wait a little for room, which paces it as a wire does.
+func pace(fd int) error {
+	const patience = 1000 // microseconds
+	return errors.Join(
+		syscall.SetsockoptTimeval(fd, syscall.SOL_SOCKET, syscall.SO_SNDTIMEO, &syscall.Timeval{Usec: patience}),
+		syscall.SetsockoptInt(fd, syscall.SOL_SOCKET, syscall.SO_SNDBUF, buffer),
+	)
 }
 
 // Dial makes an end whose other end is a switch that listens at an address of UDP.

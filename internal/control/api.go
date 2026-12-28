@@ -79,6 +79,7 @@ const (
 	badBody     = "bad-body"
 	unsupported = "unsupported"
 	attached    = "attached"
+	flashFailed = "flash-failed"
 	tooLarge    = "too-large"
 	tooLate     = "too-late"
 	noRoute     = "no-route"
@@ -93,6 +94,7 @@ var refusals = map[string]struct {
 		"or has a value that is out of its range."},
 	unsupported: {http.StatusUnprocessableEntity, "The body is as this document has it, but this card cannot do it."},
 	attached:    {http.StatusConflict, "A machine has the device, and what is asked is not done to one that is in use."},
+	flashFailed: {http.StatusInsufficientStorage, "The flash does not take the write, and has what it had."},
 	tooLate: {http.StatusRequestTimeout,
 		"The body did not come within " + strconv.Itoa(int(bodyIn/time.Second)) + " seconds."},
 	tooLarge: {http.StatusRequestEntityTooLarge, "The body has more than " + strconv.Itoa(maxBody) + " bytes."},

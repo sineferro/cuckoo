@@ -199,3 +199,26 @@ func TestFaults(t *testing.T) {
 		t.Errorf("completion %x", e)
 	}
 }
+
+// Who gives the cable away keeps nothing of what was broken there, and frames that were on their way are lost with it.
+func TestGiveCable(t *testing.T) {
+	from, to := newLab(t), newLab(t)
+	d := from.driver(t, 0).open()
+	if err := from.nic.DelayFrames(time.Second); err != nil {
+		t.Fatal(err)
+	}
+	d.submit(d.sender(), d.request(frame(1, 2, 60)))
+	d.settle()
+	from.nic.LoseFrames(1, 2)
+	from.nic.BreakPort(true)
+	want := from.nic.Faults()
+	from.nic.GiveCable(to.nic)
+	if got, left := to.nic.Faults(), from.nic.Faults(); got != want || left != (Faults{}) {
+		t.Errorf("given %+v, and left %+v", got, left)
+	}
+	from.pass(uint64(time.Hour))
+	from.round()
+	if len(from.cable.out) != 0 {
+		t.Error("a frame has left by a cable that was given away")
+	}
+}

@@ -41,6 +41,7 @@ var layers = map[string][]string{
 		"internal/bits", "internal/clock", "internal/image", "internal/infiniband", "internal/offload", "internal/roce",
 		"internal/steering", "internal/transport",
 	},
+	"internal/dpu":             {"internal/clock", "internal/hca", "internal/wire"},
 	"internal/cardfile":        {"internal/hca", "internal/image", "internal/pcitext", "internal/yamlfile"},
 	"internal/registers":       {"internal/flash", "internal/image"},
 	"internal/image/imagetest": {"internal/image"}, // for tests
@@ -58,8 +59,8 @@ var layers = map[string][]string{
 		"internal/pcitext",
 	},
 	"cmd/cuckoo": {
-		"internal/cardfile", "internal/clock", "internal/control", "internal/device", "internal/flash", "internal/hca",
-		"internal/listed", "internal/listedfile", "internal/pcitext", "internal/program", "internal/vfiouser",
+		"internal/cardfile", "internal/clock", "internal/control", "internal/device", "internal/dpu", "internal/flash",
+		"internal/hca", "internal/listed", "internal/listedfile", "internal/pcitext", "internal/program", "internal/vfiouser",
 		"internal/wire", "internal/yamlfile",
 	},
 	"cmd/cuckoo-pib": {"internal/guest", "internal/program"},

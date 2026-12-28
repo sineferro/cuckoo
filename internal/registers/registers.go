@@ -23,6 +23,8 @@ type Identity struct {
 	Firmware                   image.Info
 	InfiniBand                 bool // by default
 	VFs, MaxVFs                int  // VFs is the default, and 0 is SR-IOV switched off
+	Computer                   bool // the card has one of its own
+	Direct                     bool // by default the server has the port itself, and not that computer
 }
 
 // Status is a register's answer.

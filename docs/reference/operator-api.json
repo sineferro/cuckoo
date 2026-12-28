@@ -1,6 +1,35 @@
 {
   "components": {
     "schemas": {
+      "Computer": {
+        "properties": {
+          "attached": {
+            "description": "Whether a machine has a function of that computer's.",
+            "type": "boolean"
+          },
+          "mode": {
+            "description": "Who has the port, by the settings in force: the card's own computer, or the server.",
+            "enum": [
+              "dpu",
+              "nic"
+            ],
+            "type": "string"
+          },
+          "nextMode": {
+            "description": "The mode from the firmware's next start on, if it is another.",
+            "enum": [
+              "dpu",
+              "nic"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode",
+          "attached"
+        ],
+        "type": "object"
+      },
       "CountBody": {
         "additionalProperties": false,
         "properties": {
@@ -336,6 +365,23 @@
         ],
         "type": "object"
       },
+      "ModeBody": {
+        "additionalProperties": false,
+        "properties": {
+          "mode": {
+            "description": "With dpu the card's own computer has the port, and with nic the server.",
+            "enum": [
+              "dpu",
+              "nic"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode"
+        ],
+        "type": "object"
+      },
       "PciBus": {
         "properties": {
           "link": {
@@ -354,7 +400,7 @@
             "type": "boolean"
           },
           "failedOffloads": {
-            "description": "Checksums and segments that the card could not make for a driver.",
+            "description": "Checksums and segments not made for the driver that has the port.",
             "format": "int64",
             "minimum": 0,
             "type": "integer"
@@ -396,8 +442,11 @@
       "Status": {
         "properties": {
           "attached": {
-            "description": "Whether a machine has the physical function. Without one the card has no power.",
+            "description": "Whether a machine has the physical function, which gives the card its power.",
             "type": "boolean"
+          },
+          "computer": {
+            "$ref": "#/components/schemas/Computer"
           },
           "faults": {
             "$ref": "#/components/schemas/Faults"
@@ -948,6 +997,165 @@
           }
         },
         "summary": "Have the link of PCI Express run slower or narrower",
+        "tags": [
+          "Card"
+        ],
+        "x-max-body-bytes": 4096
+      }
+    },
+    "/v0/card/mode": {
+      "post": {
+        "description": "Sets the setting `INTERNAL_CPU_OFFLOAD_ENGINE`, as a tool in either machine can: with `dpu` the card's own computer has the port, and the server's frames go through it, and with `nic` the server has the port. The card keeps it in its flash, and it is in force from the firmware's next start on, which a power cycle is. Until then `status` has it as `computer.nextMode`. It is refused with `unsupported` by a card that has no computer of its own, and with `flash-failed` if the flash does not take it.",
+        "operationId": "card-mode",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "example": {
+                "mode": "nic"
+              },
+              "schema": {
+                "$ref": "#/components/schemas/ModeBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "It is done. There is no body."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "detail": {
+                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
+                      "type": "string"
+                    },
+                    "reason": {
+                      "description": "Why it came to nothing, a fixed word.",
+                      "enum": [
+                        "bad-body"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "reason"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Bad Request, with one of these reasons:\n\n- `bad-body`: The body is not as this document has it: a member is missing, unknown, of another type, or has a value that is out of its range."
+          },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "detail": {
+                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
+                      "type": "string"
+                    },
+                    "reason": {
+                      "description": "Why it came to nothing, a fixed word.",
+                      "enum": [
+                        "too-late"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "reason"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Request Timeout, with one of these reasons:\n\n- `too-late`: The body did not come within 5 seconds."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "detail": {
+                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
+                      "type": "string"
+                    },
+                    "reason": {
+                      "description": "Why it came to nothing, a fixed word.",
+                      "enum": [
+                        "too-large"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "reason"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Request Entity Too Large, with one of these reasons:\n\n- `too-large`: The body has more than 4096 bytes."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "detail": {
+                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
+                      "type": "string"
+                    },
+                    "reason": {
+                      "description": "Why it came to nothing, a fixed word.",
+                      "enum": [
+                        "unsupported"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "reason"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Unprocessable Entity, with one of these reasons:\n\n- `unsupported`: The body is as this document has it, but this card cannot do it."
+          },
+          "507": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "detail": {
+                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
+                      "type": "string"
+                    },
+                    "reason": {
+                      "description": "Why it came to nothing, a fixed word.",
+                      "enum": [
+                        "flash-failed"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "reason"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Insufficient Storage, with one of these reasons:\n\n- `flash-failed`: The flash does not take the write, and has what it had."
+          }
+        },
+        "summary": "Have the card's own computer have the port, or the server",
         "tags": [
           "Card"
         ],

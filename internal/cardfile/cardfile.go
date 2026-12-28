@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"math"
 	"os"
 	"regexp"
 	"slices"
@@ -38,7 +39,7 @@ type Card struct {
 	APIVersion string `yaml:"apiVersion"`
 	// What the file describes: `Card`.
 	Kind string `yaml:"kind"`
-	// `connectx-7` or `connectx-8`: the chip's number, the major version of its firmware, its fastest link.
+	// `connectx-7`, `connectx-8` or `bluefield-3`: the chip's number, the major version of its firmware, its fastest link.
 	Family string `yaml:"family"`
 	// The name of the card, as tools print it.
 	Name string `yaml:"name"`
@@ -68,8 +69,23 @@ type Card struct {
 		// What NUM_OF_VFS can be raised to, up to 127.
 		MaxVFs int `yaml:"maxVfs"`
 	} `yaml:"sriov"`
-	Unit Unit `yaml:"unit"`
+	Computer *Computer `yaml:"computer"`
+	Unit     Unit      `yaml:"unit"`
 }
+
+// Computer is the card's own, as a BlueField has one. All of `computer` may be left out: the card is then what a server sees of
+// it, with the port at the server's function. With it the card has two functions more, which that computer's machine is given.
+type Computer struct {
+	// The default of the setting INTERNAL_CPU_OFFLOAD_ENGINE. With `dpu` the computer has the port, and passes on what the
+	// server sends and gets. With `nic` the server has it.
+	Mode string `yaml:"mode"`
+}
+
+// The modes of a card that has a computer.
+const (
+	DPU = "dpu"
+	NIC = "nic"
+)
 
 // Field is a field of the vital product data.
 type Field struct {
@@ -124,11 +140,13 @@ type Family struct {
 	Hardware uint16 // the chip, as its registers name it
 	Firmware uint16 // the major version of all of its firmware
 	MaxSpeed speed
+	Computer bool // a card of it can have one of its own
 }
 
 var families = map[string]Family{
-	"connectx-7": {Hardware: 0x218, Firmware: 28, MaxSpeed: 5},
-	"connectx-8": {Hardware: 0x21e, Firmware: 40, MaxSpeed: 6},
+	"connectx-7":  {Hardware: 0x218, Firmware: 28, MaxSpeed: 5},
+	"connectx-8":  {Hardware: 0x21e, Firmware: 40, MaxSpeed: 6},
+	"bluefield-3": {Hardware: 0x21c, Firmware: 32, MaxSpeed: 5, Computer: true},
 }
 
 // The types of a port.
@@ -282,6 +300,14 @@ func (c *Card) check(f Family) (errs pcitext.Mistakes) {
 	need(!s.Enabled || s.VFs > 0, "/sriov: enabled without defaultVfs")
 	need(s.MaxVFs == 0 || c.PCI.VFID.Device != 0 && c.PCI.VFID.Vendor == c.PCI.ID.Vendor,
 		"/pci/vfId: wants a device of the vendor of /pci/id")
+	if own := c.Computer; own != nil {
+		need(f.Computer, "/computer: no card of this family has one")
+		need(own.Mode == DPU || own.Mode == NIC, "/computer/mode: wants %s or %s", DPU, NIC)
+		need(c.Port.Type == Ethernet, "/port/type: wants %s with a computer", Ethernet)
+		const last = 1<<24 - 1 // of the numbers that one maker gives
+		need(c.Unit.MAC&last <= last-2, "/unit/mac: the two that follow it are the computer's, and there are none")
+		need(c.Unit.GUID <= math.MaxUint64-2, "/unit/guid: the two that follow it are the computer's, and there are none")
+	}
 	const nowhere = "%s: not in the file, and no %s is given"
 	if u := c.Unit; u.SerialNumber == "" {
 		need(false, nowhere, "/unit/serialNumber", "--serial-number")

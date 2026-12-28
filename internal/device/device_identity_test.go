@@ -3,7 +3,6 @@
 package device
 
 import (
-	"bytes"
 	"errors"
 	"slices"
 	"strings"
@@ -239,26 +238,5 @@ func TestSnapshotOfAnotherIdentity(t *testing.T) {
 		} else if c.fits {
 			o.shows(otherPart, otherUnit)
 		}
-	}
-}
-
-// States of v0.1 have only the name and the serial number of the card.
-func TestSnapshotWithTheShortName(t *testing.T) {
-	r := start(t, t.TempDir()).attach()
-	of := func(name string) []byte {
-		b, err := state.Encode(stateVersion, saved{Card: name, Space: r.Functions()[0].space.Bytes, Shared: &shared{}})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return b
-	}
-	if err := r.Functions()[0].Load(of("SIM-CX7-1E SIM0000001")); err != nil {
-		t.Error(err)
-	}
-	if err := r.Functions()[0].Load(of("SIM-CX7-1E SIM0000009")); !errors.Is(err, state.Err) {
-		t.Error(err)
-	}
-	if b, err := r.Functions()[0].Save(); err != nil || !bytes.Contains(b, []byte("SIM0000001 SIM-CX7-1E 02:00")) {
-		t.Error("the state does not say which card it is of", err)
 	}
 }

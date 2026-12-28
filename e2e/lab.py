@@ -106,6 +106,12 @@ class Lab:
             d["sriov-pf"] = "card0"
         return d
 
+    def devices(self):
+        a = ["-device", "pcie-root-port,id=slot0,chassis=1,slot=1,addr=0x6,x-speed=32,x-width=16"]
+        for n in [*range(1, self.vfs + 1), 0]:
+            a += ["-device", json.dumps(self.device(n))]
+        return a
+
     def boot(self, *more):
         qmp = self.dir + "/qmp"
         if os.path.exists(qmp):
@@ -119,10 +125,8 @@ class Lab:
              "-drive", f"if=none,id=d0,format=qcow2,file={self.disk}", "-device", "nvme,drive=d0,serial=disk0,addr=0x11",
              "-netdev", f"user,id=n0,hostfwd=tcp:127.0.0.1:{self.port}-:22", "-device", "virtio-net-pci,netdev=n0,addr=0x5",
              "-device", "virtio-rng-pci,addr=0x1e",
-             "-device", "pcie-root-port,id=slot0,chassis=1,slot=1,addr=0x6,x-speed=32,x-width=16",
              "-serial", f"file:{self.dir}/console.log", "-qmp", f"unix:{qmp},server=on,wait=off"]
-        for n in [*range(1, self.vfs + 1), 0]:
-            a += ["-device", json.dumps(self.device(n))]
+        a += self.devices()
         with open(self.dir + "/qemu.log", "a") as log:
             self.qemu = subprocess.Popen(a + list(more), stdin=subprocess.DEVNULL, stdout=log, stderr=log)
         self.qmp = Qmp(qmp)

@@ -1,0 +1,37 @@
+# A BlueField-3 with a computer of its own, which has the port: what the server sends and gets goes through it (DPU mode). The
+# numbers of the vendor and the device are from the public list pci.ids. The product and all of its other numbers are invented.
+apiVersion: cuckoo/v0
+kind: Card
+family: bluefield-3
+name: SIM-BF3-1D
+description: Simulated BlueField-3 DPU, one Ethernet port, PCIe 5.0 x16
+partNumber: SIM-BF3-1D
+boardRevision: A1
+vpd:
+  - {key: V0, value: PCIeGen5 x16}
+pci:
+  id: "15b3:a2dc"
+  vfId: "15b3:101e"
+  subsystem: "15b3:f005"
+  revision: "00"
+  maxLink: {width: 16, speed: 32GT/s}
+firmware:
+  version: 32.99.1000
+  built: 2026-01-31
+  psid: SIM0000000005
+port:
+  type: ethernet
+  speed: 400Gb/s
+  lanes: 4
+sriov:
+  enabled: true
+  defaultVfs: 2
+  maxVfs: 8
+# The card's own computer, for which cuckoo makes two functions more. A virtual machine is to have them, which is that computer.
+computer:
+  mode: dpu
+# What is this one card's. The two addresses that follow the MAC, and the two that follow the GUID, are the computer's. The options --serial-number, --mac and --guid win over it, so that one file does for many cards.
+unit:
+  serialNumber: SIM0000005
+  mac: 02:00:00:00:a2:11
+  guid: 02:00:00:03:00:00:a2:11

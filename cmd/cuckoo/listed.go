@@ -77,6 +77,6 @@ func serveListed(ctx context.Context, o options, log *slog.Logger, tell func(rea
 		return err
 	}
 	d := listed.New(f)
-	return attend(ctx, o, f.Name, []string{o.socket}, []vfiouser.Device{d},
+	return attend(ctx, o, f.Name, ready{Functions: []string{o.socket}}, []vfiouser.Device{d},
 		func(l net.Listener) error { return control.ServeListed(l, d, log) }, log, tell)
 }

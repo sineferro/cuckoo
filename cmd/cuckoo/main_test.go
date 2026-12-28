@@ -25,6 +25,7 @@ const (
 	ethernet   = " --card ../../examples/connectx-7-ethernet.yaml"
 	infiniBand = " --card ../../examples/connectx-8-infiniband.yaml"
 	listedGPU  = " --card ../../examples/listed-gpu.yaml"
+	bluefield  = " --card ../../examples/bluefield-3-dpu.yaml"
 )
 
 // run does a command line that a signal ends as soon as it serves.
@@ -73,6 +74,8 @@ func TestServe(t *testing.T) {
 		{"serve" + ethernet + at + " --listen unix:" + dir + "/socket.vf9", program.Done,
 			`msg="the card is served" name=SIM-CX7-1E version=`},
 		{"serve" + infiniBand + at, program.Done, "the card is served"},
+		{"serve" + bluefield + at, program.Done, "the card is served"},
+		{"serve" + bluefield + at + " --listen unix:" + dir + "/socket.port", program.Usage, "is the path of two sockets"},
 		{"serve" + ethernet + " --socket " + dir + "/socket", program.Usage, `required flag(s) "flash" not set`},
 		{"serve" + ethernet + at + " --pci-serial-number 02:00:00:00:00:00:00:01", program.Usage,
 			"--pci-serial-number is for a file of the kind ListedDevice"},
@@ -165,13 +168,13 @@ func TestReady(t *testing.T) {
 	out, in := io.Pipe()
 	ended := make(chan program.Code)
 	go func() {
-		ended <- program.Run(ctx, commands(), strings.Fields("serve"+ethernet+" --flash "+dir+"/state --socket "+socket+
+		ended <- program.Run(ctx, commands(), strings.Fields("serve"+bluefield+" --flash "+dir+"/state --socket "+socket+
 			" --listen unix:"+dir+"/api --wire "+dir+"/wire --peer "+dir+"/peer"), in, io.Discard)
 		in.Close()
 	}()
 	var said struct {
-		Functions []string
-		API, Wire string
+		Functions, Computer []string
+		API, Wire           string
 	}
 	lines := json.NewDecoder(out)
 	if err := lines.Decode(&said); err != nil {
@@ -181,10 +184,12 @@ func TestReady(t *testing.T) {
 	for _, n := range "12345678" {
 		want = append(want, socket+".vf"+string(n))
 	}
-	if !slices.Equal(said.Functions, want) || said.API != "unix:"+dir+"/api" || said.Wire != dir+"/wire" {
+	computer := []string{socket + ".port", socket + ".server"}
+	if !slices.Equal(said.Functions, want) || !slices.Equal(said.Computer, computer) ||
+		said.API != "unix:"+dir+"/api" || said.Wire != dir+"/wire" {
 		t.Errorf("%+v", said)
 	}
-	for _, path := range said.Functions {
+	for _, path := range append(said.Functions, said.Computer...) {
 		c, err := net.Dial("unix", path)
 		if err != nil {
 			t.Fatal(err)
@@ -198,7 +203,7 @@ func TestReady(t *testing.T) {
 	var status struct{ Name string }
 	if a, err := client.Get("http://cuckoo/v0/status"); err != nil {
 		t.Error(err)
-	} else if json.NewDecoder(a.Body).Decode(&status); status.Name != "SIM-CX7-1E" {
+	} else if json.NewDecoder(a.Body).Decode(&status); status.Name != "SIM-BF3-1D" {
 		t.Errorf("%s, %+v", a.Status, status)
 	}
 	stop()

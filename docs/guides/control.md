@@ -66,6 +66,7 @@ power cycle ends them.
 | `card/power-cycle` | | The card loses power and gets it back |
 | `card/fall-off` | | The card leaves the bus: all reads give ones, until a power cycle |
 | `card/link` | `speed`, `width` | The link runs slower or narrower, and at the best of what is left out. `{}` ends it |
+| `card/mode` | `mode` | [The card's own computer has the port, or the server](bluefield.md#the-mode): `dpu` or `nic`, from the next power cycle on |
 | `card/error` | `error` | An error of PCI Express is recorded in the physical function |
 | `flash/fail` | `bytes` | Writing the flash fails after that many more bytes, at once with 0. `{}` ends it |
 | `flash/restore` | | Writing the flash works again |
@@ -140,6 +141,7 @@ A program goes by `reason`. `detail` is for you to read: it is not always there,
 | `bad-body` | 400 | A member is missing, unknown, of another type or out of its range, or the body is no JSON |
 | `unsupported` | 422 | The body is right, but this card cannot do it: no link is faster or wider than its own |
 | `attached` | 409 | A machine has the card, and it is to be another one. Try again when the machine has let go of it |
+| `flash-failed` | 507 | The flash does not take the write, by `flash/fail` or as the disk is full |
 | `no-route` | 404 | The API has no such path |
 | `no-method` | 405 | The path does not take this method |
 | `too-late` | 408 | The body did not come within 5 seconds |

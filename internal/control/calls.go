@@ -40,14 +40,15 @@ var groups = []*huma.Tag{
 
 // status is an answer. Its form is that of the card file, where that says the same of a card.
 type status struct {
-	Name     string   `json:"name" doc:"The name of the card, of its file."`
-	Unit     unit     `json:"unit"`
-	Attached bool     `json:"attached" doc:"Whether a machine has the physical function. Without one the card has no power."`
-	Firmware firmware `json:"firmware"`
-	SRIOV    sriov    `json:"sriov"`
-	PCI      pciBus   `json:"pci"`
-	Port     port     `json:"port"`
-	Faults   faults   `json:"faults"`
+	Name     string    `json:"name" doc:"The name of the card, of its file."`
+	Unit     unit      `json:"unit"`
+	Attached bool      `json:"attached" doc:"Whether a machine has the physical function, which gives the card its power."`
+	Firmware firmware  `json:"firmware"`
+	SRIOV    sriov     `json:"sriov"`
+	PCI      pciBus    `json:"pci"`
+	Port     port      `json:"port"`
+	Computer *computer `json:"computer,omitempty"`
+	Faults   faults    `json:"faults"`
 }
 
 type (
@@ -68,6 +69,11 @@ type (
 	pciBus struct {
 		Link link `json:"link"`
 	}
+	computer struct {
+		Mode     mode `json:"mode" doc:"Who has the port, by the settings in force: the card's own computer, or the server."`
+		NextMode mode `json:"nextMode,omitempty" doc:"The mode from the firmware's next start on, if it is another."`
+		Attached bool `json:"attached" doc:"Whether a machine has a function of that computer's."`
+	}
 	link struct {
 		Speed speed `json:"speed" doc:"The transfer rate that the link of PCI Express runs at."`
 		Width int   `json:"width" doc:"The lanes that it runs at."`
@@ -76,7 +82,7 @@ type (
 		Type           string `json:"type" enum:"ethernet,infiniband" doc:"What the port is, by the settings in force."`
 		Up             bool   `json:"up" doc:"Whether the port's link is up."`
 		Connected      bool   `json:"connected" doc:"Whether there is somebody at the other end."`
-		FailedOffloads uint64 `json:"failedOffloads" doc:"Checksums and segments that the card could not make for a driver."`
+		FailedOffloads uint64 `json:"failedOffloads" doc:"Checksums and segments not made for the driver that has the port."`
 	}
 )
 
@@ -116,6 +122,9 @@ type (
 	errorsBody struct {
 		Count int `json:"count" minimum:"1" doc:"How many."`
 	}
+	modeBody struct {
+		Mode mode `json:"mode" doc:"With dpu the card's own computer has the port, and with nic the server."`
+	}
 	errorBody struct {
 		Error pcieError `json:"error" doc:"The error, by its name."`
 	}
@@ -152,6 +161,18 @@ type speed string
 // Schema implements [huma.SchemaProvider].
 func (speed) Schema(huma.Registry) *huma.Schema { return oneOf(pcitext.Speeds()) }
 
+type mode string
+
+// Schema implements [huma.SchemaProvider].
+func (mode) Schema(huma.Registry) *huma.Schema { return oneOf([]string{cardfile.DPU, cardfile.NIC}) }
+
+func modeOf(direct bool) mode {
+	if direct {
+		return cardfile.NIC
+	}
+	return cardfile.DPU
+}
+
 type pcieError string
 
 // Schema implements [huma.SchemaProvider].
@@ -172,7 +193,7 @@ func oneOf(words []string) *huma.Schema {
 func always[B any](act func(B)) doer { return takes(func(b B) error { act(b); return nil }) }
 
 // calls is every call of the API but that for the document. One is added here, and make reference writes it to docs/reference.
-func calls(c *device.Card, n *hca.NIC) []call {
+func calls(c *device.Card, n *hca.NIC, atPort func(func(*hca.NIC))) []call {
 	return []call{
 		{path: "status", group: "Card", summary: "What the card is and how it is",
 			text: "Gives what tells the card from others, what runs in it, its link and its port, and the faults in force. " +
@@ -183,7 +204,11 @@ func calls(c *device.Card, n *hca.NIC) []call {
 				"`port.connected` of an InfiniBand port is whether its switch has answered since its link was last down, so it " +
 				"is false after `port/down`. What is taken while the card changes may have some of it from before and some " +
 				"from after.",
-			do: gives(func() status { return statusOf(c.Status(), n.Port(), n.Faults()) })},
+			do: gives(func() (s status) {
+				own := c.Status()
+				atPort(func(port *hca.NIC) { s = statusOf(own, port.Port(), faultsOf(n, port)) })
+				return s
+			})},
 
 		{path: "card/power-cycle", group: "Card", summary: "Take the card's power and give it back",
 			text: "The card starts cold, with the new settings and firmware. It is on the bus again, and recorded errors are " +
@@ -209,6 +234,13 @@ func calls(c *device.Card, n *hca.NIC) []call {
 				"speed or a width above the card's own is refused with `unsupported`.",
 			example: `{"speed": "8GT/s", "width": 8}`, refuses: []string{unsupported},
 			do: setLink(c)},
+		{path: "card/mode", group: "Card", summary: "Have the card's own computer have the port, or the server",
+			text: "Sets the setting `INTERNAL_CPU_OFFLOAD_ENGINE`, as a tool in either machine can: with `dpu` the card's own " +
+				"computer has the port, and the server's frames go through it, and with `nic` the server has the port. The " +
+				"card keeps it in its flash, and it is in force from the firmware's next start on, which a power cycle is. " +
+				"Until then `status` has it as `computer.nextMode`. It is refused with `unsupported` by a card that has no " +
+				"computer of its own, and with `flash-failed` if the flash does not take it.",
+			example: `{"mode": "nic"}`, refuses: []string{unsupported, flashFailed}, do: setMode(c)},
 		{path: "card/error", group: "Card", summary: "Record an error of PCI Express",
 			text: "The error is recorded in the registers of the physical function, until the guest clears it or the card " +
 				"loses power.",
@@ -230,17 +262,18 @@ func calls(c *device.Card, n *hca.NIC) []call {
 
 		{path: "port/down", group: "Port", summary: "Hold the port's link down",
 			text: "The port's link goes down whatever is at its other end, until `port/up`.",
-			do:   does(func() { n.BreakPort(true) })},
+			do:   does(func() { atPort(func(port *hca.NIC) { port.BreakPort(true) }) })},
 		{path: "port/up", group: "Port", summary: "Let the port's link come up again",
 			text: "The port's link may come up again, which it does where somebody is at the other end.",
-			do:   does(func() { n.BreakPort(false) })},
+			do:   does(func() { atPort(func(port *hca.NIC) { port.BreakPort(false) }) })},
 		{path: "port/errors", group: "Port", summary: "Count errors on the wire",
 			text: "The port has seen that many more frames with errors.", example: `{"count": 7}`,
-			do: always(func(b errorsBody) { n.AddErrors(b.Count) })},
+			do: always(func(b errorsBody) { atPort(func(port *hca.NIC) { port.AddErrors(b.Count) }) })},
 		{path: "port/lose-frames", group: "Port", summary: "Lose frames that leave",
 			text: "Frames that leave the port are lost on the way, after so many that are not. What is reliable sends " +
 				"them again. A `count` of 0 ends it.",
-			example: `{"count": 2, "skip": 10}`, do: always(func(b lossBody) { n.LoseFrames(b.Skip, b.Count) })},
+			example: `{"count": 2, "skip": 10}`,
+			do:      always(func(b lossBody) { atPort(func(port *hca.NIC) { port.LoseFrames(b.Skip, b.Count) }) })},
 		{path: "port/delay-frames", group: "Port", summary: "Have frames that leave arrive later",
 			text: "Frames that leave the port from now on arrive that much later, in their order. At most 32 MiB are on " +
 				"their way: what is more is lost. What is no length of time, or not of 0s to 1s, is refused with `bad-body`.",
@@ -248,7 +281,7 @@ func calls(c *device.Card, n *hca.NIC) []call {
 			do: takes(func(b delayBody) error {
 				by, err := time.ParseDuration(b.Delay)
 				if err == nil {
-					err = n.DelayFrames(by)
+					atPort(func(port *hca.NIC) { err = port.DelayFrames(by) })
 				}
 				if err != nil {
 					return refused(badBody, "delay: expected a length of time from 0s to 1s, such as 20ms")
@@ -273,6 +306,19 @@ func calls(c *device.Card, n *hca.NIC) []call {
 type onTheBus interface {
 	SetLink(pcitext.Link) error
 	RaiseError(name string) error
+}
+
+func setMode(c *device.Card) doer {
+	return takes(func(b modeBody) error {
+		switch err := c.SetDirect(b.Mode == cardfile.NIC); {
+		case err == nil:
+			return nil
+		case errors.Is(err, device.ErrNoComputer):
+			return refused(unsupported, err.Error())
+		default:
+			return refused(flashFailed, err.Error())
+		}
+	})
 }
 
 func setLink(d onTheBus) doer {
@@ -322,6 +368,13 @@ func linkFaultOf(l pcitext.Link) *linkFault {
 	return &linkFault{speed(l.Speed.String()), l.Width}
 }
 
+// faultsOf are those of the server's adapter, but for what is at the cable, which another adapter may have.
+func faultsOf(server, port *hca.NIC) hca.Faults {
+	at, own := port.Faults(), server.Faults()
+	at.FailSends, at.LoseCommands, at.Hung = own.FailSends, own.LoseCommands, own.Hung
+	return at
+}
+
 func statusOf(is device.Status, at hca.Port, broken hca.Faults) status {
 	s := status{
 		Name: is.Name, Unit: unit{is.SerialNumber, is.MAC.String(), is.GUID.String(), is.NodeGUID.String()},
@@ -333,6 +386,12 @@ func statusOf(is device.Status, at hca.Port, broken hca.Faults) status {
 	}
 	if is.InfiniBand {
 		s.Port.Type = cardfile.InfiniBand
+	}
+	if own := is.Computer; own != nil {
+		s.Computer = &computer{Mode: modeOf(own.Direct), Attached: own.Attached}
+		if own.NextDirect != own.Direct {
+			s.Computer.NextMode = modeOf(own.NextDirect)
+		}
 	}
 	if is.FlashFailing {
 		s.Faults.FlashFail = &flashFault{is.FlashAfter}
@@ -352,8 +411,8 @@ func statusOf(is device.Status, at hca.Port, broken hca.Faults) status {
 	return s
 }
 
-func handler(c *device.Card, n *hca.NIC, log *slog.Logger) http.Handler {
-	h, _ := newAPI(info(), groups, calls(c, n), acts(log))
+func handler(c *device.Card, n *hca.NIC, atPort func(func(*hca.NIC)), log *slog.Logger) http.Handler {
+	h, _ := newAPI(info(), groups, calls(c, n, atPort), acts(log))
 	return h
 }
 

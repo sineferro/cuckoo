@@ -492,3 +492,21 @@ func TestAWireInUse(t *testing.T) {
 		t.Error("the wire is cut")
 	}
 }
+
+func TestPair(t *testing.T) {
+	a, b, err := Pair()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Send([]byte("there"))
+	b.Send([]byte("back"))
+	if there, back := <-b.Frames(), <-a.Frames(); string(there) != "there" || string(back) != "back" {
+		t.Errorf("%q and %q", there, back)
+	}
+	b.Close()
+	a.Send([]byte("late"))
+	if a.Flush(); a.Dropped() != 1 {
+		t.Error("dropped", a.Dropped())
+	}
+	a.Close()
+}

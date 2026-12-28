@@ -33,6 +33,10 @@ An InfiniBand port whose switch has a limit also needs a credit for each packet,
 Without one the queue pair keeps it, and has the rest of its turn when there are more credits. All others whose packets leave the
 port wait behind it.
 
+On [a card with a computer](guides/bluefield.md) the cable of step 6 is one inside the program, and its other end is the cable of
+another adapter, which the computer's machine has. So each frame of the server's goes through this list twice, with that machine's
+kernel between.
+
 ## A frame that comes
 
 1. A goroutine reads it from the socket, and waits while the card is busy. So frames wait in the kernel then, where the other end

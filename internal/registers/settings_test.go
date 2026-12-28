@@ -142,3 +142,43 @@ func TestFlashThatCannotBeWritten(t *testing.T) {
 	r.update(0, step{updateImage, 8, flashEraseError, idle})
 	want("full again", 2)
 }
+
+// The numbers and the bits are those that tools have for INTERNAL_CPU_MODEL and INTERNAL_CPU_OFFLOAD_ENGINE.
+func TestMode(t *testing.T) {
+	r := start(t)
+	r.id.Computer = true
+	check := func(when string, v []byte, now, next bool) {
+		t.Helper()
+		if got := r.value(0, 12, 16); !bytes.Equal(got, v) || r.Direct() != now || r.NextDirect() != next {
+			t.Errorf("%s: % x, %v and next %v", when, got, r.Direct(), r.NextDirect())
+		}
+	}
+	check("new", words(1, 0, 0, 0), false, false)
+	r.ask(OK, 0x9024, true, setting(16, 12, 0x101, 0, 0, 0))
+	check("set by a tool", words(0x101, 0, 0, 0), false, true)
+	restart(r)
+	check("started", words(0x101, 0, 0, 0), true, true)
+	if err := r.SetDirect(false); err != nil {
+		t.Fatal(err)
+	}
+	check("set back", words(1, 0, 0, 0), true, false)
+	r.id.Direct = true
+	r.ask(OK, 0x9025, true, setting(0, 12))
+	check("forgotten, and the file says so", words(0x101, 0, 0, 0), true, true)
+	if got := r.value(0, 13, 16); !bytes.Equal(got, words(1<<30|1<<25, 0, 0, 0)) {
+		t.Errorf("abilities % x", got)
+	}
+	r.ask(BadParameter, 0x9024, true, setting(16, 12, 0, 0, 0, 0))      // a computer apart from the card
+	r.ask(BadParameter, 0x9024, true, setting(16, 12, 1<<4|1, 0, 0, 0)) // what it does not claim
+	r.ask(BadParameter, 0x9024, true, setting(4, linkType, infiniBand))
+}
+
+func TestModeOfACardWithoutAComputer(t *testing.T) {
+	r := start(t)
+	r.ask(BadParameter, 0x9024, false, setting(0, 12, 0, 0, 0, 0))
+	r.ask(BadParameter, 0x9024, true, setting(16, 12, 0x101, 0, 0, 0))
+	r.ask(BadParameter, 0x9025, true, setting(0, 12))
+	if b := r.ask(OK, 0x9030, false, words(12, 0)); b[7] != 0 {
+		t.Error("abilities", b[7])
+	}
+}
