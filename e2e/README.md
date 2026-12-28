@@ -11,6 +11,7 @@ one for a second machine, or one is given as the argument. The environment has:
   python3 and an ssh server. `rdma.py` also needs rdma-core with its programs, rdmacm-utils, perftest, gcc, libibverbs-dev and
   the module `rdma_rxe`, and `ucx.py` OpenMPI and UCX's programs. It is not written to.
   `listed.py` needs lshw, and a kernel with nouveau: Debian's cloud kernels have it not.
+  `dpu.py` needs nftables.
   `virtual.py` needs a kernel with `CONFIG_MLX5_ESWITCH`: Debian's cloud kernels have it not.
 - `KEY`: an ssh key with which root may log in there.
 
@@ -28,6 +29,7 @@ it.
 | `listed.py` | a listed device, the example of a GPU: lspci, lshw, a driver that finds nothing, each fault, a snapshot, unplugged and plugged in |
 | `infiniband.py` | the ConnectX-8 example, whose port has no switch there |
 | `bluefield.py` | the example of a BlueField-3's network controller: the driver knows it and has a port, a virtual function |
+| `dpu.py` | a BlueField-3 with a computer of its own, a second machine: nothing passes by itself, a bridge, a rule, a snapshot of both, hung, rebooted and gone, NIC mode and back |
 | `lifetimes.py` | unplugged and plugged in five times, a function reset, two virtual functions and a snapshot with them |
 | `faults.py` | one fault of each kind |
 | `snapshots.py` | ten snapshots in a chain while settings are written and read |

@@ -10,11 +10,9 @@ the guest.
 
 Identities, in the example files:
 
-- Names, part, serial and revision numbers, board configurations (`SIM...`), subsystem numbers (f001, f002, f004), and
+- Names, part, serial and revision numbers, board configurations (`SIM...`), subsystem numbers (f001, f002, f004, f005), and
   firmware versions (x.99.y) and dates. MAC addresses and GUIDs are of the locally administered kind.
 - The vendor and device numbers are the real ones, since drivers and tools go by them.
-- That the network controller of a BlueField-3 has the chip's number and the firmware of the family `connectx-7`. A real one has
-  its own. The example is what a host sees of it: there is no Arm system and no DPU mode.
 
 - Of the listed device: its name, serial number, revision, subsystem number (f003), vital product data, and the ranges of memory
   with their sizes. The numbers of the vendor and the device are the real ones, since tools name it by them.
@@ -62,6 +60,11 @@ Behaviour of the network card:
   is that for LLDP and DCBX.
 - The places of the capabilities in the configuration space, and the values of those fields of them that no driver or tool
   was seen to need: latencies, payload size, the places of the MSI-X tables.
+- Of a card with a computer of its own: that the server's link is up while a machine has the computer's function at it, whatever
+  that machine does, and down without one. That the computer's functions are plain ones, a card's each, where a real computer has
+  functions that rule the server's. Their addresses, which follow the card's own. That they stay in NIC mode, without a link. That
+  the firmware starts with the server, and with the computer only where there is no server, and that this does not reset the
+  other machine's functions.
 - When new settings and images are used: at a cold start, or at a warm reset that a tool has asked for by the reset
   register. For images this is what the tools say; that a new image asks for it by itself is a guess from what they print.
 - Which status a refused register access gets, where more than one would fit.

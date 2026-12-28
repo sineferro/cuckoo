@@ -156,3 +156,25 @@ func (n *NIC) Faults() Faults {
 		FailSends: n.faults.FailSends, LoseCommands: n.faults.LoseCommands, Hung: n.health.Failed,
 	}
 }
+
+// Recable has somebody put another cable in, while the adapter uses none. So nothing uses the one before any more.
+func (n *NIC) Recable(plug func()) {
+	n.mu.Lock()
+	plug()
+	n.mu.Unlock()
+	n.wake()
+}
+
+// GiveCable hands over to another adapter what somebody has broken at the cable, for when that has the cable from now on.
+func (n *NIC) GiveCable(to *NIC) {
+	n.mu.Lock()
+	p := &n.port
+	broken, after, lost, delay := p.Broken, p.LoseAfter, p.LoseFrames, p.Delay
+	p.Broken, p.LoseAfter, p.LoseFrames, p.Delay, p.Late, p.LateBytes = false, 0, 0, 0, nil, 0
+	n.mu.Unlock()
+	to.mu.Lock()
+	to.port.Broken, to.port.LoseAfter, to.port.LoseFrames, to.port.Delay = broken, after, lost, delay
+	to.mu.Unlock()
+	n.wake()
+	to.wake()
+}

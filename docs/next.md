@@ -30,8 +30,14 @@ What is not done yet, and what is known to be too small. What the card has and d
 
 ## What a BlueField has not
 
-- Its own side: the Arm system, its console and its management, and the mode in which that system rules the port (DPU mode). The
-  example is the host's side alone, by the family `connectx-7`.
+- Offload: the card's own computer passes on what the server sends by its kernel. The driver's switch mode `switchdev`, with a
+  port for each function of the server's and rules that the card carries out, is refused.
+- The function by which the server reaches the computer's console, its network and its boot (rshim).
+- The mode in which the server can change nothing on the card. Either machine can change the settings now.
+- A disk for the server that the card's computer provides.
+- InfiniBand with a computer.
+- Not yet, and not looked into: the eMMC and the other devices of the real computer (`mlxbf`). An image made for a real BlueField
+  is not expected to boot without them.
 
 ## What a listed device has not
 

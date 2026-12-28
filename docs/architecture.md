@@ -33,6 +33,7 @@ From the top down. `layers_test.go` has what each package may import, and fails 
   `internal/control` serves the operator API at the control socket. `internal/cardfile` reads the card file, and
   `internal/listedfile` that of a listed device.
 - **The card.** `internal/device` puts its functions together, with what they share.
+- **A card with a computer of its own.** `internal/dpu` has three adapters in the place of one, and joins them by the mode.
 - **The listed device.** `internal/listed` is all of it: a configuration space, and memory with nothing behind it. It uses
   nothing of the network card's, whose packages are those below but for `internal/pci`.
 - **What both kinds use.** `internal/pcitext` has the words for the bus in a file and at the operator API, such as `32GT/s`, and

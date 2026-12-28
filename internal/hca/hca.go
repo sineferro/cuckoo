@@ -66,10 +66,27 @@ type HCA interface {
 
 // Place is what a function is given by the card that it is on.
 type Place struct {
-	Number int // 0 is the physical function
+	Number int // 0 is the physical function of its side
+	Side   Side
 	// Access reaches the registers of the firmware's management side. It gives 0 or the register's status. It is called with
 	// the adapter locked and takes the card's lock, so nothing here is to be called with the card's lock held.
 	Access func(id uint16, set bool, data []byte) byte
+}
+
+// Side is where a function is on a card that has a computer of its own. All functions of other cards are the server's.
+type Side int
+
+// The sides. Each has an adapter.
+const (
+	Server     Side = iota // the machine that the card is plugged into
+	InsidePort             // the card's own computer, where it has the cable
+	InsideHost             // the card's own computer, where it has the server
+	Sides
+)
+
+// Addresses are those of a side's port, which follow the card's own.
+func (s Side) Addresses(mac, guid uint64) (ofPort, ofGUID uint64) {
+	return mac + uint64(s), guid + uint64(s)
 }
 
 // Wire is a cable with frames in both directions.

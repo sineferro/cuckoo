@@ -104,11 +104,23 @@ func (a *adapter) Load(b []byte) error {
 	return nil
 }
 
+// joined keeps what the adapters of a card with a computer are told together.
+type joined struct {
+	attached [hca.Sides]bool
+	direct   bool
+	loaded   bool   // by a snapshot, the last time
+	crossing func() // what happens then, if anything does
+}
+
+func (j *joined) Attached(s hca.Side, is bool) { j.attached[s] = is }
+func (j *joined) Cross(direct, loaded bool)    { j.direct, j.loaded = direct, loaded; then(j.crossing) }
+
 type rig struct {
 	*Card
 	t        testing.TB
 	flash    *flash.Flash
 	adapters []*adapter
+	joined   joined
 	said     strings.Builder // its log
 }
 
@@ -129,13 +141,14 @@ func start(t testing.TB, dir string, changes ...func(*cardfile.Card)) *rig {
 	t.Cleanup(func() { f.Close() })
 	r := &rig{t: t, flash: f}
 	make := func(p hca.Place) hca.HCA {
-		if p.Number != len(r.adapters) {
+		if p.Side == hca.Server && p.Number != len(r.adapters) || p.Side != hca.Server && p.Number != 0 {
 			t.Error("adapters out of order")
 		}
-		r.adapters = append(r.adapters, &adapter{place: p})
-		return r.adapters[p.Number]
+		a := &adapter{place: p}
+		r.adapters = append(r.adapters, a)
+		return a
 	}
-	r.Card = New(c, family, f, make, slog.New(slog.NewTextHandler(&r.said, nil)))
+	r.Card = New(c, family, f, make, &r.joined, slog.New(slog.NewTextHandler(&r.said, nil)))
 	return r
 }
 

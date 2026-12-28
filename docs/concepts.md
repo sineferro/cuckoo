@@ -41,6 +41,8 @@ IP over it. It has no virtual functions.
 - **A function** is what the bus sees: the **physical** one, and as many **virtual** ones as the file allows. Each has a socket.
 - **The port** is one, and all functions share it. **The cable** is what joins it to another, and **a fabric** is what an
   InfiniBand port joins.
+- **The card's own computer** is what a BlueField has. It is a second virtual machine, with functions of its own, between the
+  server and the port or beside them: [its guide](guides/bluefield.md).
 - **The control socket** has the card's **operator API**, for whoever wants to look at the card, break it or give it another
   identity: [its guide](guides/control.md). It has the form of tyto's for a machine.
 - **An act** is a call of the operator API that changes the card. **A fault** is something that you broke on purpose.

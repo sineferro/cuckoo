@@ -123,9 +123,11 @@ func (s *served) operator() *http.Client {
 }
 
 // attach is a machine that has greeted the card, and does no more.
-func (s *served) attach() net.Conn {
+func (s *served) attach() net.Conn { return s.attachTo("socket") }
+
+func (s *served) attachTo(socket string) net.Conn {
 	s.t.Helper()
-	c, err := net.Dial("unix", s.dir+"/socket")
+	c, err := net.Dial("unix", s.dir+"/"+socket)
 	if err != nil {
 		s.t.Fatal(err)
 	}
@@ -325,4 +327,48 @@ func TestNobodyReadsTheOutput(t *testing.T) {
 	if err := c.Wait(); err != nil {
 		t.Error("it does not end well:", err)
 	}
+}
+
+// Two machines have a card, each by functions of its own, and the mode outlasts the program.
+func TestACardWithAComputer(t *testing.T) {
+	const args = " --card ../../examples/bluefield-3-dpu.yaml --wire DIR/wire --peer DIR/peer"
+	s := serveBeside(t, args)
+	type computer struct {
+		Mode, NextMode string
+		Attached       bool
+	}
+	want := func(when string, attached bool, c computer) {
+		t.Helper()
+		var is struct {
+			Attached bool
+			Computer computer
+		}
+		if s.status(&is); is.Attached != attached || is.Computer != c {
+			t.Errorf("%s: %+v", when, is)
+		}
+	}
+	want("new", false, computer{Mode: "dpu"})
+	if s.port().Connected {
+		t.Error("nobody is at the cable")
+	}
+	peer, err := net.ListenUnixgram("unixgram", &net.UnixAddr{Name: s.dir + "/peer", Net: "unixgram"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer peer.Close()
+	if !s.says("the cable has its other end") || !s.port().Connected {
+		t.Error("the port is not the one at the cable")
+	}
+	s.attachTo("socket.port")
+	s.attachTo("socket.server")
+	want("the computer is there", false, computer{Mode: "dpu", Attached: true})
+	a, err := s.operator().Post("http://cuckoo/v0/card/mode", "application/json", strings.NewReader(`{"mode": "nic"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Body.Close()
+	want("set", false, computer{Mode: "dpu", NextMode: "nic", Attached: true})
+	s.attach()
+	want("the server is there", true, computer{Mode: "nic", Attached: true})
+	s.ends()
 }

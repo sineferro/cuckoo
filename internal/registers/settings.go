@@ -16,6 +16,8 @@ const (
 
 	addresses       = 2
 	addressAbility  = 3
+	computer        = 12 // of the card's own
+	computerAbility = 13
 	virtualization  = 128
 	bootROMAbility  = 257
 	virtualAbility  = 129
@@ -33,6 +35,7 @@ const (
 
 type kind struct {
 	fixed bool
+	own   bool                       // only a card that has a computer of its own has it
 	value func(id Identity) []uint32 // by default
 	check func(id Identity, v []uint32) bool
 }
@@ -42,11 +45,27 @@ const (
 	ethernet   = 2 << 2
 )
 
+// What the setting of the computer has in its first word: that it is one that can rule the port, and that it does not.
+const (
+	embedded = 1
+	direct   = 1 << 8
+)
+
 var kinds = map[uint32]kind{
 	addresses: {fixed: true, value: func(id Identity) []uint32 {
 		return []uint32{uint32(id.MAC >> 32), uint32(id.MAC), uint32(id.GUID >> 32), uint32(id.GUID)}
 	}},
 	addressAbility: {fixed: true, value: func(Identity) []uint32 { return []uint32{0, 1<<16 | 1} }},
+	computer: {own: true, value: func(id Identity) []uint32 {
+		if id.Direct {
+			return []uint32{embedded | direct, 0, 0, 0}
+		}
+		return []uint32{embedded, 0, 0, 0}
+	}, check: func(_ Identity, v []uint32) bool { return v[0]&^direct == embedded && v[1]|v[2]|v[3] == 0 }},
+	computerAbility: {own: true, fixed: true, value: func(Identity) []uint32 {
+		const canBeDirect, canBeEmbedded = 1 << 25, 1 << 30
+		return []uint32{canBeDirect | canBeEmbedded, 0, 0, 0}
+	}},
 	virtualization: {value: func(id Identity) []uint32 {
 		if id.VFs == 0 {
 			return []uint32{valid, onePhysical, 0}
@@ -61,7 +80,9 @@ var kinds = map[uint32]kind{
 			return []uint32{infiniBand}
 		}
 		return []uint32{ethernet}
-	}, check: func(_ Identity, v []uint32) bool { return v[0]&0xc == infiniBand || v[0]&0xc == ethernet }},
+	}, check: func(id Identity, v []uint32) bool {
+		return v[0]&0xc == infiniBand && !id.Computer || v[0]&0xc == ethernet
+	}},
 	dataCenterLink:  {value: func(Identity) []uint32 { return []uint32{0} }},
 	linkWithoutHost: {value: func(Identity) []uint32 { return []uint32{0} }},
 	// What a card keeps for a boot ROM, and has no use for itself. Tools take it for granted that these are there.
@@ -74,9 +95,15 @@ var kinds = map[uint32]kind{
 	bootROM | 546:  {value: func(Identity) []uint32 { return []uint32{0} }},
 }
 
+// kind gives a setting that this card has.
+func (r *Registers) kind(setting uint32) (kind, bool) {
+	k, known := kinds[setting]
+	return k, known && (r.id.Computer || !k.own)
+}
+
 // fits tells if a tool could set a setting to this. What reads one takes it for granted.
 func (r *Registers) fits(setting uint32, value []byte) bool {
-	k, known := kinds[setting]
+	k, known := r.kind(setting)
 	return known && !k.fixed && len(value) == 4*len(k.value(r.id)) && (k.check == nil || k.check(r.id, unpack(value)))
 }
 
@@ -114,6 +141,25 @@ func (r *Registers) NextInfiniBand() bool {
 	return r.read(r.flash.Settings, linkType)[0]&0xc == infiniBand
 }
 
+// Direct tells if the server has the port itself, and not the card's own computer.
+func (r *Registers) Direct() bool { return r.isDirect(r.Current) }
+
+// NextDirect tells the same of the firmware's next start.
+func (r *Registers) NextDirect() bool { return r.isDirect(r.flash.Settings) }
+
+func (r *Registers) isDirect(settings map[uint32][]byte) bool {
+	return r.read(settings, computer)[0]&direct != 0
+}
+
+// SetDirect has it be so from the firmware's next start on.
+func (r *Registers) SetDirect(is bool) error {
+	v := uint32(embedded)
+	if is {
+		v |= direct
+	}
+	return r.flash.Set(computer, append(be.AppendUint32(nil, v), make([]byte, 12)...))
+}
+
 // VFs is the number of virtual functions that the card has now. With an InfiniBand port there are none.
 func (r *Registers) VFs() int {
 	if r.InfiniBand() {
@@ -135,7 +181,7 @@ const (
 
 func (r *Registers) setting(set bool, b []byte) Status {
 	header, setting := be.Uint32(b), be.Uint32(b[4:])
-	if _, known := kinds[setting]; !known {
+	if _, known := r.kind(setting); !known {
 		return BadParameter
 	}
 	data := b[settingHeader:]
@@ -182,7 +228,7 @@ func (r *Registers) kept(err error) Status {
 }
 
 func (r *Registers) forgetSetting(set bool, b []byte) Status {
-	if k, known := kinds[be.Uint32(b[4:])]; !set || !known || k.fixed {
+	if k, known := r.kind(be.Uint32(b[4:])); !set || !known || k.fixed {
 		return BadParameter
 	}
 	return r.kept(r.flash.Set(be.Uint32(b[4:]), nil))
@@ -197,7 +243,7 @@ func (r *Registers) forgetSettings(set bool, _ []byte) Status {
 
 func (r *Registers) settingAbility(_ bool, b []byte) Status {
 	const readable, writable = 1, 2
-	k, known := kinds[be.Uint32(b)]
+	k, known := r.kind(be.Uint32(b))
 	switch b[7] = 0; {
 	case known && k.fixed:
 		b[7] = readable

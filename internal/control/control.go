@@ -30,9 +30,10 @@ const (
 	idleFor    = 10 * time.Second
 )
 
-// Serve answers all who come, until the listener closes.
-func Serve(l net.Listener, c *device.Card, n *hca.NIC, log *slog.Logger) error {
-	return serve(l, handler(c, n, log), log)
+// Serve answers all who come, until the listener closes. The adapter is the server's, and atPort does something
+// with the one that has the cable.
+func Serve(l net.Listener, c *device.Card, n *hca.NIC, atPort func(func(*hca.NIC)), log *slog.Logger) error {
+	return serve(l, handler(c, n, atPort, log), log)
 }
 
 // ServeListed is Serve for a listed device.

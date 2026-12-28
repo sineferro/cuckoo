@@ -29,8 +29,8 @@ func parsed(text string, unit Unit) (Card, Family, error) {
 
 func TestExamples(t *testing.T) {
 	files, _ := filepath.Glob("../../examples/connectx-*.yaml")
-	files = append(files, "../../examples/bluefield-3-ethernet.yaml")
-	if len(files) != 3 {
+	more, _ := filepath.Glob("../../examples/bluefield-*.yaml")
+	if files = append(files, more...); len(files) != 4 {
 		t.Fatal(files)
 	}
 	for _, path := range files {
@@ -53,7 +53,8 @@ func TestExamples(t *testing.T) {
 
 func TestMistakes(t *testing.T) {
 	for _, c := range []struct{ old, new, want string }{
-		{"family: connectx-7", "family: connectx-3", `/family: wants connectx-7 or connectx-8, and not "connectx-3"`},
+		{"family: connectx-7", "family: connectx-3",
+			`/family: wants bluefield-3 or connectx-7 or connectx-8, and not "connectx-3"`},
 		{"name: SIM-CX7-1E\n", "name: \"\"\n", "name"},
 		{"name: SIM-CX7-1E\n", "nmae: x\n", "nmae"},
 		{"apiVersion: cuckoo/v0", "apiVersion: cuckoo/v9\nnews: 1",
@@ -169,5 +170,31 @@ func TestUnit(t *testing.T) {
 	want := Unit{SerialNumber: "SIM0000009", MAC: 0x020000007101, GUID: 0x0200000300007101}
 	if c, _, err := parsed(example(t), Unit{SerialNumber: "SIM0000009"}); err != nil || c.Unit != want {
 		t.Errorf("a serial number alone: %+v, %v", c.Unit, err)
+	}
+}
+
+func TestTheCardsComputer(t *testing.T) {
+	b, err := os.ReadFile("../../examples/bluefield-3-dpu.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ old, new, want string }{
+		{"mode: dpu", "mode: nic", ""},
+		{"mode: dpu", "mode: DPU", "/computer/mode: wants dpu or nic"},
+		{"computer:\n  mode: dpu", "computer: {}", "/computer/mode: wants dpu or nic"},
+		{"computer:\n  mode: dpu\n", "", ""},
+		{"family: bluefield-3", "family: connectx-7", "/computer: no card of this family has one"},
+		{"type: ethernet", "type: infiniband", "/port/type: wants ethernet with a computer"},
+		{"mac: 02:00:00:00:a2:11", "mac: 02:00:00:ff:ff:fe", "/unit/mac: the two that follow it"},
+		{"mac: 02:00:00:00:a2:11", "mac: 02:00:00:ff:ff:fd", ""},
+		{"guid: 02:00:00:03:00:00:a2:11", "guid: ff:ff:ff:ff:ff:ff:ff:fe", "/unit/guid: the two that follow it"},
+	} {
+		if !strings.Contains(string(b), c.old) {
+			t.Fatalf("no %q in the example", c.old)
+		}
+		_, _, err := parsed(strings.Replace(string(b), c.old, c.new, 1), Unit{})
+		if (err == nil) != (c.want == "") || err != nil && !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%q: %v", c.new, err)
+		}
 	}
 }

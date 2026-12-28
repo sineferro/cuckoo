@@ -4,6 +4,7 @@
 package device
 
 import (
+	"errors"
 	"log/slog"
 	"slices"
 	"sync"
@@ -30,20 +31,48 @@ const (
 type Card struct {
 	file      cardfile.Card
 	log       *slog.Logger
+	functions []*Function // of all sides, each side's together
+	sides     []*side     // by their numbers: that of the server, and of the card's own computer if it has one
+	inside    Inside
+	crossing  sync.Mutex // held while the mode is read and brought into force, and taken with nothing else held but run
+
+	mu        sync.Mutex // of what is below, and of each function's space and each side
+	flash     *flash.Flash
+	registers *registers.Registers
+}
+
+// side is an adapter's functions with what they have of a bus of their own.
+type side struct {
+	is        hca.Side
 	functions []*Function
 	off       atomic.Bool // the bus; written with mu held, and read without, as an access of the BAR waits for nobody
-
-	mu           sync.Mutex // of what is below, and of each function's space
-	flash        *flash.Flash
-	registers    *registers.Registers
-	gateway      gateway.Gateway
-	speed, width int // of a link that is to be slower or narrower than at best, or 0
+	bus
+	gateway gateway.Gateway
 }
+
+// bus is how the link of PCI Express is to be if it is to be slower or narrower than at best, and else 0.
+type bus struct{ Speed, Width int }
+
+// Inside is what joins the adapters of a card that has a computer of its own.
+type Inside interface {
+	// Attached says whether a machine has a side's function.
+	Attached(s hca.Side, is bool)
+	// Cross has the server's adapter at the cable itself, or the computer between them. It takes the adapters' locks. With loaded
+	// the mode is a snapshot's, and so is what is broken at the cable, which each adapter then has by itself.
+	Cross(direct, loaded bool)
+}
+
+// alone is the inside of a card without a computer.
+type alone struct{}
+
+func (alone) Attached(hca.Side, bool) {}
+func (alone) Cross(_, _ bool)         {}
 
 // New makes a card that has no power yet: that comes with a machine. It makes an adapter for each function, the physical one
 // first. An adapter may reach the card's registers while it works, so the card asks nothing of one with its own lock held, but
-// for Master, which waits for nobody.
-func New(c cardfile.Card, f cardfile.Family, fl *flash.Flash, adapter func(hca.Place) hca.HCA, log *slog.Logger) *Card {
+// for Master, which waits for nobody. What joins them is nil for a card without a computer.
+func New(c cardfile.Card, f cardfile.Family, fl *flash.Flash, adapter func(hca.Place) hca.HCA, inside Inside,
+	log *slog.Logger) *Card {
 	id := registers.Identity{
 		Device: c.PCI.ID.Device, Hardware: f.Hardware, Revision: uint16(c.PCI.Revision),
 		MAC: uint64(c.Unit.MAC), GUID: uint64(c.Unit.GUID), Name: c.Name, Description: c.Description,
@@ -53,17 +82,32 @@ func New(c cardfile.Card, f cardfile.Family, fl *flash.Flash, adapter func(hca.P
 	if c.SRIOV.Enabled {
 		id.VFs = c.SRIOV.VFs
 	}
-	card := &Card{file: c, log: log, flash: fl, registers: registers.New(id, fl, log)}
+	if own := c.Computer; own != nil {
+		id.Computer, id.Direct = true, own.Mode == cardfile.NIC
+	}
+	if inside == nil {
+		inside = alone{}
+	}
+	card := &Card{file: c, log: log, inside: inside, flash: fl, registers: registers.New(id, fl, log)}
 	for _, setting := range card.registers.Misfits(fl.Settings) {
 		log.Warn("a setting that was kept is left out, as it does not fit the card file", "setting", setting)
 		delete(fl.Settings, setting)
 	}
-	card.gateway = gateway.Gateway{Hardware: uint32(f.Hardware) | uint32(c.PCI.Revision)<<16, Commands: card.registers}
-	for n := range 1 + c.SRIOV.MaxVFs {
-		function := &Function{card: card, number: n}
-		function.hca = adapter(hca.Place{Number: n, Access: function.access})
-		function.space = card.space(n)
-		card.functions = append(card.functions, function)
+	counts := []int{1 + c.SRIOV.MaxVFs}
+	if id.Computer {
+		counts = append(counts, 1, 1)
+	}
+	for is, count := range counts {
+		of := &side{is: hca.Side(is)}
+		of.gateway = gateway.Gateway{Hardware: uint32(f.Hardware) | uint32(c.PCI.Revision)<<16, Commands: card.registers}
+		card.sides = append(card.sides, of)
+		for n := range count {
+			function := &Function{card: card, side: of, number: n}
+			function.hca = adapter(hca.Place{Number: n, Side: of.is, Access: function.access})
+			function.space = card.space(function)
+			of.functions = append(of.functions, function)
+		}
+		card.functions = append(card.functions, of.functions...)
 	}
 	return card
 }
@@ -87,11 +131,12 @@ func (f *Function) access(id uint16, set bool, data []byte) byte {
 	return byte(f.card.registers.Access(id, set, data))
 }
 
-// Functions are the card's functions: the physical one, and as many virtual ones as it can ever have.
+// Functions are the card's functions: the physical one, as many virtual ones as it can ever have, and then those of the card's
+// own computer if there is one, that at the port first.
 func (c *Card) Functions() []*Function { return c.functions }
 
 // space is the configuration space of a function as the firmware makes it when it starts.
-func (c *Card) space(function int) *pci.Space {
+func (c *Card) space(function *Function) *pci.Space {
 	const ethernetController, infiniBandController = 0x020000, 0x020700
 	f := pci.Function{
 		Vendor: c.file.PCI.ID.Vendor, Device: c.file.PCI.ID.Device,
@@ -103,18 +148,18 @@ func (c *Card) space(function int) *pci.Space {
 		f.Class = infiniBandController
 	}
 	size := uint64(physicalBAR)
-	if function > 0 {
+	if !function.physical() {
 		f.Device, size = c.file.PCI.VFID.Device, virtualBAR
 	} else {
 		f.Serial, f.VendorSpecific = uint64(c.file.Unit.GUID), true
 		f.VPD = pci.VPD(c.file.Description, c.vpd())
-		if n := c.registers.VFs(); n > 0 {
+		if n := c.registers.VFs(); n > 0 && function.side.is == hca.Server {
 			f.VFs = &pci.VFs{Count: n, Device: c.file.PCI.VFID.Device, BAR: virtualBAR}
 		}
 	}
 	f.BARs = []pci.BAR{{Size: size, Wide: true, Prefetchable: true}}
 	s := pci.New(f)
-	s.SetLink(c.speed, c.width)
+	s.SetLink(function.side.Speed, function.side.Width)
 	return s
 }
 
@@ -129,23 +174,70 @@ func (c *Card) vpd() []pci.Field {
 	return fields
 }
 
-// PowerCycle takes the card's power and gives it back, as unplugging and a cold start of the machine do. It holds all functions
+// PowerCycle takes the card's power and gives it back, as unplugging and a cold start of the machine do. The card's own computer
+// finds its functions reset too.
+func (c *Card) PowerCycle() { c.power(c.functions, true) }
+
+// power has some functions, all of a side or more, start as after a loss of power, and the firmware too or not. It holds them
 // meanwhile, so that none is saved with its space from after it and its adapter from before.
-func (c *Card) PowerCycle() {
-	for _, f := range c.functions {
+func (c *Card) power(functions []*Function, firmware bool) {
+	for _, f := range functions {
 		f.run.Lock()
 		defer f.run.Unlock()
 	}
 	c.mu.Lock()
-	c.off.Store(false)
-	c.restart()
-	for _, f := range c.functions {
-		f.space = c.space(f.number)
+	if firmware {
+		c.restart()
+	}
+	for _, f := range functions {
+		if f.physical() {
+			f.side.off.Store(false)
+			f.side.gateway.State = gateway.State{}
+		}
+		f.space = c.space(f)
 	}
 	c.mu.Unlock()
-	for _, f := range c.functions {
+	if firmware {
+		c.change(functions)
+	}
+	for _, f := range functions {
 		f.resetAdapter(f.hca.Start)
 	}
+}
+
+// change is cross once some functions stand still, which their run is held for: what a machine had sent before leaves by the
+// cable that was there then.
+func (c *Card) change(functions []*Function) {
+	if c.file.Computer == nil {
+		return
+	}
+	for _, f := range functions {
+		f.hca.Quiesce()
+	}
+	c.cross(false)
+}
+
+// cross brings the mode that the firmware runs with into force. It is called without the card's lock, as it takes the adapters'.
+func (c *Card) cross(loaded bool) {
+	c.crossing.Lock()
+	defer c.crossing.Unlock()
+	c.mu.Lock()
+	direct := c.registers.Direct()
+	c.mu.Unlock()
+	c.inside.Cross(direct, loaded)
+}
+
+// ErrNoComputer is of a card that has no mode, as it has no computer.
+var ErrNoComputer = errors.New("the card has no computer of its own")
+
+// SetDirect has the server have the port itself from the firmware's next start on, or the card's own computer.
+func (c *Card) SetDirect(is bool) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.file.Computer == nil {
+		return ErrNoComputer
+	}
+	return c.registers.SetDirect(is)
 }
 
 // Identify has the card be another one of its kind, by its part number and what is one unit's. What is empty stays. Only a card
@@ -157,7 +249,14 @@ func (c *Card) Identify(partNumber string, unit cardfile.Unit) error {
 	}
 	unit, changed, err := c.identify(partNumber, unit)
 	if changed {
-		c.functions[0].hca.Identify(uint64(unit.MAC), uint64(unit.GUID), uint64(unit.NodeGUID))
+		for _, s := range c.sides {
+			mac, guid := s.is.Addresses(uint64(unit.MAC), uint64(unit.GUID))
+			node := unit.NodeGUID
+			if s.is != hca.Server {
+				node = 0
+			}
+			s.functions[0].hca.Identify(mac, guid, uint64(node))
+		}
 	}
 	return err
 }
@@ -185,9 +284,11 @@ func (c *Card) restart() {
 	if err := c.registers.Restart(); err != nil {
 		c.log.Error("the firmware starts with the image that it had, as the flash could not be written", "error", err)
 	}
-	c.gateway.State = gateway.State{}
 	c.log.Info("firmware started", "version", c.registers.Firmware().Version)
 }
+
+// server is the side that the faults of the bus are of.
+func (c *Card) server() *side { return c.sides[hca.Server] }
 
 // SetLink has the link run slower or narrower than it could. A zero is the best.
 func (c *Card) SetLink(l pcitext.Link) error {
@@ -197,9 +298,10 @@ func (c *Card) SetLink(l pcitext.Link) error {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.speed, c.width = int(l.Speed), l.Width
-	for _, f := range c.functions {
-		f.space.SetLink(c.speed, c.width)
+	s := c.server()
+	s.Speed, s.Width = int(l.Speed), l.Width
+	for _, f := range s.functions {
+		f.space.SetLink(s.Speed, s.Width)
 	}
 	return nil
 }
@@ -211,14 +313,15 @@ func (c *Card) RaiseError(name string) error {
 	return c.functions[0].space.Raise(name)
 }
 
-// FallOff takes the card off the bus until its next power cycle: nothing answers there any more.
+// FallOff takes the card off the server's bus until its next power cycle: nothing answers there any more.
 func (c *Card) FallOff() {
+	s := c.server()
 	c.mu.Lock()
-	c.off.Store(true)
+	s.off.Store(true)
 	c.mu.Unlock()
-	for _, f := range c.functions {
+	for _, f := range s.functions {
 		f.run.Lock()
-		if c.off.Load() { // a power cycle may have come between, and has it back
+		if s.off.Load() { // a power cycle may have come between, and has it back
 			f.hca.Quiesce()
 		}
 		f.run.Unlock()
@@ -254,6 +357,7 @@ type Status struct {
 	VFs        int          // that the firmware offers
 	InfiniBand bool         // the port's kind
 	Link       pcitext.Link // as it runs
+	Computer   *Computer    // the card's own, if it has one
 
 	// The faults that are in force.
 	OffBus       bool
@@ -262,19 +366,31 @@ type Status struct {
 	FlashAfter   int // bytes that go well before that
 }
 
+// Computer is how a card's own computer is.
+type Computer struct {
+	Direct, NextDirect bool // the server has the port itself, now and after the firmware's next start
+	Attached           bool // a machine has a function of its side
+}
+
 // Status tells how the card is.
 func (c *Card) Status() Status {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	unit := c.file.Unit
+	unit, server := c.file.Unit, c.server()
 	s := Status{
 		Name: c.file.Name, SerialNumber: unit.SerialNumber, MAC: unit.MAC, GUID: unit.GUID, NodeGUID: unit.NodeGUID,
 		Attached: c.functions[0].attached,
 		Firmware: c.registers.Firmware().Version.String(), Settings: len(c.flash.Settings), VFs: c.registers.VFs(),
-		InfiniBand: c.registers.InfiniBand(), OffBus: c.off.Load(),
-		Degraded: pcitext.Link{Speed: pcitext.Speed(c.speed), Width: c.width},
+		InfiniBand: c.registers.InfiniBand(), OffBus: server.off.Load(),
+		Degraded: pcitext.Link{Speed: pcitext.Speed(server.Speed), Width: server.Width},
 	}
 	s.Link = s.Degraded.Or(pcitext.Link(c.file.PCI.MaxLink))
+	if c.file.Computer != nil {
+		s.Computer = &Computer{Direct: c.registers.Direct(), NextDirect: c.registers.NextDirect()}
+		for _, inner := range c.sides[1:] {
+			s.Computer.Attached = s.Computer.Attached || inner.functions[0].attached
+		}
+	}
 	s.FlashAfter, s.FlashFailing = c.flash.Failing()
 	if p, pending := c.registers.Pending(); pending {
 		s.Pending = p.Version.String()

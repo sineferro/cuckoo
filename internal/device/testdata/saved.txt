@@ -1,15 +1,18 @@
-version 5
+version 6
+device.bus.Speed int
+device.bus.Width int
+device.saved.Bus *device.savedBus
 device.saved.Card string
 device.saved.Function int
 device.saved.HCA []uint8
 device.saved.Shared *device.shared
+device.saved.Side int
 device.saved.Space [4096]uint8
+device.savedBus.Gateway gateway.State
+device.savedBus.Link device.bus
+device.savedBus.Off bool
 device.shared.Flash flash.Contents
-device.shared.Gateway gateway.State
-device.shared.Off bool
 device.shared.Registers registers.State
-device.shared.Speed int
-device.shared.Width int
 flash.Contents.Pending *image.Image, which encodes itself
 flash.Contents.Running *image.Image, which encodes itself
 flash.Contents.Settings map[uint32][]uint8

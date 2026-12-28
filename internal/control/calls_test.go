@@ -61,15 +61,17 @@ func newCard(t *testing.T, example string) (*device.Card, *hca.NIC) {
 		Log: quiet,
 	})
 	t.Cleanup(func() { nic.Close(); f.Close() })
-	card := device.New(c, family, f, func(p hca.Place) hca.HCA { return nic.Function(p) }, quiet)
+	card := device.New(c, family, f, func(p hca.Place) hca.HCA { return nic.Function(p) }, nil, quiet)
 	card.Functions()[0].Attach(&vfiouser.Host{})
 	return card, nic
 }
 
+func same(n *hca.NIC) func(func(*hca.NIC)) { return func(do func(*hca.NIC)) { do(n) } }
+
 func handlerOf(t *testing.T, example string) http.Handler {
 	t.Helper()
 	card, nic := newCard(t, example)
-	return handler(card, nic, quiet)
+	return handler(card, nic, same(nic), quiet)
 }
 
 const usual = `{"name": "SIM-CX7-1E", "attached": true,
@@ -178,7 +180,8 @@ func TestActs(t *testing.T) {
 	if _, got := ask(h, "GET", "status", ""); !reflect.DeepEqual(differs(t, got), then) {
 		t.Errorf("%s, want %v", got, then)
 	}
-	for _, c := range calls(nil, nil) {
+	done["card/mode"] = true // in TestMode, as this card has none
+	for _, c := range calls(nil, nil, nil) {
 		if c.path != "status" && !done[c.path] {
 			t.Errorf("%s is not tried", c.path)
 		}
@@ -192,7 +195,7 @@ func TestIdentity(t *testing.T) {
 	var log strings.Builder
 	card, nic := newCard(t, "connectx-7-ethernet")
 	card.Functions()[0].Detach()
-	h := handler(card, nic, slog.New(slog.NewTextHandler(&log, nil)))
+	h := handler(card, nic, same(nic), slog.New(slog.NewTextHandler(&log, nil)))
 	all := is{"attached": "false", "unit.serialNumber": `"SIM0000009"`, "unit.mac": mac, "unit.guid": guid}
 	whole := maps.Clone(all)
 	whole["unit.nodeGuid"] = node
@@ -292,7 +295,8 @@ func TestWordsAreKnown(t *testing.T) {
 // A refusal changes nothing, and has a word that the document gives for that call and status.
 func TestRefusals(t *testing.T) {
 	done := 0
-	h, document := newAPI(info(), groups, calls(newCard(t, "connectx-7-ethernet")), func(string, any) { done++ })
+	card, nic := newCard(t, "connectx-7-ethernet")
+	h, document := newAPI(info(), groups, calls(card, nic, same(nic)), func(string, any) { done++ })
 	if status, answer := ask(h, "POST", "card/link", `{"speed": "8GT/s"}`); status != 204 {
 		t.Fatal(answer)
 	}
@@ -353,6 +357,8 @@ func TestRefusals(t *testing.T) {
 		{"POST", "card/identity", `{"nodeGuid": "00:00:00:00:00:00:00:00"}`, 400, badBody},
 		{"POST", "card/identity", `{"pciSerialNumber": "02:00:00:03:00:00:71:01"}`, 400, badBody},
 		{"POST", "card/identity", `{"serialNumber": "SIM0000009"}`, 409, attached},
+		{"POST", "card/mode", `{}`, 400, badBody},
+		{"POST", "card/mode", `{"mode": "nic"}`, 422, unsupported},
 		{"POST", "port/down", `{"count": "` + strings.Repeat("1", maxBody) + `"}`, 413, tooLarge},
 		{"GET", "card/power-cycle", ``, 405, noMethod},
 		{"POST", "status", ``, 405, noMethod},
@@ -383,7 +389,8 @@ func TestRefusals(t *testing.T) {
 	if done != 1 {
 		t.Errorf("%d acts are told of, and one was done", done)
 	}
-	named[tooLate] = true // in TestClientsThatHang
+	named[tooLate] = true     // in TestClientsThatHang
+	named[flashFailed] = true // in TestMode
 	for word := range refusals {
 		if !named[word] {
 			t.Errorf("no call is refused with %s", word)
@@ -431,7 +438,7 @@ func TestDetails(t *testing.T) {
 func TestTheLogHasTheActs(t *testing.T) {
 	var log strings.Builder
 	card, nic := newCard(t, "connectx-7-ethernet")
-	h := handler(card, nic, slog.New(slog.NewTextHandler(&log, nil)))
+	h := handler(card, nic, same(nic), slog.New(slog.NewTextHandler(&log, nil)))
 	for _, c := range [][2]string{{"port/lose-frames", `{"count": 1000}`}, {"port/lose-frames", `{"count": "x"}`},
 		{"card/link", `{"speed": "64GT/s"}`}, {"port/down", ``}} {
 		ask(h, "POST", c[0], c[1])
@@ -460,7 +467,7 @@ func TestAllowNamesTheMethods(t *testing.T) {
 }
 
 func TestReference(t *testing.T) {
-	card, _ := newAPI(info(), groups, calls(nil, nil), nil)
+	card, _ := newAPI(info(), groups, calls(nil, nil, nil), nil)
 	document(t, card, "operator-api.json")
 	device, _ := newAPI(listedInfo(), listedGroups, listedCalls(nil), nil)
 	document(t, device, "listed-device-api.json")
@@ -492,7 +499,7 @@ func TestGuide(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, c := range calls(nil, nil) {
+	for _, c := range calls(nil, nil, nil) {
 		if !strings.Contains(string(text), "`"+c.path+"`") {
 			t.Errorf("the guide does not name %s", c.path)
 		}
@@ -504,7 +511,7 @@ func TestGuide(t *testing.T) {
 	}
 	const unplug = "(qemu) device_del card0"
 	card, nic := newCard(t, "connectx-7-ethernet")
-	h, asked := handler(card, nic, quiet), 0
+	h, asked := handler(card, nic, same(nic), quiet), 0
 	lines := strings.Split(string(text), "\n")
 	for i, line := range lines {
 		if line == unplug {
@@ -545,5 +552,63 @@ func TestGuide(t *testing.T) {
 	}
 	if asked < 8 {
 		t.Errorf("the guide shows only %d calls", asked)
+	}
+}
+
+func TestMode(t *testing.T) {
+	card, nic := newCard(t, "bluefield-3-dpu")
+	h := handler(card, nic, same(nic), quiet)
+	want := func(when, computer string) {
+		t.Helper()
+		var is struct{ Computer json.RawMessage }
+		_, b := ask(h, "GET", "status", "")
+		if err := json.Unmarshal([]byte(b), &is); err != nil || string(is.Computer) != computer {
+			t.Errorf("%s: %s, not %s %v", when, is.Computer, computer, err)
+		}
+	}
+	act := func(path, body string, status int, reason string) {
+		t.Helper()
+		if code, answer := ask(h, "POST", path, body); code != status || !strings.Contains(answer, reason) {
+			t.Errorf("%s %s: %d %s", path, body, code, answer)
+		}
+	}
+	want("new", `{"mode":"dpu","attached":false}`)
+	act("card/mode", `{"mode": "nic"}`, 204, "")
+	want("set", `{"mode":"dpu","nextMode":"nic","attached":false}`)
+	card.Functions()[len(card.Functions())-1].Attach(&vfiouser.Host{})
+	act("card/power-cycle", "", 204, "")
+	want("after a power cycle", `{"mode":"nic","attached":true}`)
+	act("card/mode", `{"mode": "switch"}`, 400, badBody)
+	act("flash/fail", `{"bytes": 0}`, 204, "")
+	act("card/mode", `{"mode": "dpu"}`, 507, flashFailed)
+	want("refused", `{"mode":"nic","attached":true}`)
+	h = handlerOf(t, "bluefield-3-ethernet")
+	act("card/mode", `{"mode": "nic"}`, 422, unsupported)
+}
+
+// What is broken at the cable is of the adapter that has it, and the rest of the server's.
+func TestTwoAdapters(t *testing.T) {
+	card, server := newCard(t, "bluefield-3-dpu")
+	_, port := newCard(t, "bluefield-3-dpu")
+	h := handler(card, server, same(port), quiet)
+	for _, act := range [][2]string{{"port/down", ""}, {"port/lose-frames", `{"count": 2}`}, {"port/fail-sends", `{"count": 3}`},
+		{"firmware/lose-commands", `{"count": 4}`}, {"firmware/hang", ""}} {
+		ask(h, "POST", act[0], act[1])
+	}
+	if got, want := server.Faults(), (hca.Faults{FailSends: 3, LoseCommands: 4, Hung: true}); got != want {
+		t.Errorf("the server's has %+v", got)
+	}
+	if got, want := port.Faults(), (hca.Faults{Broken: true, LoseFrames: 2}); got != want {
+		t.Errorf("that at the cable has %+v", got)
+	}
+	var is struct {
+		Port   struct{ Up bool }
+		Faults json.RawMessage
+	}
+	_, b := ask(h, "GET", "status", "")
+	const all = `{"portDown":true,"portLoseFrames":{"count":2,"skip":0},"portFailSends":{"count":3},` +
+		`"firmwareLoseCommands":{"count":4},"firmwareHang":true}`
+	if err := json.Unmarshal([]byte(b), &is); err != nil || is.Port.Up || string(is.Faults) != all {
+		t.Errorf("%s %v", b, err)
 	}
 }

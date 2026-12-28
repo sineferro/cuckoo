@@ -117,6 +117,13 @@ the guest in [their guide](guides/guest.md), so that nobody takes it for known.
 **The card names no program at its other end.** What goes over a cable is all that a switch and the card share, so another
 switch can be written from [that](../third_party/pib/WIRE.md).
 
+**A card with a computer has three adapters, joined by cables.** The server's function and the computer's two are of machines that
+start, stop and reset apart, so each has an adapter with its own port and lock. What joins them is a cable inside the program, and
+the mode is where the cables end. One adapter for all would need each of its rules to ask which machine it is about. The price is
+that nothing but frames goes between them: for offload the computer's side will have to rule the server's adapter.
+
+**The mode is a setting and nothing else.** A real card's tools change it as one, so a second place for it could disagree.
+
 **The errors of PCI Express stay in the registers.** vfio-user has no message for a root port, so the guest's kernel does not hear
 of one.
 

@@ -29,8 +29,9 @@ flightpath gives the adapter behind a port the number before its port's, and ref
 
 ## A BlueField's network controller
 
-[An example](../../examples/bluefield-3-ethernet.yaml) has the number of a BlueField-3's network controller, and Linux's driver
-takes it. It is a card of the family `connectx-7` with that number, as the host sees it: no Arm system, no DPU mode.
+[An example](../../examples/bluefield-3-ethernet.yaml) is the network controller of a BlueField-3 as the server sees it, of the
+family `bluefield-3`. With `computer` in its file such a card has a computer of its own, which is a second virtual machine:
+[the guide](bluefield.md) starts one. Its port is Ethernet's.
 
 ## Firmware
 

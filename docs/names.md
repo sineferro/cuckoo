@@ -106,6 +106,13 @@ What goes over the cable can be found in these files of Linux, but for the last 
 | The rest of PortInfo: more abilities, faster lanes | `libibmad/fields.c` of rdma-core |
 | The commands of a link in software (`internal/infiniband`) | `third_party/pib/pib.h` here (`enum pib_link_cmd`) |
 
+The settings, and the chips' numbers, in `internal/registers` and `internal/cardfile`:
+
+| What | Where |
+| --- | --- |
+| The computer's mode: `INTERNAL_CPU_MODEL`, `INTERNAL_CPU_OFFLOAD_ENGINE` | mstflint, `mlxconfig/mlxconfig_dbs/mlxconfig_host.db`: `nv_internal_cpu_conf`, `nv_internal_cpu_cap` |
+| The chip's number of a family | mstflint, `dev_mgt/tools_dev_types.c` |
+
 The numbers of devices, in the examples and the tests:
 
 | What | Where |
