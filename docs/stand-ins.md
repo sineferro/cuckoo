@@ -90,8 +90,9 @@ Behaviour of the network card:
     refused.
   - All that a real computer's firmware does with a stream: it is passed over, and the kernel starts from the images. That the
     text behind them becomes `/etc/bf.cfg`, for root alone.
-  - What is in the log: whether a stream was whole, and why it was not. The text is cuckoo's. What the computer writes
-    comes by a socket and is under no part of the firmware, `MISC`. That it is dropped where the driver leaves the log no room.
+  - What is in the log: whether a stream was whole, and why it was not. The text is cuckoo's, and has `CRITICAL ERROR` in it for
+    the driver's script. What the computer writes comes by a socket and is under no part of the firmware, `MISC`. That it is
+    dropped where the driver leaves the log no room.
   - That the computer has no answer when the driver asks it for its address, its PXE identifier and its VLANs.
 - When new settings and images are used: at a cold start, or at a warm reset that a tool has asked for by the reset
   register. For images this is what the tools say; that a new image asks for it by itself is a guess from what they print.

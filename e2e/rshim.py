@@ -180,12 +180,13 @@ with Server(int(sys.argv[1]) if len(sys.argv) > 1 else 22391, card=CARD_FILE) as
     has(l.misc(2), r"INFO\[MISC\]: the stream is whole")
     print(f"ok a push: hold, then boot with both files and a bf.cfg ({len(good) / took / 1e6:.2f} MB/s with the reset)", flush=True)
 
-    l.push(good[:-400000] + bytes(8) + good[-400000 + 8:], "broken")
+    broken = good[:-400000] + bytes(8) + good[-400000 + 8:]
+    l.push(broken, "broken")
     until(lambda: not l.status()["computer"]["rshim"]["pushing"], 10, "the end of it")
     assert l.order(boot["number"]) == {"number": number + 3, "order": "hold"} and l.order(number + 3, "2s") is None
     assert l.last() == (number + 3, True)
     has(l.status()["computer"]["rshim"]["refused"], "checksum")
-    has(l.misc(2), r"ERR\[MISC\]: the stream is refused: .*checksum")
+    has(l.misc(2), r"ERR\[MISC\]: CRITICAL ERROR: the stream is refused: .*checksum")
     print("ok a broken one: hold, and the reason", flush=True)
 
     l.out(f"echo SW_RESET 1 > {DEV}/misc")
@@ -239,6 +240,13 @@ with Server(int(sys.argv[1]) if len(sys.argv) > 1 else 22391, card=CARD_FILE) as
     has(said, r"ERR\[MISC\]: CRITICAL ERROR: no disk")
     print("ok bfb-install shows an error of the computer's, and ends with 0 as well", flush=True)
     log.close()
+
+    number, _ = l.last()
+    code, said = l.run("bfb-install --bfb /root/broken --rshim rshim0", check=False, timeout=60)
+    assert code == 0, (code, said)  # 124 is of one that does not end
+    has(said, r"INFO\[MISC\]: the stream is over", r"ERR\[MISC\]: CRITICAL ERROR: the stream is refused: .*checksum")
+    assert l.last() == (number + 1, True)
+    print("ok bfb-install with a damaged image, which says why and ends", flush=True)
 
     l.qmp("chardev-add", id="log", backend={"type": "socket", "data": {
         "addr": {"type": "unix", "data": {"path": base + ".log"}}, "server": False}})

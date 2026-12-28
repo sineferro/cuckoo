@@ -36,6 +36,8 @@ type orders struct {
 	changed chan struct{} // closed when another order comes
 	pushed  uint64
 	refused string
+	cut     bool          // the order is a boot whose stream ended without a last word
+	cutAt   time.Duration // when it did
 }
 
 // files are what a computer starts from.
@@ -67,10 +69,13 @@ func (p *push) close() {
 // what it has left if that is no whole word.
 const lastWordIn = time.Second
 
+// lateWordIn is how long after a stream that ended without a last word one still is taken for that, and told.
+const lateWordIn = time.Minute
+
 // give is another order, with which the files of the one before are gone.
 func (d *Device) give(name, arguments string) {
 	d.files.close()
-	d.files, d.untaken = files{}, nil
+	d.files, d.untaken, d.cut = files{}, nil, false
 	d.order = Order{d.order.Number + 1, name, arguments}
 	close(d.changed)
 	d.changed = make(chan struct{})
@@ -119,6 +124,7 @@ func (d *Device) unnamed() (*os.File, error) {
 func (d *Device) pushedWord(w [8]byte) {
 	p := d.push
 	if p == nil {
+		d.lateWord()
 		if !d.Spills && len(d.Fifo) < bootWords {
 			d.Fifo = append(d.Fifo, le.Uint64(w[:]))
 		}
@@ -156,7 +162,22 @@ func (d *Device) settle() (again bool) {
 		return true
 	}
 	d.finish()
+	d.cut, d.cutAt = d.order.Name == Boot, d.Clock.Now()
 	return false
+}
+
+// lateWord warns of a word that may be the end of a stream which the computer was started from without it.
+func (d *Device) lateWord() {
+	if !d.cut {
+		return
+	}
+	d.cut = false
+	if d.Clock.Now()-d.cutAt > lateWordIn {
+		return
+	}
+	const what = "the last word of the stream came too late, and is not in what the computer starts from"
+	d.Log.Warn(what)
+	d.say(warning, what)
 }
 
 // finish has the computer start, if the stream is whole.
@@ -183,7 +204,8 @@ func (d *Device) fail(err error) {
 	d.refuse(why)
 }
 
-// refuse ends a stream that comes to nothing. The computer stays held.
+// refuse ends a stream that comes to nothing. The computer stays held. The driver's bfb-install shows the log from a line of INFO
+// on, and ends at a line that has CRITICAL ERROR in it.
 func (d *Device) refuse(why string) {
 	if d.push != nil { // else a snapshot says it
 		d.Spills = !d.push.closed
@@ -191,7 +213,8 @@ func (d *Device) refuse(why string) {
 	d.push.close()
 	d.push, d.refused = nil, why
 	d.Log.Warn("a stream is refused, and the card's own computer is held until its next reset", "why", why)
-	d.say(failure, "the stream is refused: %s", why)
+	lines := message(info, []byte("the stream is over"))
+	d.put(append(lines, message(failure, []byte("CRITICAL ERROR: the stream is refused: "+why))...))
 }
 
 // abandon ends a stream that nothing more will come of, if there is one.

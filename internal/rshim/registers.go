@@ -239,22 +239,27 @@ func (d *Device) Report(line []byte) {
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	d.put(level, text)
+	d.put(message(level, text))
 }
 
 // say puts a message of the card's own into the log.
 func (d *Device) say(level uint64, format string, a ...any) {
-	d.put(level, fmt.Appendf(nil, format, a...))
+	d.put(message(level, fmt.Appendf(nil, format, a...)))
 }
 
-// put adds a message to the log, in the name of no part of the firmware.
-func (d *Device) put(level uint64, text []byte) {
+// message is one of the log, in the name of no part of the firmware.
+func message(level uint64, text []byte) []uint64 {
 	text = append(text, make([]byte, -len(text)&7)...)
 	const message = 4
 	words := []uint64{message<<56 | uint64(len(text)/8)<<48 | level}
 	for ; len(text) > 0; text = text[8:] {
 		words = append(words, le.Uint64(text))
 	}
+	return words
+}
+
+// put adds messages to the log, all of them or none.
+func (d *Device) put(words []uint64) {
 	if d.LogTaken {
 		if len(d.Said)+len(words) >= logWords {
 			d.Said = nil // as the log itself starts anew

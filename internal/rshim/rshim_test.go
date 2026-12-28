@@ -523,7 +523,8 @@ func TestRefused(t *testing.T) {
 		if r.get(bootCount) != 0 {
 			t.Errorf("%s: the driver cannot write the rest", name)
 		}
-		if got := r.shown(); !strings.Contains(got, "2[0]: the stream is refused: ") || !strings.Contains(got, c.why) {
+		if got := r.shown(); !strings.HasPrefix(got, "0[0]: the stream is over\n2[0]: CRITICAL ERROR: the stream is refused: ") ||
+			!strings.Contains(got, c.why) {
 			t.Errorf("%s: the driver shows %q", name, got)
 		}
 		if r.put(bootData, 0); r.get(bootCount) != 1 {
@@ -718,6 +719,77 @@ func TestPowerIsLost(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// The two lines of a refusal come together: the driver's script shows the log from its first line of INFO on, and clears it.
+func TestARefusalIsOneInTheLog(t *testing.T) {
+	const refusal = "0[0]: the stream is over\n2[0]: CRITICAL ERROR: the stream is refused: the card fell off the bus\n"
+	for size := range maxSaid / 8 {
+		for _, taken := range []bool{false, true} {
+			r := start(t)
+			r.open()
+			if taken {
+				r.get(semaphore)
+			}
+			r.Report(bytes.Repeat([]byte("x"), 8*size+1))
+			r.mu.Lock()
+			r.abandon("the card fell off the bus")
+			r.mu.Unlock()
+			if taken {
+				r.put(semaphore, 0)
+			}
+			if got := r.shown(); !strings.HasSuffix(got, refusal) {
+				t.Fatalf("behind %d words, taken %t: %q", size, taken, got)
+			}
+		}
+	}
+}
+
+// The end of a stream that comes after its time is told, once, as the computer starts without it.
+func TestLastWordTooLate(t *testing.T) {
+	const late = "the last word"
+	push := func(t *testing.T) *rig {
+		r := start(t)
+		r.open()
+		r.words(bootData, stream())
+		r.put(bootControl, bootDisk)
+		r.rings()
+		r.wants(Boot, 2)
+		r.log.Reset()
+		return r
+	}
+	said := func(r *rig) (log, card int) {
+		return strings.Count(r.log.String(), "level=WARN"), strings.Count(r.shown(), "\n1[0]: "+late)
+	}
+	r := push(t)
+	r.now += lateWordIn
+	for range 2 {
+		r.put(bootData, 1)
+	}
+	if log, card := said(r); log != 1 || card != 1 {
+		t.Errorf("%d and %d warnings: %s", log, card, r.log)
+	}
+	r.wants(Boot, 2)
+	for name, does := range map[string]func(*rig){
+		"long after":     func(r *rig) { r.now += lateWordIn + 1 },
+		"after a reset":  func(r *rig) { r.put(resetControl, resetKey) },
+		"with its power": func(r *rig) { r.PowerCycle() },
+	} {
+		r := push(t)
+		does(r)
+		r.log.Reset()
+		r.put(bootData, 1)
+		if log, card := said(r); log != 0 || card != 0 {
+			t.Errorf("%s: %s", name, r.log)
+		}
+	}
+	r = start(t)
+	r.pushes(append(stream(), 'x'))
+	r.log.Reset()
+	r.put(bootData, 1)
+	if log, card := said(r); log != 0 || card != 0 {
+		t.Errorf("after one that came in time: %s", r.log)
 	}
 }
 

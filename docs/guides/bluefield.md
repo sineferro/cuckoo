@@ -117,9 +117,10 @@ have that directory in memory, as `/tmp` often is. It goes at about 0.8 MB/s, ea
 leaves the machine.
 
 The driver's script does the same, `bfb-install --bfb image.bfb --config bf.cfg --rshim rshim0`, and then shows the log until a
-line says that the system is there, such as `DPU is ready` or `Linux up`. cuckoo never writes such a line: the system that was
+line says that the system is there, such as `DPU is ready` or `Linux up`. cuckoo never writes that: the system that was
 pushed has to, [at the log's socket](#reach-it-from-the-server), or the script waits without an end. [names.md](../names.md) has
-all of the words. `CRITICAL ERROR` is one of them, and the script ends with 0 for it too. At each look it shows the log from the
+all of the words. `CRITICAL ERROR` is one of them, and the script ends with 0 for it too. That one cuckoo writes if it refuses
+the stream, with the reason, so look at what the script says and not at its exit code. At each look it shows the log from the
 first line of the level `INFO` on, and then clears it, so a line that is to end the script had better be one of `INFO`.
 Its options `--rootfs` and `--runtime` are of no use here: the file of the first would be taken for more of the `bf.cfg`, and
 for the second nobody reads the stream.
