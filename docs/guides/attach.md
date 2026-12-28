@@ -125,8 +125,8 @@ the sockets of as many.
   and put it in again (`device_del` and `device_add`), or start QEMU again. Wait with that until mlx5 has said its word, some
   seconds: a card that is taken out before is let go of a minute later. All this is of an end by Ctrl-C, SIGTERM or SIGHUP,
   which cuckoo puts off for a second so that QEMU sees it. If cuckoo is killed, or crashes, QEMU finds a reset connection
-  instead where its driver was at work. QEMU 11.2.0 aborts on that, and the guest is lost. To outlast it takes a QEMU that
-  does not take a reset connection for a programming error.
+  instead where its driver was at work. QEMU 11.2.0 aborts on that, and the guest is lost. The QEMU of
+  [qemu-build](https://github.com/sineferro/qemu-build/releases) outlasts it from `11.2.0-sineferro-4` on.
 - **Virtual functions.** Each has a socket of its own, `cuckoo.sock.vf1` and so on, for as many as the card could ever
   have. [QEMU has to be given them](#qemu) at its start, and shows the SR-IOV capability only then.
   In the switch between them, the physical function's driver sets the rules (`ip link set ... vf ...`), which takes a kernel
