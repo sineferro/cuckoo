@@ -161,11 +161,14 @@ A stream that is damaged, that is cut off or that has no kernel gives no order, 
 `status`, in `computer.rshim.refused`, in the log, and in the server with `echo DISPLAY_LEVEL 2 > /dev/rshim0/misc` before
 `misc` is read.
 
-The card's computer loses its power by `card/power-cycle` alone. One that is held then gets the order `reset`, and a stream is
-lost even if it was whole. A server that is switched off, started, reset or given the function anew takes no power there: the
-computer stays held if it was, and `BOOT_MODE`, the uptime and the log are as they were. A push that the server's end cut off is
-refused, and the computer waits for the next. A new driver does not find what was halfway: text of the console and frames that
-nobody had read, and the log's semaphore, if the last driver had it.
+The card's computer loses its power by `card/power-cycle` alone, so whoever has its machine makes that call when the machine loses
+its AC, once it has ended. tyto does from `v0.16.0` on, for a machine whose settings name cuckoo's control socket as `orders`. A
+computer that is held then gets the order `reset`, and a stream is lost even if it was whole. That order is over for a machine
+without power: it starts from its disk when it is next on. The call takes the power of the server's functions too. A server that
+is switched off, started, reset or given the function anew takes no power there: the computer stays held if it was, and
+`BOOT_MODE`, the uptime and the log are as they were. A push that the server's end cut off is refused, and the computer waits for
+the next. A new driver does not find what was halfway: text of the console and frames that nobody had read, and the log's
+semaphore, if the last driver had it.
 
 #### Another card
 
@@ -180,6 +183,11 @@ has let go of the card, with the function rshim, and that computer has not, `car
 
 Ask again until the answer is 204, which tyto does each half second. What can come between:
 
+- Numbers that are changed at the server's tyto by `machine-identity`, and not by a replacement, get here as the server's machine
+  next starts. That start then restarts the card's computer, once. So change them while you set the machines up. A replacement
+  gets here at once, as the server lets go of the old card.
+- tyto tells a GUID only where its machine has one for the port. Else the card has the new MAC address and the GUID that it had,
+  which `status` and the PCI Express serial number show.
 - The same identity as now is no change, and restarts nobody. If it comes in the midst of a swap, that is off.
 - A computer that is held for a push has let go already: the card is another at once, and the hold stays.
 - If the computer has not let go after 30 seconds, as nobody asks for its orders, the order is `reset` and the card stays the one
@@ -197,6 +205,9 @@ was held already. A snapshot from before a push, loaded at the same cuckoo while
 gives the order `reset`, as nobody in that machine knows that it waits. A cuckoo that is started again without a snapshot has no
 hold, whatever was before, and its first answer says so: it is without `held`. Whoever has the computer's machine may take that
 for the end of the hold, and reset a computer that still waits.
+
+All this is of snapshots that QEMU saves. One that tyto takes of a machine, or parliament of a site, has nothing of cuckoo's:
+after a restore the flash with the mode, `BOOT_MODE` and a hold are as they are now, and not as they were then.
 
 ## The mode
 
@@ -248,6 +259,11 @@ another chip is refused.
 - **Neither machine takes the other with it.** The server can be rebooted, or its power taken, and the computer's functions go
   on. It is the same the other way. Only by [rshim](#reach-it-from-the-server) does the server reset the computer.
   `card/power-cycle` takes the power of all functions, and both drivers find that out.
+- **A cuckoo that was started again has neither machine.** Both have a dead card, and neither gets it back by itself or by a
+  reboot. Take the server's functions out and put them in again, by `machine-reseat` of the card at the server's tyto or by
+  [`device_del` and `device_add`](attach.md#what-to-know), and power the computer's machine off and on. cuckoo is the card of its
+  options again: tyto tells it the machine's numbers as the server gets it back, and if those are others the computer restarts
+  once more.
 - **The server's link is up while a machine has the computer's function at it.** It stays up while that machine is rebooted
   or hangs, though nothing passes then. It goes down when the machine goes. The computer's link to the server is
   up in the same way.

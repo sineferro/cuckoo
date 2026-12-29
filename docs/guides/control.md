@@ -118,7 +118,8 @@ it is:
   with `attached`. The machine lets go some time after `device_del`, so a script tries again. A BlueField's own computer [is told
   to let go](bluefield.md#another-card) when it is the last that has the card, and starts again as that of the new one. The same
   identity again is done at any time, and changes nothing.
-- **It is not kept.** A program that is started again has what its file and its options say, until it is told.
+- **It is not kept.** A program that is started again has what its file and its options say, until it is told. The machines have
+  lost the card then, [until it is put in again](attach.md#what-to-know).
 - **A snapshot is one card's.** A state is refused by a card with another identity, so tell a new server the identity before QEMU
   loads the machine.
 - **On InfiniBand the network has to know the new GUID**, as a switch knows a card by it. Tell it there first, or the link stays

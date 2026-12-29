@@ -127,6 +127,10 @@ the sockets of as many.
   which cuckoo puts off for a second so that QEMU sees it. If cuckoo is killed, or crashes, QEMU finds a reset connection
   instead where its driver was at work. QEMU 11.2.0 aborts on that, and the guest is lost. The QEMU of
   [qemu-build](https://github.com/sineferro/qemu-build/releases) outlasts it from `11.2.0-sineferro-4` on.
+- **A cuckoo that stands still** and then goes on, as one that was stopped or had no processor, is late with its answers. Each
+  access of the guest is given up after 5 s. The QEMU of [qemu-build](https://github.com/sineferro/qemu-build/releases) throws a
+  late answer away from `11.2.0-sineferro-4` on, and the card goes on: mlx5 then makes its interface anew. An older QEMU loses the
+  card, as above.
 - **Virtual functions.** Each has a socket of its own, `cuckoo.sock.vf1` and so on, for as many as the card could ever
   have. [QEMU has to be given them](#qemu) at its start, and shows the SR-IOV capability only then.
   In the switch between them, the physical function's driver sets the rules (`ip link set ... vf ...`), which takes a kernel
