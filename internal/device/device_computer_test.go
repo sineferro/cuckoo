@@ -3,9 +3,11 @@
 package device
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/sineferro/cuckoo/internal/cardfile"
@@ -258,6 +260,98 @@ func TestIdentityOfTheComputer(t *testing.T) {
 	}
 }
 
+// The card is another once its own computer has let go of both functions, which starts again only then.
+func TestIdentityWhileTheComputerHasTheCard(t *testing.T) {
+	other := cardfile.Unit{SerialNumber: "ANOTHER", MAC: 0x020000009901}
+	begin := func(t *testing.T) (*rig, *beside) {
+		r, b := dpu(t), &beside{}
+		r.Join(b)
+		r.plug(atPort, atServer)
+		return r, b
+	}
+	detach := func(r *rig, all ...int) {
+		for _, n := range all {
+			r.Functions()[n].Detach()
+		}
+	}
+	asks := func(r *rig, unit cardfile.Unit, want error) {
+		r.t.Helper()
+		if err := r.Identify("", unit); !errors.Is(err, want) {
+			r.t.Errorf("%v, not %v", err, want)
+		}
+	}
+	const was, waiting = "", "let go"
+	for name, c := range map[string]struct {
+		does   func(r *rig, b *beside)
+		did    string
+		serial string
+	}{
+		"asked again and again": {func(r *rig, b *beside) {
+			asks(r, other, pcitext.ErrAttached)
+			detach(r, atPort)
+			asks(r, other, pcitext.ErrAttached)
+		}, waiting, was},
+		"let go of both": {func(r *rig, b *beside) {
+			b.acting = func() {
+				if a := r.adapters[atPort]; a.mac != uint64(other.MAC)+1 {
+					r.t.Errorf("the computer starts, and its function has %#x", a.mac)
+				}
+			}
+			detach(r, atPort, atServer)
+			r.plug(atPort, atServer)
+			asks(r, other, nil)
+		}, "let go, go on", "ANOTHER"},
+		"asked for a third": {func(r *rig, b *beside) {
+			asks(r, cardfile.Unit{SerialNumber: "THIRD"}, pcitext.ErrAttached)
+			detach(r, atPort, atServer)
+		}, "let go, go on", "THIRD"},
+		"asked for the first one": {func(r *rig, b *beside) {
+			asks(r, cardfile.Unit{SerialNumber: r.Status().SerialNumber}, nil)
+			detach(r, atPort, atServer)
+		}, "let go, go on", was},
+		"asked for nonsense": {func(r *rig, b *beside) {
+			if err := r.Identify("", cardfile.Unit{MAC: 1 << 40}); err == nil || errors.Is(err, pcitext.ErrAttached) {
+				r.t.Error(err)
+			}
+		}, waiting, was},
+		"the server comes": {func(r *rig, b *beside) {
+			r.plug(ofServer)
+			detach(r, atPort, atServer)
+		}, "let go, go on", was},
+		"its rshim comes": {func(r *rig, b *beside) {
+			b.attached = true
+			detach(r, atPort, atServer)
+		}, "let go, go on", was},
+		"told something else": {func(r *rig, b *beside) {
+			b.goes = false
+			detach(r, atPort, atServer)
+		}, waiting, was},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, b := begin(t)
+			first := r.Status().SerialNumber
+			asks(r, cardfile.Unit{SerialNumber: first}, nil)
+			if len(b.did) != 0 {
+				t.Error("the same card:", b.did)
+			}
+			asks(r, other, pcitext.ErrAttached)
+			c.does(r, b)
+			if got := strings.Join(b.did, ", "); got != c.did {
+				t.Errorf("the computer is told: %s, and not: %s", got, c.did)
+			}
+			if got := r.Status().SerialNumber; got != cmp.Or(c.serial, first) {
+				t.Errorf("the card is %s", got)
+			}
+		})
+	}
+
+	r, b := begin(t)
+	r.plug(ofServer)
+	if asks(r, other, pcitext.ErrAttached); len(b.did) != 0 {
+		t.Error("the server has the card:", b.did)
+	}
+}
+
 // A snapshot of the server's function has what both share, and so the mode. One of the computer's leaves that alone.
 func TestSnapshotsOfBothMachines(t *testing.T) {
 	r := dpu(t).plug(ofServer, atPort, atServer)
@@ -319,6 +413,7 @@ func TestSnapshotsOfBothMachines(t *testing.T) {
 type beside struct {
 	attached bool
 	did      []string
+	goes     bool
 	acting   func() // what happens while the bus does something to it, if anything does
 }
 
@@ -327,6 +422,18 @@ func (b *beside) PowerCycle()    { b.did = append(b.did, "power"); then(b.acting
 func (b *beside) FallOff()       { b.did = append(b.did, "off"); then(b.acting) }
 func (b *beside) SetLink(speed, width int) {
 	b.did = append(b.did, fmt.Sprintf("link %d x%d", speed, width))
+}
+func (b *beside) LetGo() {
+	if !b.goes {
+		b.did, b.goes = append(b.did, "let go"), true
+	}
+}
+func (b *beside) Goes() bool { return b.goes }
+func (b *beside) GoOn() {
+	if b.goes {
+		b.did, b.goes = append(b.did, "go on"), false
+		then(b.acting)
+	}
 }
 
 // The function beside is on the bus or off it with the card, whatever comes at the same moment.

@@ -78,7 +78,9 @@ func New(c Config) *Device {
 
 // Close ends its work, and lets go of the files.
 func (d *Device) Close() {
-	close(d.end)
+	d.mu.Lock()
+	close(d.end) // locked, as LetGo may add to those that are waited for until then
+	d.mu.Unlock()
 	d.working.Wait()
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -314,7 +316,8 @@ func (d *Device) Save() ([]byte, error) {
 	r.Spills = r.Spills || d.push != nil && !d.push.closed
 	return state.Encode(stateVersion, saved{
 		Space: d.space.Bytes, Speed: d.speed, Width: d.width, Off: d.off, Registers: r,
-		Up: d.Clock.Now() - d.started, In: d.in.Partial(), Out: d.out, Held: d.waits(), Lost: d.push != nil || len(d.untaken) > 0,
+		Up: d.Clock.Now() - d.started, In: d.in.Partial(), Out: d.out,
+		Held: d.waits() && !d.goes, Lost: d.push != nil || len(d.untaken) > 0,
 	})
 }
 

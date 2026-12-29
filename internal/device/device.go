@@ -38,6 +38,7 @@ type Card struct {
 	crossing  sync.Mutex // held while the mode is read and brought into force, and taken with nothing else held but run
 
 	mu        sync.Mutex // of what is below, and of each function's space and each side
+	wanted    *identity  // that the card gets once its own computer has let go of it, or nil
 	flash     *flash.Flash
 	registers *registers.Registers
 }
@@ -69,13 +70,24 @@ type alone struct{}
 func (alone) Attached(hca.Side, bool) {}
 func (alone) Cross(_, _ bool)         {}
 
+// identity is what one card is told from others of its kind by.
+type identity struct {
+	partNumber string
+	unit       cardfile.Unit
+}
+
 // Beside is a function that the server's machine has of the card and that no adapter is behind. What the bus does to
-// the card is done to it too, with the card locked: it asks nothing of the card then.
+// the card is done to it too, with the card locked: it asks nothing of the card then. It also is who has the card's own computer
+// do something.
 type Beside interface {
 	Attached() bool // which waits for nobody
 	PowerCycle()
 	FallOff()
 	SetLink(speed, width int) // with a zero for the best
+
+	LetGo()     // has the computer let go of its functions, for a time and unless something else is to happen to it
+	Goes() bool // tells if that is so still
+	GoOn()      // ends it, and the computer starts again
 }
 
 // none is beside a card that has no such function.
@@ -85,6 +97,9 @@ func (none) Attached() bool   { return false }
 func (none) PowerCycle()      {}
 func (none) FallOff()         {}
 func (none) SetLink(_, _ int) {}
+func (none) LetGo()           {}
+func (none) Goes() bool       { return false }
+func (none) GoOn()            {}
 
 // Join puts a function beside the card's. It is done before a machine has either.
 func (c *Card) Join(b Beside) { c.beside = b }
@@ -277,13 +292,30 @@ func (c *Card) SetDirect(is bool) error {
 }
 
 // Identify has the card be another one of its kind, by its part number and what is one unit's. What is empty stays. Only a card
-// that no machine has can be another. It holds all functions, so that a machine that comes meanwhile finds one card or the other.
+// that no machine has can be another. If the card's own computer is all that has it, that is told to let go, and the card is the
+// other one once it has.
 func (c *Card) Identify(partNumber string, unit cardfile.Unit) error {
+	return c.become(func() *identity { return &identity{partNumber, unit} })
+}
+
+// letGo is told that the card's own computer has let go of a function.
+func (c *Card) letGo() {
+	_ = c.become(func() *identity { // an error is for who asks again
+		if !c.beside.Goes() { // as its time was up, or it was told something else
+			c.wanted = nil
+		}
+		return c.wanted
+	})
+}
+
+// become has the card be what is given with the card locked, if anything is. It holds all functions, so that a machine that comes
+// meanwhile finds one card or the other. The computer starts again once it can find neither the old one nor half of the new.
+func (c *Card) become(is func() *identity) error {
 	for _, f := range c.functions {
 		f.run.Lock()
 		defer f.run.Unlock()
 	}
-	unit, changed, err := c.identify(partNumber, unit)
+	unit, changed, waits, err := c.identify(is)
 	if changed {
 		for _, s := range c.sides {
 			mac, guid := s.is.Addresses(uint64(unit.MAC), uint64(unit.GUID))
@@ -294,25 +326,40 @@ func (c *Card) Identify(partNumber string, unit cardfile.Unit) error {
 			s.functions[0].hca.Identify(mac, guid, uint64(node))
 		}
 	}
+	if !waits {
+		c.beside.GoOn()
+	}
 	return err
 }
 
-// identify is all of it but for the adapter, which is not to be asked with the card locked.
-func (c *Card) identify(partNumber string, unit cardfile.Unit) (_ cardfile.Unit, changed bool, _ error) {
+// identify is all of it but for the adapters, which are not to be asked with the card locked, and tells if the card's own
+// computer is waited for.
+func (c *Card) identify(asked func() *identity) (_ cardfile.Unit, changed, waits bool, _ error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	is, err := c.file.With(partNumber, unit)
+	w := asked()
+	if w == nil {
+		return cardfile.Unit{}, false, false, nil
+	}
+	is, err := c.file.With(w.partNumber, w.unit)
+	if err != nil {
+		return is.Unit, false, c.wanted != nil, err
+	}
+	c.wanted = nil
+	attached := func(f *Function) bool { return f.attached }
 	switch {
-	case err != nil:
-		return unit, false, err
 	case is.PartNumber == c.file.PartNumber && is.Unit == c.file.Unit:
-		return unit, false, nil
-	case c.beside.Attached() || slices.ContainsFunc(c.functions, func(f *Function) bool { return f.attached }):
-		return unit, false, pcitext.ErrAttached
+		return is.Unit, false, false, nil
+	case c.beside.Attached() || slices.ContainsFunc(c.server().functions, attached):
+		return is.Unit, false, false, pcitext.ErrAttached
+	case slices.ContainsFunc(c.functions, attached):
+		c.wanted = w
+		c.beside.LetGo()
+		return is.Unit, false, true, pcitext.ErrAttached
 	}
 	c.file.PartNumber, c.file.Unit = is.PartNumber, is.Unit // and no more, as the rest is read without the lock
 	c.registers.Identify(uint64(is.Unit.MAC), uint64(is.Unit.GUID))
-	return is.Unit, true, nil
+	return is.Unit, true, false, nil
 }
 
 // restart starts the firmware.

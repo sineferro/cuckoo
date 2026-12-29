@@ -135,9 +135,9 @@ the server was reset or switched off in the midst of a push: `echo BOOT_MODE 1 >
 
 | Order | When | What the machine is to do |
 | --- | --- | --- |
-| `hold` | The server reset the computer to push a stream | Its system is gone, its power stays |
+| `hold` | The server reset the computer to push a stream, or [the card is to be another](#another-card) | Its system is gone, its power stays |
 | `boot` | The stream was whole | Start once from what was pushed. The next reset is from the disk |
-| `reset` | The server reset the computer and pushes nothing, or the computer was held or had not got both files, and the card lost its power or the server went back to a snapshot from before the push | Reset |
+| `reset` | The server reset the computer and pushes nothing, or the computer was held or had not got both files, and the card lost its power or the server went back to a snapshot from before the push. And after the other `hold`, once the card is another | Reset |
 
 ```sh
 card() { curl -sS --unix-socket /tmp/bf3.control "http://cuckoo/v0/$@"; }
@@ -166,6 +166,30 @@ lost even if it was whole. A server that is switched off, started, reset or give
 computer stays held if it was, and `BOOT_MODE`, the uptime and the log are as they were. A push that the server's end cut off is
 refused, and the computer waits for the next. A new driver does not find what was halfway: text of the console and frames that
 nobody had read, and the log's semaphore, if the last driver had it.
+
+#### Another card
+
+Whoever has the card in the server swapped tells cuckoo [who it is now](control.md#swap-it), which is refused with `attached`
+while a machine has any function of the card. The card's own computer has two for as long as its machine runs. So if the server
+has let go of the card, with the function rshim, and that computer has not, `card/identity` has it go too:
+
+1. The order `hold` comes, and the answer is `attached` still.
+2. The program that has the computer's machine ends it, as with any `hold`, and so its functions are free. The card then is the
+   other one.
+3. The order `reset` comes, and the computer starts as that of the new card, with its serial number and addresses.
+
+Ask again until the answer is 204, which tyto does each half second. What can come between:
+
+- The same identity as now is no change, and restarts nobody. If it comes in the midst of a swap, that is off.
+- A computer that is held for a push has let go already: the card is another at once, and the hold stays.
+- If the computer has not let go after 30 seconds, as nobody asks for its orders, the order is `reset` and the card stays the one
+  that it was. The next try is once the computer has let go of a function by itself.
+- If the server gets the card back, the swap is off, and the computer is reset once it has let go or the 30 seconds are over. If
+  the server resets the computer or pushes a stream, or the card loses its power, the swap is off too, and the computer does what
+  that asks for. The next `card/identity` begins anew.
+- A card without `rshim` has no orders, so end its computer's machine by hand.
+
+#### Snapshots
 
 A snapshot of the server keeps its driver at work, but has nothing of what was pushed. A stream that was on its way is refused,
 and so is a whole one of which nobody had read both files to the end. The order is `hold` once more, as it is where the computer

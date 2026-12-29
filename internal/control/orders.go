@@ -63,7 +63,9 @@ func orderCalls(d *rshim.Device) []call {
 				"starts once from the kernel, the initramfs and the arguments of this order, and its next reset is from its " +
 				"disk. `reset`: it is reset, which also is told when the card has lost its power, or the server went back to a " +
 				"snapshot from before a push, and the computer was held or had not got both files yet. A server that is " +
-				"switched off and on ends no hold. A card without the function refuses with `unsupported`.",
+				"switched off and on ends no hold. The two also come, `hold` first, where `card/identity` asks for another " +
+				"card and only the computer has this one. That hold ends by itself after 30 seconds. A card without " +
+				"the function refuses with `unsupported`.",
 			refuses: []string{badQuery, unsupported}, do: nextOrder(d)},
 		file(rshim.Kernel, "kernel"),
 		file(rshim.Initramfs, "initramfs"),

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"io"
 	"net"
+	"net/http"
 	"os"
 	"reflect"
 	"strings"
@@ -134,6 +135,77 @@ func TestTheComputersEnd(t *testing.T) {
 	write([]byte("frame\x00\x00\x00"))
 	if n, err := peer.Read(b); err != nil || string(b[:n]) != "frame" {
 		t.Errorf("%q %v", b[:n], err)
+	}
+	s.ends()
+}
+
+// Whoever swaps the card in the server's slot asks until the card is the other one. The computer, whose program follows the
+// orders, lets go of it meanwhile. One that is held for a push has no part in it.
+func TestAnotherCardUnderAComputer(t *testing.T) {
+	const regionWrite, control, bootMode, key = 10, 0x500, 0x528, 0xca710001
+	s := serveIn(t, t.TempDir(), withRshim)
+	get := func(path string) string {
+		t.Helper()
+		a, err := s.operator().Get("http://cuckoo/v0/computer/orders" + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer a.Body.Close()
+		b, err := io.ReadAll(a.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.TrimSpace(string(b))
+	}
+	number := func(answer string) string {
+		n, _, _ := strings.Cut(strings.TrimPrefix(answer, `{"number":`), ",")
+		return strings.TrimSuffix(n, "}")
+	}
+	be := func(serial string) int {
+		t.Helper()
+		a, err := s.operator().Post("http://cuckoo/v0/card/identity", "", strings.NewReader(`{"serialNumber": "`+serial+`"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.Body.Close()
+		return a.StatusCode
+	}
+	port, inner := s.attachTo("socket.port"), s.attachTo("socket.server")
+	before := number(get(""))
+	if is := be("ANOTHER"); is != http.StatusConflict {
+		t.Fatal(is)
+	}
+	hold := get("?after=" + before)
+	if !strings.HasSuffix(hold, `"order":"hold"}`) {
+		t.Fatal(hold)
+	}
+	port.Close()
+	inner.Close()
+	reset := get("?wait=30s&after=" + number(hold))
+	if !strings.HasSuffix(reset, `"order":"reset"}`) {
+		t.Fatal(reset)
+	}
+	port = s.attachTo("socket.port")
+	var status struct{ Unit struct{ SerialNumber string } }
+	if s.status(&status); status.Unit.SerialNumber != "ANOTHER" || be("ANOTHER") != http.StatusNoContent {
+		t.Errorf("the card is %+v", status)
+	}
+	port.Close()
+
+	server, le := s.attachTo("socket.rshim"), binary.LittleEndian
+	for _, word := range [][2]uint64{{bootMode, 0}, {control, key}} {
+		b := le.AppendUint32(le.AppendUint32(le.AppendUint64(nil, word[0]), 0), 8)
+		ask(t, server, regionWrite, le.AppendUint64(b, word[1]))
+	}
+	held := get("")
+	server.Close()
+	for is := 0; is != http.StatusNoContent; { // once the machines are seen to have gone
+		if is = be("THIRD"); is != http.StatusNoContent && is != http.StatusConflict {
+			t.Fatal(is)
+		}
+	}
+	if s.status(&status); status.Unit.SerialNumber != "THIRD" || !strings.HasSuffix(held, `"held":true}`) || get("") != held {
+		t.Errorf("%+v, %s, and before %s", status, get(""), held)
 	}
 	s.ends()
 }

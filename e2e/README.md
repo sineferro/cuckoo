@@ -32,7 +32,7 @@ it.
 | `infiniband.py` | the ConnectX-8 example, whose port has no switch there |
 | `bluefield.py` | the example of a BlueField-3's network controller: the driver knows it and has a port, a burn with a reboot, a virtual function |
 | `dpu.py` | a BlueField-3 with a computer of its own, a second machine: nothing passes by itself, a bridge, a rule, a snapshot of both, hung, rebooted and gone, NIC mode and back |
-| `rshim.py` | the server's way to that computer, under the open driver rshim: the console, a network, a push, a broken one, a reset, a snapshot, one in a push and one before the files are taken, the driver's bfb-install with what the computer says and with a damaged image, a loss of power, the card's end in a push with a new one in its place, and a server that is switched off in a push |
+| `rshim.py` | the server's way to that computer, under the open driver rshim: the console, a network, a push, a broken one, a reset, a snapshot, one in a push and one before the files are taken, the driver's bfb-install with what the computer says and with a damaged image, a loss of power, the card's end in a push with a new one in its place, a server that is switched off in a push, and another card in its slot while the card's own computer, a second machine, runs |
 | `lifetimes.py` | unplugged and plugged in five times, a function reset, two virtual functions and a snapshot with them |
 | `faults.py` | one fault of each kind |
 | `snapshots.py` | ten snapshots in a chain while settings are written and read |

@@ -192,6 +192,9 @@ func (f *Function) Detach() {
 	f.stopped = false
 	f.setAttached(false)
 	f.run.Unlock()
+	if f.side.is != hca.Server {
+		f.card.letGo()
+	}
 }
 
 func (f *Function) setAttached(attached bool) {

@@ -38,6 +38,8 @@ type orders struct {
 	refused string
 	cut     bool          // the order is a boot whose stream ended without a last word
 	cutAt   time.Duration // when it did
+	goes    bool          // the order is a hold for the card to be another, which ends by itself
+	stays   bool          // the computer did not let go in the time of the last one
 }
 
 // files are what a computer starts from.
@@ -76,10 +78,68 @@ const lateWordIn = time.Minute
 func (d *Device) give(name, arguments string) {
 	d.files.close()
 	d.files, d.untaken, d.cut = files{}, nil, false
+	d.goes, d.stays = false, false
 	d.order = Order{d.order.Number + 1, name, arguments}
 	close(d.changed)
 	d.changed = make(chan struct{})
 	d.Log.Info("an order for the card's own computer", "order", name, "number", d.order.Number)
+}
+
+// letGoIn is how long the computer is held at most for the card to be another.
+const letGoIn = 30 * time.Second
+
+// LetGo has the computer be held, so that its machine lets go of the card. If it is held already, or is to start from files, it
+// is left alone, and so is one that did not let go the last time: else it would be reset again and again for whoever asks.
+func (d *Device) LetGo() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	select {
+	case <-d.end:
+		return
+	default:
+	}
+	if d.waits() || d.stays {
+		return
+	}
+	d.give(Hold, "")
+	d.goes = true
+	another, over := d.changed, d.Clock.Alarm(letGoIn)
+	d.working.Go(func() {
+		select {
+		case <-over:
+			d.keeps(another)
+		case <-another:
+		case <-d.end:
+		}
+	})
+}
+
+// keeps ends the hold that no other order has come after, as the computer has not let go in time.
+func (d *Device) keeps(another <-chan struct{}) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if another != d.changed {
+		return
+	}
+	d.Log.Warn("the card stays the one that it is, as its own computer has not let go of it in time")
+	d.give(Reset, "")
+	d.stays = true
+}
+
+// Goes tells if the computer is held for the card to be another.
+func (d *Device) Goes() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.goes
+}
+
+// GoOn ends that hold.
+func (d *Device) GoOn() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.stays = false; d.goes {
+		d.give(Reset, "")
+	}
 }
 
 // resetComputer is what the driver asks for by the key.

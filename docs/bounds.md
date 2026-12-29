@@ -143,7 +143,8 @@ For a card whose file has `rshim`. What the driver does never waits for the comp
 | The kernel's arguments | 4096 bytes | `bootstream.maxArguments` | The stream is refused |
 | The text behind the images | 1023 KiB, so that it adds at most 1 MiB to the initramfs with the heads of its archive | `bootstream.maxConfig` | The stream is refused |
 | Time for a last word once the driver has ended a stream | 1 s | `rshim.lastWordIn` | The stream ends without it: the text behind the images lacks its last 1 to 7 bytes |
-| Time after that in which a word is told as one that came too late | 1 min | `rshim.lateWordIn` | Nothing is said |
+| Time for the computer to let go of the card that is to be another | 30 s | `rshim.letGoIn` | It is reset, and the card stays the one that it is |
+| Time after the end of a stream in which a word is told as one that came too late | 1 min | `rshim.lateWordIn` | Nothing is said |
 
 Images that are passed over have no bound but the four gigabytes that a head can tell, and are kept nowhere.
 

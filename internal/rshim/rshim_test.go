@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -141,6 +142,12 @@ func (r *rig) last() Order {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.order
+}
+
+func (r *rig) next() <-chan struct{} {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.changed
 }
 
 func (r *rig) wants(name string, number uint64) {
@@ -1035,6 +1042,145 @@ func TestHeld(t *testing.T) {
 	r.Attach(&vfiouser.Host{})
 	r.must(r.Load(b))
 	r.wants(Hold, 3)
+}
+
+// The computer is held for the card to be another, until that is done or the time is up. Whatever else happens to it ends that.
+func TestLetGo(t *testing.T) {
+	held := func(r *rig, want bool) {
+		r.t.Helper()
+		if _, held := r.Last(); held != want {
+			r.t.Errorf("held %t", held)
+		}
+	}
+	for name, c := range map[string]struct {
+		does   func(r *rig, time chan time.Time)
+		order  string
+		number uint64
+	}{
+		"nothing yet":   {func(r *rig, _ chan time.Time) { r.LetGo() }, Hold, 1},
+		"done":          {func(r *rig, _ chan time.Time) { r.GoOn(); r.GoOn() }, Reset, 2},
+		"a power cycle": {func(r *rig, _ chan time.Time) { r.PowerCycle() }, Reset, 2},
+		"a reset":       {func(r *rig, _ chan time.Time) { r.put(resetControl, resetKey) }, Reset, 2},
+		"a push":        {func(r *rig, _ chan time.Time) { r.open(); r.GoOn() }, Hold, 2},
+		"a snapshot": {func(r *rig, _ chan time.Time) {
+			o := start(r.t)
+			o.open()
+			r.must(r.Load(o.save()))
+			r.GoOn()
+		}, Hold, 2},
+		"one of before":         {func(r *rig, _ chan time.Time) { r.must(r.Load(start(r.t).save())) }, Reset, 2},
+		"one of this very time": {func(r *rig, _ chan time.Time) { r.must(r.Load(r.save())) }, Reset, 2},
+		"the end of the time": {func(r *rig, over chan time.Time) {
+			changed := r.next()
+			over <- time.Time{}
+			<-changed
+			r.LetGo()
+		}, Reset, 2},
+		"another try after that": {func(r *rig, over chan time.Time) {
+			changed := r.next()
+			over <- time.Time{}
+			<-changed
+			r.GoOn()
+			r.LetGo()
+		}, Hold, 3},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := start(t)
+			r.LetGo()
+			r.wants(Hold, 1)
+			if held(r, true); !r.Goes() || r.Status().Pushing {
+				t.Error("it is held for something else")
+			}
+			c.does(r, <-r.alarms)
+			r.wants(c.order, c.number)
+			if held(r, c.order == Hold); r.Goes() != (name == "nothing yet" || name == "another try after that") {
+				t.Errorf("held for that: %t", r.Goes())
+			}
+		})
+	}
+}
+
+// The time of one that is over ends at the moment of another order, which stands.
+func TestLetGoAtTheEndOfItsTime(t *testing.T) {
+	r := start(t)
+	r.LetGo()
+	another := r.next()
+	r.open()
+	r.keeps(another)
+	r.wants(Hold, 2)
+	if r.stays {
+		t.Error("the computer is taken for one that did not let go")
+	}
+}
+
+// Who waits already is not told to, and the hold for a push does not end by the card's being another.
+func TestLetGoOfAComputerThatWaits(t *testing.T) {
+	for name, c := range map[string]struct {
+		before func(*rig)
+		order  string
+		number uint64
+	}{
+		"for a push":  {func(r *rig) { r.open() }, Hold, 1},
+		"for another": {func(r *rig) { r.pushes([]byte("no such stream at all....")) }, Hold, 1},
+		"for files":   {func(r *rig) { r.pushes(append(stream(), 'x')) }, Boot, 2},
+	} {
+		r := start(t)
+		c.before(r)
+		r.LetGo()
+		if r.Goes() {
+			t.Error(name)
+		}
+		r.GoOn()
+		r.wants(c.order, c.number)
+		if _, held := r.Last(); !held {
+			t.Errorf("%s: it is not held", name)
+		}
+	}
+	r := newRig(t)
+	r.Close()
+	if r.LetGo(); r.last().Number != 0 {
+		t.Error("there is an order after the end")
+	}
+}
+
+// Pushes, power cycles, snapshots and the card's being another at once leave a computer that is held for a push or not at all.
+func TestLetGoAmongOthers(t *testing.T) {
+	r := start(t)
+	saved := r.save()
+	var all sync.WaitGroup
+	for _, does := range []func(){
+		r.LetGo, r.GoOn, r.PowerCycle, func() { r.pushes(append(stream(), 'x')) }, func() { _ = r.Load(saved) },
+		func() { r.Goes(); r.Last() }, func() { r.Detach(); r.Attach(nil) },
+		func() {
+			select {
+			case over := <-r.alarms:
+				select {
+				case over <- time.Time{}:
+				default:
+				}
+			default:
+			}
+		},
+	} {
+		all.Go(func() {
+			for range 200 {
+				does()
+			}
+		})
+	}
+	ended := make(chan struct{})
+	go func() { all.Wait(); close(ended) }()
+	for on := true; on; { // whoever asks for an alarm waits for room
+		select {
+		case <-r.alarms:
+		case <-ended:
+			on = false
+		}
+	}
+	r.GoOn()
+	if o := r.last(); r.Goes() {
+		t.Errorf("%+v is for ever", o)
+	}
 }
 
 // Whoever is late with an order's files has not got those of the next.

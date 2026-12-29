@@ -115,8 +115,9 @@ it is:
 
 - **It is the identity and nothing else.** The flash with its firmware and settings, and the faults, stay as they are.
 - **Nobody changes a card that is in use.** While a machine has any function of it, virtual ones too, another identity is refused
-  with `attached`. The machine lets go some time after `device_del`, so a script tries again. The same identity again is done at
-  any time, and changes nothing.
+  with `attached`. The machine lets go some time after `device_del`, so a script tries again. A BlueField's own computer [is told
+  to let go](bluefield.md#another-card) when it is the last that has the card, and starts again as that of the new one. The same
+  identity again is done at any time, and changes nothing.
 - **It is not kept.** A program that is started again has what its file and its options say, until it is told.
 - **A snapshot is one card's.** A state is refused by a card with another identity, so tell a new server the identity before QEMU
   loads the machine.

@@ -112,6 +112,57 @@ def installed(l, log, *lines):
     return ended[0]
 
 
+def another_card(l, c):
+    """Has the card be another as whoever swaps it in the server's slot does, while its own computer runs. That one is told to let go
+    by its orders, and starts again. Gives how long the server's side waited."""
+    serial, mac = "SIM0000077", "02:00:00:00:77:01"
+    heard, (number, _) = [], l.last()
+
+    def follows():
+        after = number
+        for _ in range(2):
+            order = l.order(after, "60s")
+            heard.append(order["order"])
+            after = order["number"]
+            if order["order"] == "hold":
+                c.qmp("quit")
+                c.qemu.wait(PATIENCE)
+            else:
+                c.boot()
+    for name in ("rshim", "card0"):
+        l.qmp("device_del", id=name)
+        l.qmp.wait(("DEVICE_DELETED", name))
+    until(lambda: not l.status()["attached"] and not l.status()["computer"]["rshim"]["attached"], 10, "the server to let go")
+    asks, start = threading.Thread(target=follows), time.monotonic()
+    asks.start()
+
+    def told():
+        try:
+            l.control("card/identity", serialNumber=serial, mac=mac)
+            return True
+        except RuntimeError as e:
+            assert " 409 " in str(e), e
+    assert not told(), "the card is another while its computer has it"
+    until(told, 30, "the other card")
+    took = time.monotonic() - start
+    l.qmp("device_add", **l.device())
+    l.qmp("device_add", **l.rshim())
+    asks.join()
+    assert heard == ["hold", "reset"], heard
+    until(lambda: l.run(f"test -e /sys/bus/pci/devices/{SLOT}/net", check=False)[0] == 0, 60, "the port")
+    has(l.out(f"lspci -vvs {SLOT}"), r"\[SN\] Serial number: " + serial)
+    assert l.out(f"cat /sys/bus/pci/devices/{SLOT}/net/*/address").strip() == mac
+    c.up()
+    c.named()
+    assert c.out("cat /sys/class/net/cable/address").strip() == "02:00:00:00:77:02"
+    has(c.out("lspci -vvs 01:00.0"), r"\[SN\] Serial number: " + serial)
+    assert not l.last()[1]
+    order, _ = l.last()
+    l.control("card/identity", serialNumber=serial)
+    assert l.last() == (order, False), "the same card once more gives an order"
+    return took
+
+
 def stream(images, config=""):
     """A boot stream: images with their heads, and the text of a bf.cfg."""
     b = b""
@@ -310,3 +361,10 @@ with Server(int(sys.argv[1]) if len(sys.argv) > 1 else 22391, card=CARD_FILE) as
     l.push(good, "good")
     assert l.order(number + 1)["order"] == "boot"
     print("ok a server that is switched off in a push and on again: the computer is held until the next", flush=True)
+
+    for name in ("kernel", "initramfs"):
+        l.ask("GET", f"computer/boot/{name}?number={l.last()[0]}")
+    with Computer(l.port + 1, l) as c:
+        c.boot()
+        c.up()
+        print(f"ok another card while its computer runs, which lets go and starts again ({another_card(l, c):.1f} s)", flush=True)

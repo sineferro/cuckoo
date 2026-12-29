@@ -237,7 +237,9 @@ func calls(c *device.Card, n *hca.NIC, atPort func(func(*hca.NIC)), beside *rshi
 				"number is the GUID. All else stays: the flash with its firmware and settings, and the faults. The " +
 				"program does not keep it: started again, it has what its file and options say. The same identity again " +
 				"is no change, and done at any time. Another is refused with `attached` while a machine has any function " +
-				"of the card. What is no such number, a MAC that is a multicast address among them, is refused with " +
+				"of the card. If only the machine of the card's own computer has one, that gets the order `hold` of " +
+				"`computer/orders`, the card is the other one once it has let go, and then the order is `reset`: ask " +
+				"until it is taken. What is no such number, a MAC that is a multicast address among them, is refused with " +
 				"`bad-body`. The switch of an InfiniBand port has to know the new GUID.",
 			example: `{"serialNumber": "SIM0000001", "partNumber": "SIM-CX7-1E", "mac": "02:00:00:00:71:01", ` +
 				`"guid": "02:00:00:03:00:00:71:01"}`,
