@@ -90,8 +90,8 @@ Behaviour of the network card:
   - That a card is another without its computer's losing power: the computer is held and reset, where a real card that is pulled
     out takes its computer with it.
   - That a computer which is held stays so over a reset that is not the server's, such as one by its BMC.
-  - That a computer whose stream is refused waits until its next reset or loss of power, and that a stream without a kernel is
-    refused.
+  - That a computer whose stream is refused waits until the driver resets it or it loses its power, and that a stream
+    without a kernel is refused.
   - All that a real computer's firmware does with a stream: it is passed over, and the kernel starts from the images. That the
     text behind them becomes `/etc/bf.cfg`, for root alone.
   - What is in the log: whether a stream was whole, and why it was not. The text is cuckoo's, and has `CRITICAL ERROR` in it for

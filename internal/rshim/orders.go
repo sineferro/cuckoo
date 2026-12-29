@@ -272,7 +272,7 @@ func (d *Device) refuse(why string) {
 	}
 	d.push.close()
 	d.push, d.refused = nil, why
-	d.Log.Warn("a stream is refused, and the card's own computer is held until its next reset", "why", why)
+	d.Log.Warn("a stream is refused, and the card's own computer waits for the next, or for the driver to reset it", "why", why)
 	lines := message(info, []byte("the stream is over"))
 	d.put(append(lines, message(failure, []byte("CRITICAL ERROR: the stream is refused: "+why))...))
 }
