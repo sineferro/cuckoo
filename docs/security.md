@@ -21,6 +21,9 @@ vulnerability, and what is one.
   a path, `cuckoo` refuses it, and a socket that a killed program left is used again. At its end the program removes the sockets
   that it made, and not what somebody has put in their place.
 - **The card's directory** is made for the user alone, and so are the files in it. A lock keeps a second server out.
+- **What a server pushes to a BlueField's computer**, the text of its `bf.cfg` too, is in the card's directory in files without a
+  name, which are gone with the next order or with the program. The control socket gives it to whoever may open that.
+- **The console of that computer** asks for no password: who may open its socket has what the computer's system lets a console do.
 - **The machine's memory** is what QEMU shares, and no more. An access outside of it fails. A piece that goes past the end of its
   file is refused, and an access to a page that is gone fails.
 - **An image is never run.** Its checksums and its chip are looked at, and

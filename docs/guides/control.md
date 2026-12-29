@@ -79,6 +79,10 @@ power cycle ends them.
 | `firmware/lose-commands` | `count` | The next commands to the firmware are lost, and never end. A `count` of 0 ends it |
 | `firmware/hang` | | The firmware stops, until the driver starts it again |
 
+Three calls are not for you but for the program that has the machine of [a BlueField's own
+computer](bluefield.md#reach-it-from-the-server), and change nothing: `computer/orders` says what the server wants to happen to
+that computer, and `computer/boot/kernel` and `computer/boot/initramfs` are what it is to start from.
+
 The program's log has a line for each act that was done, with its body, so that a log that is kept shows what was broken on
 purpose.
 
@@ -111,9 +115,11 @@ it is:
 
 - **It is the identity and nothing else.** The flash with its firmware and settings, and the faults, stay as they are.
 - **Nobody changes a card that is in use.** While a machine has any function of it, virtual ones too, another identity is refused
-  with `attached`. The machine lets go some time after `device_del`, so a script tries again. The same identity again is done at
-  any time, and changes nothing.
-- **It is not kept.** A program that is started again has what its file and its options say, until it is told.
+  with `attached`. The machine lets go some time after `device_del`, so a script tries again. A BlueField's own computer [is told
+  to let go](bluefield.md#another-card) when it is the last that has the card, and starts again as that of the new one. The same
+  identity again is done at any time, and changes nothing.
+- **It is not kept.** A program that is started again has what its file and its options say, until it is told. The machines have
+  lost the card then, [until it is put in again](attach.md#what-to-know).
 - **A snapshot is one card's.** A state is refused by a card with another identity, so tell a new server the identity before QEMU
   loads the machine.
 - **On InfiniBand the network has to know the new GUID**, as a switch knows a card by it. Tell it there first, or the link stays
@@ -140,6 +146,8 @@ A program goes by `reason`. `detail` is for you to read: it is not always there,
 | --- | --- | --- |
 | `bad-body` | 400 | A member is missing, unknown, of another type or out of its range, or the body is no JSON |
 | `unsupported` | 422 | The body is right, but this card cannot do it: no link is faster or wider than its own |
+| `bad-query` | 400 | What stands behind the `?` is missing, or no number or no length of time from 0s to 1m |
+| `other-order` | 409 | Another order has come than the one of that number, or that one has no files |
 | `attached` | 409 | A machine has the card, and it is to be another one. Try again when the machine has let go of it |
 | `flash-failed` | 507 | The flash does not take the write, by `flash/fail` or as the disk is full |
 | `no-route` | 404 | The API has no such path |

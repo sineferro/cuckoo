@@ -17,3 +17,9 @@ func New(every time.Duration) Clock {
 	start := time.Now()
 	return Clock{Now: func() time.Duration { return time.Since(start) }, Ticks: time.NewTicker(every).C, Alarm: time.After}
 }
+
+// Date is a number that no earlier start of a program was given: the milliseconds since 1970.
+func Date() uint64 { return uint64(time.Now().UnixMilli()) }
+
+// In is the moment that is so much later, for what waits by itself and wants it told so, as a socket does.
+func In(d time.Duration) time.Time { return time.Now().Add(d) }

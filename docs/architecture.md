@@ -34,6 +34,9 @@ From the top down. `layers_test.go` has what each package may import, and fails 
   `internal/listedfile` that of a listed device.
 - **The card.** `internal/device` puts its functions together, with what they share.
 - **A card with a computer of its own.** `internal/dpu` has three adapters in the place of one, and joins them by the mode.
+- **The server's way to that computer.** `internal/rshim` is the function of that name: its registers, its FIFOs and the orders
+  for the computer. `internal/tmfifo` is the form of what goes through its FIFOs, `internal/bootstream` takes a stream apart that
+  is pushed, and `internal/console` is the computer's end of the console and of the log. Its network has `internal/wire`.
 - **The listed device.** `internal/listed` is all of it: a configuration space, and memory with nothing behind it. It uses
   nothing of the network card's, whose packages are those below but for `internal/pci`.
 - **What both kinds use.** `internal/pcitext` has the words for the bus in a file and at the operator API, such as `32GT/s`, and

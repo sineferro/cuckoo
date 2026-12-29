@@ -48,6 +48,11 @@ fuzz:
 	$(GO) test -run '^$$' -fuzz '^FuzzLoad$$' -fuzztime $(FUZZTIME) -fuzzminimizetime 20x ./internal/hca
 	$(GO) test -run '^$$' -fuzz '^FuzzLoad$$' -fuzztime $(FUZZTIME) -fuzzminimizetime 20x ./internal/device
 	$(GO) test -run '^$$' -fuzz '^FuzzLoad$$' -fuzztime $(FUZZTIME) -fuzzminimizetime 20x ./internal/listed
+	$(GO) test -run '^$$' -fuzz '^FuzzLoad$$' -fuzztime $(FUZZTIME) -fuzzminimizetime 20x ./internal/rshim
+	$(GO) test -run '^$$' -fuzz '^FuzzAccess$$' -fuzztime $(FUZZTIME) -fuzzminimizetime 20x ./internal/rshim
+	$(GO) test -run '^$$' -fuzz '^FuzzReport$$' -fuzztime $(FUZZTIME) -fuzzminimizetime 20x ./internal/rshim
+	$(GO) test -run '^$$' -fuzz '^FuzzDecoder$$' -fuzztime $(FUZZTIME) ./internal/tmfifo
+	$(GO) test -run '^$$' -fuzz '^FuzzRead$$' -fuzztime $(FUZZTIME) ./internal/bootstream
 	$(GO) test -run '^$$' -fuzz '^FuzzFile$$' -fuzztime $(FUZZTIME) ./internal/listedfile
 	$(GO) test -run '^$$' -fuzz '^FuzzPairs$$' -fuzztime $(FUZZTIME) -fuzzminimizetime 20x ./internal/hca
 	$(GO) test -run '^$$' -fuzz '^FuzzFabric$$' -fuzztime $(FUZZTIME) -fuzzminimizetime 20x ./internal/hca
@@ -108,6 +113,7 @@ e2e: bin
 	python3 e2e/listed.py
 	python3 e2e/bluefield.py
 	python3 e2e/dpu.py
+	python3 e2e/rshim.py
 	python3 e2e/lifetimes.py
 	python3 e2e/faults.py
 	python3 e2e/snapshots.py

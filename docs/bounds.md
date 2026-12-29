@@ -17,6 +17,7 @@ Package `vfiouser`. A message over its limit has the client cut off. A request o
 | Data in one access | 64 KiB, inside of its region | `vfiouser.MaxTransfer` | EINVAL |
 | Pieces of the machine's memory | 1024, which do not overlap | `vfiouser.maxMaps` | ENOSPC, and EEXIST for an overlap |
 | Interrupts of a function | 2048 of any device; the card has 64 | `vfiouser.maxVectors`, `device.vectors` | EINVAL |
+| Time for a client at the end of the program, to take its last answer and then to see the end | 1 s for each | `vfiouser.leaveIn` | It is cut off |
 | A saved function, each way | 256 MiB | `vfiouser.MaxState` | EFBIG, and EIO where it is to be saved |
 
 A piece of memory has to lie inside of its file. Where a page of it cannot be had later, as the file has shrunk or the computer
@@ -119,6 +120,34 @@ frames are dropped until it takes one again.
 | Sections of one | 64 | `image.maxSections` | The rest is not looked at |
 | A piece of a download | 128 bytes | `registers.maxDownload` | The register is refused |
 
+## The way to the card's own computer
+
+For a card whose file has `rshim`. What the driver does never waits for the computer's end.
+
+| What | At most | Constant | Past it |
+| --- | --- | --- | --- |
+| What the computer sent and the server's driver has not read | 64 KiB with heads | `rshim.maxWaiting` | A frame or a piece of text is lost |
+| How much of that the driver is told of at a time | 256 words of 8 bytes | `rshim.fifoWords` | It is told of the rest later |
+| A frame of that network, each way | 1536 bytes | `tmfifo.MaxFrame` | Dropped |
+| A piece of text on the console, each way | 4096 bytes | `tmfifo.MaxText` | From the driver it is dropped, and from the computer it is cut into pieces |
+| Text that a client of the console sends at a time | 4 KiB | `console.maxPiece` | It is taken in pieces |
+| Pieces of text that wait for that client | 256 | `console.depth` | Lost |
+| Words that wait in the boot FIFO while no stream is awaited | 512 | `rshim.bootWords` | The FIFO shows that it is full, and words are lost |
+| Words of the log that the driver shows | 128 | `rshim.logWords` | The log starts anew |
+| Messages for the log while the driver has it | 127 words together | `rshim.logWords` | Those that wait are lost, and later ones are kept |
+| The text of a message in it | 1008 bytes | `rshim.maxSaid` | The rest is cut off |
+| A line that a client of the log sends, with its level | 1 KiB | `console.maxLine` | The rest is cut off |
+| Images in a stream | 256 | `bootstream.maxImages` | The stream is refused |
+| A kernel | 256 MiB, in a file | `bootstream.maxKernel` | The stream is refused |
+| An initramfs | 3 GiB, in a file | `bootstream.maxInitramfs` | The stream is refused |
+| The kernel's arguments | 4096 bytes | `bootstream.maxArguments` | The stream is refused |
+| The text behind the images | 1023 KiB, so that it adds at most 1 MiB to the initramfs with the heads of its archive | `bootstream.maxConfig` | The stream is refused |
+| Time for a last word once the driver has ended a stream | 1 s | `rshim.lastWordIn` | The stream ends without it: the text behind the images lacks its last 1 to 7 bytes |
+| Time for the computer to let go of the card that is to be another | 30 s | `rshim.letGoIn` | It is reset, and the card stays the one that it is |
+| Time after the end of a stream in which a word is told as one that came too late | 1 min | `rshim.lateWordIn` | Nothing is said |
+
+Images that are passed over have no bound but the four gigabytes that a head can tell, and are kept nowhere.
+
 ## The control socket
 
 Only the user who runs the program can connect, and root. The bounds are for a client that hangs, or a script that starts too
@@ -133,6 +162,8 @@ many.
 | Time for the body | 5 s | `control.bodyIn` | `too-late` |
 | Time for both, also where no call takes the body | 10 s | `control.callIn` | The client is cut off |
 | Time for the act and its answer | 30 s from the head on | `control.answerIn` | The client is cut off. The act is done nevertheless |
+| Time that a call waits for an order | 1 min | `control.maxWait` | `bad-query` |
+| Time for each MiB of a file of an order | 30 s | `control.answerIn` | The client is cut off |
 | Time between two calls of a connection | 10 s | `control.idleFor` | The client is cut off |
 
 ## The cards in the guest

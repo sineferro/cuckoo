@@ -30,7 +30,7 @@ func parsed(text string, unit Unit) (Card, Family, error) {
 func TestExamples(t *testing.T) {
 	files, _ := filepath.Glob("../../examples/connectx-*.yaml")
 	more, _ := filepath.Glob("../../examples/bluefield-*.yaml")
-	if files = append(files, more...); len(files) != 4 {
+	if files = append(files, more...); len(files) != 5 {
 		t.Fatal(files)
 	}
 	for _, path := range files {
@@ -180,6 +180,9 @@ func TestTheCardsComputer(t *testing.T) {
 	}
 	for _, c := range []struct{ old, new, want string }{
 		{"mode: dpu", "mode: nic", ""},
+		{"mode: dpu", "mode: dpu\n  rshim: false", ""},
+		{"mode: dpu", "mode: dpu\n  rshim: maybe", "/computer/rshim: text, expected true or false"},
+		{"mode: dpu", "rshim: true", "/computer/mode: wants dpu or nic"},
 		{"mode: dpu", "mode: DPU", "/computer/mode: wants dpu or nic"},
 		{"computer:\n  mode: dpu", "computer: {}", "/computer/mode: wants dpu or nic"},
 		{"computer:\n  mode: dpu\n", "", ""},

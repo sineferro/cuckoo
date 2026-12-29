@@ -32,6 +32,7 @@
 | `sriov.defaultVfs` | number | The default of the setting NUM_OF_VFS. |
 | `sriov.maxVfs` | number | What NUM_OF_VFS can be raised to, up to 127. |
 | `computer.mode` | text | The default of the setting INTERNAL_CPU_OFFLOAD_ENGINE. With `dpu` the computer has the port, and passes on what the server sends and gets. With `nic` the server has it. |
+| `computer.rshim` | true or false | Whether the server has the function rshim, by which it resets that computer, starts it from a stream, and has a console and a network with it. It may be left out, and is `false` then. |
 | `unit.serialNumber` | text | The board's serial number, SN in the vital product data. `--serial-number` wins over it. |
 | `unit.mac` | text | The port's address: six bytes with colons, in quotes if YAML would take them for a number. `--mac` wins over it. |
 | `unit.guid` | text | The port's GUID: eight bytes with colons, in quotes if YAML would take them for a number. `--guid` wins over it. |

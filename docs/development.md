@@ -10,7 +10,7 @@ for, and [CONTRIBUTING.md](../CONTRIBUTING.md) what a change has to meet. [CLAUD
 | `cmd/cuckoo`, `cmd/cuckoo-pib` | The two programs of a release |
 | `internal` | Their packages. No other module imports any, so none is public |
 | `docs` | These pages. `docs/reference` is generated, but for the glossary |
-| `e2e` | Checks in virtual machines, and `e2e/mkimage`, which writes firmware images for them |
+| `e2e` | Checks in virtual machines, and `e2e/mkimage`, which writes firmware images for them, and for users |
 | `examples` | Card files, user-data for a guest, and a CI job |
 | `packaging` | The package for the guest, with its unit and scripts, and in `packaging/test` the tests |
 | `scripts` | What make and the workflows run |

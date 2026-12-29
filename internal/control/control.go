@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package control serves the operator API of a card or a listed device, by which a person or a program looks at it and breaks
-// it: HTTP over a Unix socket. It decides nothing. The tables in calls.go and listed.go are all that the API has, and api.go
-// makes the calls and their document of it.
+// it: HTTP over a Unix socket. It decides nothing. The tables in calls.go, orders.go and listed.go are all that the API has, and
+// api.go makes the calls and their document of it.
 package control
 
 import (
@@ -15,6 +15,7 @@ import (
 	"github.com/sineferro/cuckoo/internal/device"
 	"github.com/sineferro/cuckoo/internal/hca"
 	"github.com/sineferro/cuckoo/internal/listed"
+	"github.com/sineferro/cuckoo/internal/rshim"
 )
 
 // What one client can take, and all together. A client that is one too many waits until another goes, which one that does nothing
@@ -31,9 +32,10 @@ const (
 )
 
 // Serve answers all who come, until the listener closes. The adapter is the server's, and atPort does something
-// with the one that has the cable.
-func Serve(l net.Listener, c *device.Card, n *hca.NIC, atPort func(func(*hca.NIC)), log *slog.Logger) error {
-	return serve(l, handler(c, n, atPort, log), log)
+// with the one that has the cable. The function beside them is nil for a card that has none.
+func Serve(l net.Listener, c *device.Card, n *hca.NIC, atPort func(func(*hca.NIC)), beside *rshim.Device,
+	log *slog.Logger) error {
+	return serve(l, handler(c, n, atPort, beside, log), log)
 }
 
 // ServeListed is Serve for a listed device.

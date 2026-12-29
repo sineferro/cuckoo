@@ -1,8 +1,9 @@
 # Stand-ins: what is invented
 
 What is assumed where nobody has shown what a real card does. Facts can be found in the public headers of Linux's mlx5 driver and
-InfiniBand, the sources of `rdma_rxe`, rdma-core, mstflint and pib, and the PCI Express and vfio-user specifications
-([names.md](names.md) names the files). Where they are silent, or a real value would be someone's own, something was made up.
+InfiniBand, the sources of `rdma_rxe`, rdma-core, mstflint, pib, the driver rshim and bfscripts, and the PCI Express and
+vfio-user specifications ([names.md](names.md) names the files). Where they are silent, or a real value would be
+someone's own, something was made up.
 
 This page has what we know to be made up of the card beside QEMU, but not every size: [abilities.go](../internal/hca/abilities.go)
 has all that the card tells its driver, and [bounds.md](bounds.md) the limits. [guest.md](guides/guest.md) is about the cards in
@@ -10,7 +11,7 @@ the guest.
 
 Identities, in the example files:
 
-- Names, part, serial and revision numbers, board configurations (`SIM...`), subsystem numbers (f001, f002, f004, f005), and
+- Names, part, serial and revision numbers, board configurations (`SIM...`), subsystem numbers (f001, f002, f004, f005, f006), and
   firmware versions (x.99.y) and dates. MAC addresses and GUIDs are of the locally administered kind.
 - The vendor and device numbers are the real ones, since drivers and tools go by them.
 
@@ -65,6 +66,38 @@ Behaviour of the network card:
   functions that rule the server's. Their addresses, which follow the card's own. That they stay in NIC mode, without a link. That
   the firmware starts with the server, and with the computer only where there is no server, and that this does not reset the
   other machine's functions.
+- Of the function rshim, all that its open driver does not show:
+  - Its number is `15b3:c2d4`. The driver takes `c2d5` for a BlueField-3 in the same way, and the list pci.ids has that one beside
+    the network controller of our examples, and `c2d4` for a BlueField-3 Lx. Its BAR is of 32 bits, it has no interrupts, and
+    its link is the card's.
+  - The third scratchpad's place, which follows from those of the others. The driver has no name for it. What a scratchpad
+    holds does nothing here, but for the card's mode in the second.
+  - The number of cores (257), and that places without a register read as zeros.
+  - That a register takes 4 bytes too, either half of it.
+  - That a reset of the function leaves the registers of the computer as they are, and so does a new machine. That both free the
+    log's semaphore, and empty the FIFOs of the console and the network.
+  - That a reset of the computer empties the FIFOs and the log, whatever it is started from, and that the uptime starts again
+    with it. By a comment in the driver it is that since the last reset of any kind.
+  - That a computer which loses its power with the card starts from its disk, also where it was held or had not begun with what
+    was pushed, and that a stream is lost then, a whole one too. That the server's machine has no part in that power, though the
+    network controller starts its firmware with that machine.
+  - That the computer takes each word at once, console and network alike, so that this FIFO is never full, also while no system
+    runs there. A real one fills up, and the driver waits for it with everything else.
+  - That nobody reads the boot FIFO while no stream is awaited, and that a stream that is refused is read to its end. A real
+    boot ROM may well stop there, and the driver would wait for five minutes.
+  - That the boot ROM takes the images of version 2, or of the highest below. The tool that makes streams speaks of a chip's
+    version, and does not say which chip has which.
+  - That a card is another without its computer's losing power: the computer is held and reset, where a real card that is pulled
+    out takes its computer with it.
+  - That a computer which is held stays so over a reset that is not the server's, such as one by its BMC.
+  - That a computer whose stream is refused waits until the driver resets it or it loses its power, and that a stream
+    without a kernel is refused.
+  - All that a real computer's firmware does with a stream: it is passed over, and the kernel starts from the images. That the
+    text behind them becomes `/etc/bf.cfg`, for root alone.
+  - What is in the log: whether a stream was whole, and why it was not. The text is cuckoo's, and has `CRITICAL ERROR` in it for
+    the driver's script. What the computer writes comes by a socket and is under no part of the firmware, `MISC`. That it is
+    dropped where the driver leaves the log no room.
+  - That the computer has no answer when the driver asks it for its address, its PXE identifier and its VLANs.
 - When new settings and images are used: at a cold start, or at a warm reset that a tool has asked for by the reset
   register. For images this is what the tools say; that a new image asks for it by itself is a guess from what they print.
 - Which status a refused register access gets, where more than one would fit.
@@ -100,7 +133,7 @@ Known differences from a real card:
 
 - No image is checked for a signature, though the card says that its firmware is signed: tools use the way of burning that
   goes through the firmware only then. The parts of an image that a card would refuse are its checksums and chip.
-- Images that the tests make hold no code, and zeros for keys, signature and addresses.
+- Images that `e2e/mkimage` and the tests make hold no code, and zeros for keys, signature and addresses.
 - Vital product data cannot be written.
 - There is no temperature, no cable module, no resource dump and no tracer: tools that ask for them are refused.
 - The card does not say why a link is down. `ethtool` asks for that at each look at a port without one, and the driver then logs a

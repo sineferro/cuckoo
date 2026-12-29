@@ -45,13 +45,20 @@ type served struct {
 	log   *bufio.Reader
 	stop  func()
 	ended chan program.Code
+
+	machines []net.Conn
 }
 
 // serveBeside gives a card once it is served. Its socket and its control socket are in dir.
 func serveBeside(t *testing.T, args string) *served {
 	t.Helper()
+	return serveIn(t, t.TempDir(), args)
+}
+
+func serveIn(t *testing.T, dir, args string) *served {
+	t.Helper()
 	ctx, stop := context.WithCancel(t.Context())
-	s := &served{t: t, dir: t.TempDir(), stop: stop, ended: make(chan program.Code, 1)}
+	s := &served{t: t, dir: dir, stop: stop, ended: make(chan program.Code, 1)}
 	out, stdout := io.Pipe()
 	log, stderr, err := os.Pipe() // whose room is for what no test waits for
 	if err != nil {
@@ -86,7 +93,11 @@ func (s *served) says(what string) bool {
 
 func (s *served) ends() {
 	s.t.Helper()
-	if s.stop(); <-s.ended != program.Done {
+	s.stop()
+	for _, c := range s.machines { // as the end waits for them
+		c.Close()
+	}
+	if <-s.ended != program.Done {
 		s.t.Error("it does not end well")
 	}
 }
@@ -132,13 +143,14 @@ func (s *served) attachTo(socket string) net.Conn {
 		s.t.Fatal(err)
 	}
 	s.t.Cleanup(func() { c.Close() })
+	s.machines = append(s.machines, c)
 	const version = 1
 	ask(s.t, c, version, []byte{0, 0, 1, 0, '{', '}', 0})
 	return c
 }
 
-// ask sends a message of vfio-user, and waits for the answer.
-func ask(t *testing.T, c net.Conn, command uint16, body []byte) {
+// ask sends a message of vfio-user, and gives what is in the answer.
+func ask(t *testing.T, c net.Conn, command uint16, body []byte) []byte {
 	t.Helper()
 	const head = 16
 	le := binary.LittleEndian
@@ -150,9 +162,11 @@ func ask(t *testing.T, c net.Conn, command uint16, body []byte) {
 	if _, err := io.ReadFull(c, answer); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := io.CopyN(io.Discard, c, int64(le.Uint32(answer[4:]))-head); err != nil {
+	answer = make([]byte, le.Uint32(answer[4:])-head)
+	if _, err := io.ReadFull(c, answer); err != nil {
 		t.Fatal(err)
 	}
+	return answer
 }
 
 func TestAnEthernetCable(t *testing.T) {
@@ -297,24 +311,77 @@ func TestCoded(t *testing.T) {
 	}
 }
 
+// process serves a card as a program of its own, for what is only seen where that ends.
+func (s *served) process() (c *exec.Cmd, stdout, stderr io.ReadCloser) {
+	s.t.Helper()
+	program, err := os.Executable()
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	c = exec.Command(program)
+	c.Env = append(os.Environ(), asCuckoo+"=serve"+ethernet+" --flash "+s.dir+"/flash --socket "+s.dir+"/socket --listen unix:"+
+		s.dir+"/control")
+	stdout, err = c.StdoutPipe()
+	stderr, err2 := c.StderrPipe()
+	if err := errors.Join(err, err2, c.Start()); err != nil {
+		s.t.Fatal(err)
+	}
+	if err := json.NewDecoder(stdout).Decode(new(any)); err != nil {
+		s.t.Error(err)
+	}
+	return c, stdout, stderr
+}
+
+func TestTheEndWaitsForTheMachines(t *testing.T) {
+	s := serveBeside(t, ethernet)
+	s.attach() // which stays
+	s.stop()
+	if code := <-s.ended; code != program.Done || !s.says("client gone") {
+		t.Error("the program ended with a machine at its socket, and with", code)
+	}
+}
+
+// QEMU ends itself, and its guest, where a read of the socket fails instead of coming to the end. This one asks without a pause,
+// and goes on after that end.
+func TestAMachineAtWorkSeesTheEnd(t *testing.T) {
+	for _, signal := range []os.Signal{syscall.SIGTERM, syscall.SIGINT} {
+		s := &served{t: t, dir: t.TempDir()}
+		c, _, stderr := s.process()
+		go io.Copy(io.Discard, stderr)
+		machine := s.attach()
+		asks := make(chan struct{})
+		go func() {
+			defer close(asks)
+			const head, regionRead, config = 16, 9, 7
+			le := binary.LittleEndian
+			m := le.AppendUint32(le.AppendUint16([]byte{1, 0}, regionRead), 2*head)
+			m = le.AppendUint32(le.AppendUint32(append(m, make([]byte, 16)...), config), 4)
+			for {
+				if _, err := machine.Write(m); err != nil {
+					return
+				}
+			}
+		}()
+		if _, err := io.CopyN(io.Discard, machine, 1<<16); err != nil {
+			t.Fatal(err)
+		}
+		if err := c.Process.Signal(signal); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.Copy(io.Discard, machine); err != nil {
+			t.Errorf("%v: no end of file: %v", signal, err)
+		}
+		if err := c.Wait(); err != nil {
+			t.Errorf("%v: it does not end well: %v", signal, err)
+		}
+		<-asks
+	}
+}
+
 // Whoever reads the output may go, as a tee that is killed. The machine keeps its card.
 func TestNobodyReadsTheOutput(t *testing.T) {
 	s := &served{t: t, dir: t.TempDir()}
-	program, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	c := exec.Command(program)
-	c.Env = append(os.Environ(), asCuckoo+"=serve"+ethernet+" --flash "+s.dir+"/flash --socket "+s.dir+"/socket --listen unix:"+
-		s.dir+"/control")
-	stdout, err := c.StdoutPipe()
-	stderr, err2 := c.StderrPipe()
-	if err := errors.Join(err, err2, c.Start()); err != nil {
-		t.Fatal(err)
-	}
-	if err := json.NewDecoder(stdout).Decode(new(any)); err != nil {
-		t.Error(err)
-	}
+	c, stdout, stderr := s.process()
 	stdout.Close()
 	stderr.Close()
 	s.attach().Close() // of which the log has a line

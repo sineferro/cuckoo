@@ -72,7 +72,7 @@ func TestClientsThatHang(t *testing.T) {
 				l := newPipes()
 				ended := make(chan error)
 				card, nic := newCard(t, "connectx-7-ethernet")
-				go func() { ended <- Serve(l, card, nic, same(nic), quiet) }()
+				go func() { ended <- Serve(l, card, nic, same(nic), nil, quiet) }()
 				start, hangs := time.Now(), l.dial()
 				go io.WriteString(hangs, c.sends)
 				other := l.dial()
@@ -106,7 +106,7 @@ func TestAClientThatDoesNotRead(t *testing.T) {
 		l := newPipes()
 		card, nic := newCard(t, "connectx-7-ethernet")
 		ended := make(chan error)
-		go func() { ended <- Serve(l, card, nic, same(nic), quiet) }()
+		go func() { ended <- Serve(l, card, nic, same(nic), nil, quiet) }()
 		client := l.dial()
 		io.WriteString(client, look)
 		time.Sleep(answerIn + time.Second)
@@ -126,7 +126,7 @@ func TestTooManyClients(t *testing.T) {
 		l := newPipes()
 		card, nic := newCard(t, "connectx-7-ethernet")
 		ended := make(chan error)
-		go func() { ended <- Serve(l, card, nic, same(nic), quiet) }()
+		go func() { ended <- Serve(l, card, nic, same(nic), nil, quiet) }()
 		var idle []net.Conn
 		for range maxClients {
 			idle = append(idle, l.dial())
@@ -174,7 +174,7 @@ func TestAHeaderThatIsTooLong(t *testing.T) {
 // Many clients at once do every act and look, over a real socket. The race detector finds what they share.
 func TestManyClients(t *testing.T) {
 	client := dialed(t)
-	acts := calls(nil, nil, nil)
+	acts := calls(nil, nil, nil, nil)
 	var all sync.WaitGroup
 	for n := range 2 * maxClients {
 		all.Go(func() {
@@ -205,7 +205,7 @@ func TestManyClients(t *testing.T) {
 func TestAMachineBesideTheActs(t *testing.T) {
 	const rounds, bar, command = 200, 0, 4
 	card, nic := newCard(t, "connectx-7-ethernet")
-	h, function := handler(card, nic, same(nic), quiet), card.Functions()[0]
+	h, function := handler(card, nic, same(nic), nil, quiet), card.Functions()[0]
 	var both sync.WaitGroup
 	both.Go(func() {
 		b := make([]byte, 4)
@@ -274,7 +274,7 @@ func dialed(t *testing.T) *http.Client {
 	}
 	ended := make(chan struct{})
 	card, nic := newCard(t, "connectx-7-ethernet")
-	go func() { defer close(ended); Serve(l, card, nic, same(nic), quiet) }()
+	go func() { defer close(ended); Serve(l, card, nic, same(nic), nil, quiet) }()
 	client := &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 		return new(net.Dialer).DialContext(ctx, "unix", path)
 	}}}

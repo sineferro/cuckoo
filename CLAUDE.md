@@ -1,6 +1,7 @@
 # cuckoo
 
-Cuckoo simulates PCI Express cards for virtual machines: network cards of the ConnectX family, and devices that are only listed.
+Cuckoo simulates PCI Express cards for virtual machines: network cards of the ConnectX family, a BlueField-3 whose own computer
+is a second machine, which the server resets and starts by the function rshim, and devices that are only listed.
 `cmd/cuckoo` is such a card for QEMU, over vfio-user, and runs beside it. The kernel module `third_party/pib` runs in a guest,
 and gives it InfiniBand cards that no PCI device is behind; `cmd/cuckoo-pib` tells it which. Module
 `github.com/sineferro/cuckoo`, Go 1.27. The card is for Linux and the BSDs, and was run on Linux only; what is for the guest is
@@ -13,12 +14,13 @@ Read `docs/concepts.md` first, then `docs/architecture.md` and the package comme
 
 - The program beside QEMU and the guest's share `internal/program`, which is their command line, and `internal/yamlfile`, which
   reads their files, and nothing else.
-- The judge of the card is Linux's own driver, unmodified. What the card lacks it does not claim to the driver.
-- Facts can be found in public sources: the headers of Linux and its `rdma_rxe`, rdma-core, mstflint, pib, the specifications of
-  PCI Express and vfio-user (`docs/names.md` names the files). No code is copied from them. `third_party/pib` is a driver of
-  others under a licence of its own: its headers, licence and notes of origin stay. Its README says what was changed, and
-  `changes.patch` has it line by line: `make pib-changes` after each change. No vendor's binary, firmware or driver package is
-  fetched, run or shipped.
+- The judge of the card is Linux's own driver, unmodified, and of the function rshim its open driver. What the card
+  lacks it does not claim to the driver.
+- Facts can be found in public sources: the headers of Linux and its `rdma_rxe`, rdma-core, mstflint, pib, the driver rshim,
+  bfscripts, the specifications of PCI Express and vfio-user (`docs/names.md` names the files). No code is copied from them.
+  `third_party/pib` is a driver of others under a licence of its own: its headers, licence and notes of origin stay. Its README
+  says what was changed, and `changes.patch` has it line by line: `make pib-changes` after each change. No vendor's binary,
+  firmware or driver package is fetched, run or shipped.
 - What a real card does and nobody has shown is listed in `docs/stand-ins.md`, and for the cards in the guest in
   `docs/guides/guest.md`, never presented as known.
 - The card names no program that starts it and none that is its switch, but in the docs. What goes over a cable is all that they
@@ -33,6 +35,7 @@ Judge every check by its exit code, and never search its output for "PASS" or "o
 - `make check` is all that needs no container and no virtual machine. It needs a C compiler, python3 and a clone, as it asks git
   for the files. `make test PKG=./internal/hca` is one package.
 - For what a driver sees: the scripts of `e2e`, in virtual machines.
+- After a change to `internal/bootstream`: `TestTool` with `MKBFB`, which `CONTRIBUTING.md` explains. Else it is skipped.
 - After a change to the `Dockerfile`: `make test-image`.
 - After a change to `packaging/`: `make test-packages` for what is in the package and its units, and `make test-pib-package`,
   which installs, upgrades and removes it. The second also after a change to the driver.

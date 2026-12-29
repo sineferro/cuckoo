@@ -4,6 +4,7 @@ package vfiouser
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -31,6 +32,7 @@ type fake struct {
 	loadFail bool
 	saves    []byte // instead of the BAR
 	detached chan struct{}
+	during   func() // a read, if there is anything to do then
 }
 
 // hold guards the fake, for the race detector does not see that a socket orders its two ends.
@@ -51,7 +53,7 @@ func (f *fake) machine() *Host {
 }
 
 func (f *fake) Regions() [RegionCount]uint64 {
-	return [RegionCount]uint64{0: 4096, RegionConfig: 256}
+	return [RegionCount]uint64{0: uint64(len(f.bar)), RegionConfig: 256}
 }
 
 func (f *fake) Vectors() uint32 { return 4 }
@@ -62,6 +64,9 @@ func (f *fake) Reset() { defer f.hold("reset")() }
 
 func (f *fake) Read(_ uint32, offset uint64, p []byte) {
 	defer f.hold()()
+	if f.during != nil {
+		f.during()
+	}
 	copy(p, f.bar[offset:])
 }
 
@@ -117,6 +122,9 @@ type client struct {
 	path string
 	dev  *fake
 	id   uint16
+
+	end    func() // of the server
+	served chan error
 }
 
 func start(t *testing.T) *client {
@@ -133,13 +141,15 @@ func start(t *testing.T) *client {
 		t.Fatal(err)
 	}
 	dev := &fake{bar: make([]byte, 4096), detached: make(chan struct{}, 8)}
-	served := make(chan struct{})
-	go func() { defer close(served); _ = Serve(l, dev, slog.New(slog.NewTextHandler(io.Discard, nil))) }()
-	k := &client{t: t, path: path, dev: dev}
+	ctx, end := context.WithCancel(context.Background())
+	k := &client{t: t, path: path, dev: dev, end: end, served: make(chan error, 1)}
+	go func() { defer close(k.served); k.served <- Serve(ctx, l, dev, quiet) }()
 	k.dial()
-	t.Cleanup(func() { l.Close(); k.c.Close(); <-served })
+	t.Cleanup(func() { end(); l.Close(); k.c.Close(); <-k.served })
 	return k
 }
+
+var quiet = slog.New(slog.DiscardHandler)
 
 func (k *client) dial() {
 	k.t.Helper()
@@ -442,6 +452,138 @@ func TestReset(t *testing.T) {
 	}
 }
 
+// leaveFor has a client get so long at the end.
+func leaveFor(t *testing.T, d time.Duration) {
+	before := leaveIn
+	leaveIn = d
+	t.Cleanup(func() { leaveIn = before })
+}
+
+// ended wants the client to come to an end of file, and the server to wait until it has gone. It gives what came before that.
+func (k *client) ended() []byte {
+	k.t.Helper()
+	rest, err := io.ReadAll(k.c)
+	if err != nil {
+		k.t.Error("no end of file:", err)
+	}
+	if _, err := k.c.Write([]byte("more")); err != nil {
+		k.t.Error("the server has not waited for the client:", err)
+	}
+	k.c.Close()
+	if err := <-k.served; err != nil {
+		k.t.Error(err)
+	}
+	if got := k.dev.history(); got != "attach detach" {
+		k.t.Error(got)
+	}
+	return rest
+}
+
+func TestEnd(t *testing.T) {
+	leaveFor(t, time.Hour)
+	t.Run("a client that asks nothing", func(t *testing.T) {
+		k := start(t).greet()
+		k.end()
+		if rest := k.ended(); len(rest) > 0 {
+			t.Errorf("% x", rest)
+		}
+	})
+	t.Run("half a message", func(t *testing.T) {
+		k := start(t).greet()
+		if _, err := k.c.Write(frame(9, cmdDeviceReset, 20, 0, nil)); err != nil {
+			t.Fatal(err)
+		}
+		k.end()
+		if rest := k.ended(); len(rest) > 0 {
+			t.Errorf("% x", rest)
+		}
+	})
+	t.Run("a message in work, and one on its way", func(t *testing.T) {
+		k := start(t).greet()
+		inWork, on := make(chan struct{}), make(chan struct{})
+		unlock := k.dev.hold()
+		k.dev.during = func() { close(inWork); <-on }
+		unlock()
+		k.post(cmdRegionRead, 0, access(0, 0, 1))
+		<-inWork
+		k.post(cmdDeviceInfo, 0, nil)
+		k.end()
+		close(on)
+		if m, err := receive(k.c); err != nil || m.id != k.id-1 || !bytes.Equal(m.body, access(0, 0, 1, 0)) {
+			t.Errorf("%+v, %v", m, err)
+		}
+		k.ended() // with an answer more, or without
+	})
+	t.Run("nobody is there", func(t *testing.T) {
+		k := start(t).greet()
+		k.c.Close()
+		<-k.dev.detached
+		k.end()
+		if err := <-k.served; err != nil {
+			t.Error(err)
+		}
+	})
+}
+
+// A client that takes no answer and does not go holds the end up no longer than it may.
+func TestEndUnderAnAnswerThatNobodyTakes(t *testing.T) {
+	leaveFor(t, time.Millisecond)
+	ours, theirs := pair(t)
+	defer ours.Close()
+	if err := theirs.SetWriteBuffer(1); err != nil { // of which the kernel makes its least
+		t.Fatal(err)
+	}
+	ctx, end := context.WithCancel(t.Context())
+	dev := &fake{bar: make([]byte, MaxTransfer), detached: make(chan struct{}, 1), during: end}
+	k := &client{t: t, c: ours}
+	k.post(cmdVersion, flagNoReply, []byte{0, 0, 1, 0})
+	k.post(cmdRegionRead, 0, access(0, 0, MaxTransfer))
+	if err := serveClient(ctx, theirs, dev, quiet); !errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Error(err)
+	}
+	<-dev.detached
+}
+
+// The same of a client that asks on and on.
+func TestEndUnderAClientThatNeverStops(t *testing.T) {
+	leaveFor(t, 10*time.Millisecond)
+	k := start(t).greet()
+	go io.Copy(io.Discard, k.c)
+	asks := make(chan struct{})
+	go func() {
+		defer close(asks)
+		for {
+			if _, err := k.c.Write(frame(1, cmdDeviceInfo, 16, 0, nil)); err != nil {
+				return
+			}
+		}
+	}()
+	k.end()
+	if err := <-k.served; err != nil {
+		t.Error(err)
+	}
+	<-asks
+}
+
+// pair gives the two ends of a connection.
+func pair(t *testing.T) (ours, theirs *net.UnixConn) {
+	t.Helper()
+	fds, err := syscall.Socketpair(syscall.AF_UNIX, syscall.SOCK_STREAM, 0)
+	if err != nil {
+		t.Skip(err)
+	}
+	conn := func(fd int) *net.UnixConn {
+		file := os.NewFile(uintptr(fd), "")
+		defer file.Close()
+		c, err := net.FileConn(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c.(*net.UnixConn)
+	}
+	return conn(fds[0]), conn(fds[1])
+}
+
 func FuzzServer(f *testing.F) {
 	greeting := frame(1, cmdVersion, 22, 0, []byte{0, 0, 1, 0, 0, 0})
 	for _, m := range [][]byte{
@@ -458,26 +600,13 @@ func FuzzServer(f *testing.F) {
 		f.Add(append(slices.Clone(greeting), m...))
 	}
 	f.Fuzz(func(t *testing.T, raw []byte) {
-		fds, err := syscall.Socketpair(syscall.AF_UNIX, syscall.SOCK_STREAM, 0)
-		if err != nil {
-			t.Skip(err)
-		}
-		conn := func(fd int) *net.UnixConn {
-			file := os.NewFile(uintptr(fd), "")
-			defer file.Close()
-			c, err := net.FileConn(file)
-			if err != nil {
-				t.Fatal(err)
-			}
-			return c.(*net.UnixConn)
-		}
-		ours, theirs := conn(fds[0]), conn(fds[1])
+		ours, theirs := pair(t)
 		defer ours.Close()
 		dev := &fake{bar: make([]byte, 4096), detached: make(chan struct{}, 1)}
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
-			_ = serveClient(theirs, dev, slog.New(slog.NewTextHandler(io.Discard, nil)))
+			_ = serveClient(t.Context(), theirs, dev, quiet)
 		}()
 		go func() { _, _ = io.Copy(io.Discard, ours) }()
 		_, _ = ours.Write(raw)

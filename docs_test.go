@@ -185,8 +185,8 @@ func TestBoundsNameConstants(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		// Alone, in a list of names, or in a block of constants.
-		is := regexp.MustCompile(`(?m)^\s*(const )?(\w+, )*` + string(m[2]) + `(, \w+)*\s+=`)
+		// Alone, in a list of names, or in a block of constants. A test may change one that is a variable.
+		is := regexp.MustCompile(`(?m)^\s*(const |var )?(\w+, )*` + string(m[2]) + `(, \w+)*\s+=`)
 		if !slices.ContainsFunc(sources, func(file string) bool {
 			text, err := os.ReadFile(file)
 			return err == nil && !strings.HasSuffix(file, "_test.go") && is.Match(text)

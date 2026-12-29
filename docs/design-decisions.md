@@ -122,6 +122,13 @@ start, stop and reset apart, so each has an adapter with its own port and lock. 
 the mode is where the cables end. One adapter for all would need each of its rules to ask which machine it is about. The price is
 that nothing but frames goes between them: for offload the computer's side will have to rule the server's adapter.
 
+**What the server does to that computer is an order that somebody asks for.** The computer's machine is another program's, and
+cuckoo names none. So it does not reach out for one: it says at its control socket what is to happen, and whoever has the machine
+asks. The price is a question that stays open. An asker that was away is told the last order alone, which is all that
+counts. One that asks for the first time is told whether the computer is held, as nothing else would say so.
+
+**A stream goes to files, and never into memory.** It may have a gigabyte and more, and comes in words of 8 bytes.
+
 **The mode is a setting and nothing else.** A real card's tools change it as one, so a second place for it could disagree.
 
 **The errors of PCI Express stay in the registers.** vfio-user has no message for a root port, so the guest's kernel does not hear

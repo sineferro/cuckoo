@@ -18,6 +18,7 @@ import (
 	"github.com/sineferro/cuckoo/internal/hca"
 	"github.com/sineferro/cuckoo/internal/pci"
 	"github.com/sineferro/cuckoo/internal/pcitext"
+	"github.com/sineferro/cuckoo/internal/rshim"
 )
 
 const about = "The operator API of one card. `cuckoo serve --listen unix:PATH` serves it over a Unix socket, which only its " +
@@ -35,6 +36,7 @@ var groups = []*huma.Tag{
 	{Name: "Card", Description: "What the card is and how it is, its power, and its link of PCI Express."},
 	{Name: "Flash", Description: "What the card keeps without power."},
 	{Name: "Port", Description: "The network port, and the frames that leave it."},
+	{Name: "Computer", Description: "What the server does to the card's own computer, for the program that has its machine."},
 	{Name: "Firmware", Description: "What the driver talks to."},
 }
 
@@ -70,9 +72,16 @@ type (
 		Link link `json:"link"`
 	}
 	computer struct {
-		Mode     mode `json:"mode" doc:"Who has the port, by the settings in force: the card's own computer, or the server."`
-		NextMode mode `json:"nextMode,omitempty" doc:"The mode from the firmware's next start on, if it is another."`
-		Attached bool `json:"attached" doc:"Whether a machine has a function of that computer's."`
+		Mode     mode           `json:"mode" doc:"Who has the port, by the settings in force: that computer, or the server."`
+		NextMode mode           `json:"nextMode,omitempty" doc:"The mode from the firmware's next start on, if it is another."`
+		Attached bool           `json:"attached" doc:"Whether a machine has a function of that computer's."`
+		Rshim    *rshimFunction `json:"rshim,omitempty"`
+	}
+	rshimFunction struct {
+		Attached bool   `json:"attached" doc:"Whether a machine has the function by which the server reaches the computer."`
+		Pushing  bool   `json:"pushing" doc:"Whether the computer waits for a stream to start from, or gets it."`
+		Pushed   uint64 `json:"pushedBytes" doc:"How many bytes of that stream have come, or else of the last one."`
+		Refused  string `json:"refused,omitempty" doc:"Why the last stream was not taken, for a person to read."`
 	}
 	link struct {
 		Speed speed `json:"speed" doc:"The transfer rate that the link of PCI Express runs at."`
@@ -193,7 +202,7 @@ func oneOf(words []string) *huma.Schema {
 func always[B any](act func(B)) doer { return takes(func(b B) error { act(b); return nil }) }
 
 // calls is every call of the API but that for the document. One is added here, and make reference writes it to docs/reference.
-func calls(c *device.Card, n *hca.NIC, atPort func(func(*hca.NIC))) []call {
+func calls(c *device.Card, n *hca.NIC, atPort func(func(*hca.NIC)), beside *rshim.Device) []call {
 	return []call{
 		{path: "status", group: "Card", summary: "What the card is and how it is",
 			text: "Gives what tells the card from others, what runs in it, its link and its port, and the faults in force. " +
@@ -207,6 +216,10 @@ func calls(c *device.Card, n *hca.NIC, atPort func(func(*hca.NIC))) []call {
 			do: gives(func() (s status) {
 				own := c.Status()
 				atPort(func(port *hca.NIC) { s = statusOf(own, port.Port(), faultsOf(n, port)) })
+				if beside != nil {
+					is := beside.Status()
+					s.Computer.Rshim = &rshimFunction{is.Attached, is.Pushing, is.Pushed, is.Refused}
+				}
 				return s
 			})},
 
@@ -224,7 +237,9 @@ func calls(c *device.Card, n *hca.NIC, atPort func(func(*hca.NIC))) []call {
 				"number is the GUID. All else stays: the flash with its firmware and settings, and the faults. The " +
 				"program does not keep it: started again, it has what its file and options say. The same identity again " +
 				"is no change, and done at any time. Another is refused with `attached` while a machine has any function " +
-				"of the card. What is no such number, a MAC that is a multicast address among them, is refused with " +
+				"of the card. If only the machine of the card's own computer has one, that gets the order `hold` of " +
+				"`computer/orders`, the card is the other one once it has let go, and then the order is `reset`: ask " +
+				"until it is taken. What is no such number, a MAC that is a multicast address among them, is refused with " +
 				"`bad-body`. The switch of an InfiniBand port has to know the new GUID.",
 			example: `{"serialNumber": "SIM0000001", "partNumber": "SIM-CX7-1E", "mac": "02:00:00:00:71:01", ` +
 				`"guid": "02:00:00:03:00:00:71:01"}`,
@@ -411,8 +426,8 @@ func statusOf(is device.Status, at hca.Port, broken hca.Faults) status {
 	return s
 }
 
-func handler(c *device.Card, n *hca.NIC, atPort func(func(*hca.NIC)), log *slog.Logger) http.Handler {
-	h, _ := newAPI(info(), groups, calls(c, n, atPort), acts(log))
+func handler(c *device.Card, n *hca.NIC, atPort func(func(*hca.NIC)), beside *rshim.Device, log *slog.Logger) http.Handler {
+	h, _ := newAPI(info(), groups, append(calls(c, n, atPort, beside), orderCalls(beside)...), acts(log))
 	return h
 }
 

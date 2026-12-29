@@ -220,6 +220,30 @@ class Lab:
         until(ended, 60, "migration")
 
 
+class Computer(Lab):
+    """The card's own computer. The program that serves the card is the server's Lab's."""
+
+    def __init__(self, port, server):
+        super().__init__(port)
+        self.of = server
+
+    def serve(self):
+        pass
+
+    def devices(self):
+        for slot, name in enumerate(("port", "server")):
+            yield from ("-device", f"pcie-root-port,id=inner{slot},chassis={2 + slot},slot={2 + slot},addr={hex(7 + slot)}")
+            yield from ("-device", json.dumps({
+                "driver": "vfio-user-pci", "id": name, "bus": f"inner{slot}", "enable-migration": "on",
+                "socket": {"type": "unix", "path": f"{self.of.dir}/card.sock.{name}"}}))
+
+    def named(self):
+        """Names the driver's ports by what is at them: the slots are found in their order."""
+        for slot, name in (("01:00.0", "cable"), ("02:00.0", "host")):
+            until(lambda: self.run(f"test -e /sys/bus/pci/devices/0000:{slot}/net", check=False)[0] == 0, 60, "a port")
+            self.out(f"ip link set $(ls /sys/bus/pci/devices/0000:{slot}/net) down name {name}; ip link set {name} up")
+
+
 class Pair:
     """Two machines whose cards are joined, a at 10.7.0.1 and b at 10.7.0.2, both known as "nic"."""
 
