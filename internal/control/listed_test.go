@@ -9,9 +9,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sineferro/libhootl/pcie/vfiouser"
+
 	"github.com/sineferro/cuckoo/internal/listed"
 	"github.com/sineferro/cuckoo/internal/listedfile"
-	"github.com/sineferro/cuckoo/internal/vfiouser"
 )
 
 func newListed(t *testing.T) *listed.Device {
@@ -34,7 +35,7 @@ func newListed(t *testing.T) *listed.Device {
 func TestListedDevice(t *testing.T) {
 	d := newListed(t)
 	var log strings.Builder
-	h := listedHandler(d, slog.New(slog.NewTextHandler(&log, nil)))
+	h := ListedHandler(d, slog.New(slog.NewTextHandler(&log, nil)))
 	const (
 		begins = `{"name":"SIM-GPU","unit":{"serialNumber":"SIM0000003",` +
 			`"pciSerialNumber":"02:00:00:03:00:00:91:01"},"attached":true,`
@@ -98,19 +99,15 @@ func TestListedDevice(t *testing.T) {
 
 // Both documents say the same of an act that both kinds have, but for the words on what it does to one or the other.
 func TestSharedActsHaveOneForm(t *testing.T) {
-	_, card := newAPI(info(), groups, append(calls(nil, nil, nil, nil), orderCalls(nil)...), nil)
-	_, device := newAPI(listedInfo(), listedGroups, listedCalls(nil), nil)
-	for path, item := range device.Paths {
-		if item.Post == nil {
-			continue
-		}
-		theirs := card.Paths[path]
-		if theirs == nil ||
-			theirs.Post.RequestBody.Content[jsonType].Schema.Ref != item.Post.RequestBody.Content[jsonType].Schema.Ref {
+	card := newAPI(info(), groups, append(calls(nil, nil, nil, nil), orderCalls(nil)...), nil).Document()
+	device := newAPI(listedInfo(), listedGroups, listedCalls(nil), nil).Document()
+	for path := range at(device, "paths").(map[string]any) {
+		body := []string{"paths", path, "post", "requestBody", "content", "application/json", "schema", "$ref"}
+		if own := at(device, body...); own != at(card, body...) {
 			t.Errorf("%s has another body than a network card's", path)
 		}
 	}
-	if status, _ := ask(listedHandler(newListed(t), quiet), "GET", "openapi.json", ""); status != http.StatusOK {
+	if status, _ := ask(ListedHandler(newListed(t), quiet), "GET", "openapi.json", ""); status != http.StatusOK {
 		t.Error(status)
 	}
 }

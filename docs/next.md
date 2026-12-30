@@ -55,8 +55,9 @@ What is not done yet, and what is known to be too small. What the card has and d
 - Moderation of interrupts is not claimed. The driver says so once, and works without it.
 - A frame that comes at the very moment when the machine is saved may be missing in what was saved, and come behind later ones in
   a machine that goes on. TCP and connections of RDMA get over it. A datagram may be lost, as it may be on any cable.
-- A driver that asks for nonsense can keep the card busy for long: requests to cut long frames into pieces of a few bytes, a whole
-  queue of them, or tables with very many entries that each frame has to go through. A reset or a snapshot then waits for the
-  work that is left, maybe longer than the 5 seconds after which QEMU gives up the card. Linux's own driver does not ask for such.
+- What a function's driver has asked it to send is not all sent before a reset if the other end of the cable is slow: after half a
+  second the rest is forgotten, as a card forgets it that is reset. A snapshot saves the rest, and it is sent later.
+- A driver that asks for nonsense can keep the card busy for long, by tables with very many entries that each frame has to go
+  through. A reset or a snapshot waits for the request that is being worked on. Linux's own driver does not ask for such.
 - QEMU saves the functions of a card one after the other. If the card loses its power between two of them, by the operator API,
   one is saved from before that and the next from after it.

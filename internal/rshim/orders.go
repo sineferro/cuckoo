@@ -36,10 +36,10 @@ type orders struct {
 	changed chan struct{} // closed when another order comes
 	pushed  uint64
 	refused string
-	cut     bool          // the order is a boot whose stream ended without a last word
-	cutAt   time.Duration // when it did
-	goes    bool          // the order is a hold for the card to be another, which ends by itself
-	stays   bool          // the computer did not let go in the time of the last one
+	cut     bool      // the order is a boot whose stream ended without a last word
+	cutAt   time.Time // when it did
+	goes    bool      // the order is a hold for the card to be another, which ends by itself
+	stays   bool      // the computer did not let go in the time of the last one
 }
 
 // files are what a computer starts from.
@@ -103,7 +103,7 @@ func (d *Device) LetGo() {
 	}
 	d.give(Hold, "")
 	d.goes = true
-	another, over := d.changed, d.Clock.Alarm(letGoIn)
+	another, over := d.changed, d.Clock.After(letGoIn)
 	d.working.Go(func() {
 		select {
 		case <-over:
@@ -232,7 +232,7 @@ func (d *Device) lateWord() {
 		return
 	}
 	d.cut = false
-	if d.Clock.Now()-d.cutAt > lateWordIn {
+	if d.Clock.Now().Sub(d.cutAt) > lateWordIn {
 		return
 	}
 	const what = "the last word of the stream came too late, and is not in what the computer starts from"
@@ -305,7 +305,7 @@ func (d *Device) waits() bool { return d.held() || len(d.untaken) > 0 }
 // Next waits for the last order to be another than that of a number, and gives it. To a number from before this start of the
 // program it gives one without a name if there was no order since.
 func (d *Device) Next(ctx context.Context, after uint64, wait time.Duration) (Order, bool) {
-	over := d.Clock.Alarm(wait)
+	over := d.Clock.After(wait)
 	for {
 		d.mu.Lock()
 		last, changed := d.order, d.changed

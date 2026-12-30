@@ -5,8 +5,11 @@ package console
 
 import (
 	"bufio"
+	"context"
 	"net"
 	"sync"
+
+	"github.com/sineferro/libhootl/net/listen"
 )
 
 const (
@@ -23,13 +26,18 @@ type Console struct {
 	queue chan []byte // to the client, or nil while there is none
 }
 
+// accept waits for the next client, also while the computer has no descriptor for it. It ends when the listener closes.
+func accept(l net.Listener) (net.Conn, error) {
+	return listen.Accept(context.Background(), l.Accept, nil)
+}
+
 // New makes one of a listener.
 func New(l net.Listener) *Console { return &Console{l: l} }
 
 // Serve has clients until the listener closes, and gives what they send.
 func (c *Console) Serve(got func([]byte)) error {
 	for {
-		client, err := c.l.Accept()
+		client, err := accept(c.l)
 		if err != nil {
 			return err
 		}
@@ -85,7 +93,7 @@ func (c *Console) Write(p []byte) {
 // without their ends, and with no more than the beginning of a long one.
 func Lines(l net.Listener, got func(line []byte)) error {
 	for {
-		client, err := l.Accept()
+		client, err := accept(l)
 		if err != nil {
 			return err
 		}

@@ -173,14 +173,12 @@ func TestTrafficWithoutALink(t *testing.T) {
 	}
 	l.nic.BreakPort(true)
 	sends(9)
-	l.nic.mu.Lock()
-	l.nic.arrive(frame(cardMAC+1, 9, 60))
-	l.nic.mu.Unlock()
+	d[0].comes(frame(cardMAC+1, 9, 60))
 	if n := len(l.cable.out); n != 0 || received() != 2 {
 		t.Errorf("through a port that is down %d frames went out, and %d came in", n, received()-2)
 	}
-	b := d[0].register(0x5008, false, append([]byte{0, 1, 0, 1}, make([]byte, 252)...))
-	if lost, unsent := be.Uint64(b[8+8*2:]), be.Uint64(b[8+8*7:]); lost != 1 || unsent != 1 {
+	b := d[0].counterGroup(1)
+	if lost, unsent := be.Uint64(b[8*2:]), be.Uint64(b[8*7:]); lost != 1 || unsent != 1 {
 		t.Errorf("%d are counted as lost, and %d as not sent", lost, unsent)
 	}
 	l.nic.BreakPort(false)

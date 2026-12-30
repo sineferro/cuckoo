@@ -74,5 +74,5 @@ with Lab(int(sys.argv[1]) if len(sys.argv) > 1 else 21071) as l:
     assert counter(l, "link_down_events_phy") == before + TIMES
     print(f"ok the cable goes and comes {TIMES} times, seen after {slowest:.1f} s at most", flush=True)
     # Of a port that is down ethtool asks why, in a register that the card has not.
-    assert not (c := complaints(l, r"ACCESS_REG\(0x805\).* bad parameter|register=20529|command=2053 ")), "\n".join(c)
+    assert not (c := complaints(l, r"ACCESS_REG\(0x805\).* bad parameter|register=0x5031|command=.0x805 ")), "\n".join(c)
     print("ok no complaints")

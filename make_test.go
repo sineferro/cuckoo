@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/sineferro/libhootl/testing/repocheck"
 )
 
 // Each target is anchored: Go refuses a pattern that a second one of the package matches too.
@@ -23,7 +25,7 @@ func TestMakeFuzzesEveryTarget(t *testing.T) {
 		return string(text)
 	}
 	var there, run []string
-	for file := range files(t) {
+	for _, file := range repocheck.Open(t, ".").Files() {
 		if strings.HasSuffix(file, "_test.go") {
 			for _, m := range regexp.MustCompile(`(?m)^func (Fuzz\w+)\(`).FindAllStringSubmatch(read(file), -1) {
 				there = append(there, "./"+path.Dir(file)+" "+m[1])

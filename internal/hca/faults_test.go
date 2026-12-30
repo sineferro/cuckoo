@@ -151,9 +151,9 @@ func TestLateFrames(t *testing.T) {
 func TestHang(t *testing.T) {
 	l := newLab(t)
 	d, vf := l.driver(t, 0).open(), l.driver(t, 1)
-	l.now.Store(int64(time.Second))
+	l.pass(uint64(time.Second))
 	l.nic.Hang()
-	l.now.Store(int64(time.Minute))
+	l.pass(uint64(time.Minute))
 	for _, f := range []*driver{d, vf} {
 		if f.word(healthCounter) != 10 || f.word(healthSyndrome)>>16 != 1 || f.word(healthSeverity)>>31 != 1 {
 			t.Error("firmware that hangs shows nothing of it")
@@ -178,25 +178,6 @@ func TestHang(t *testing.T) {
 	}
 	if peek(d, func(s *state) int { return len(s.EQs) }) != 0 {
 		t.Error("queues outlive the firmware")
-	}
-}
-
-func TestFaults(t *testing.T) {
-	l := newLab(t)
-	d := l.driver(t, 0).open()
-	l.nic.LoseCommands(1)
-	d.post(0, message(0x102, 16), 16)
-	d.settle()
-	if d.m.get(d.queue+63, 1)[0] != 1 {
-		t.Error("a command that was lost has ended")
-	}
-	d.must(message(0x102, 16))
-	l.nic.FailSends(1)
-	w := d.sender()
-	d.submit(w, d.request(frame(1, 2, 60)))
-	d.settle()
-	if e := d.completion(0); e[63] != failedSend<<4 || len(l.cable.out) != 0 {
-		t.Errorf("completion %x", e)
 	}
 }
 

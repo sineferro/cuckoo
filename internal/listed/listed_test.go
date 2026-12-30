@@ -10,12 +10,14 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sineferro/libhootl/files/sealed/sealedtest"
+	"github.com/sineferro/libhootl/pcie/configspace"
+	"github.com/sineferro/libhootl/pcie/vfiouser"
+
 	"github.com/sineferro/cuckoo/internal/listedfile"
-	"github.com/sineferro/cuckoo/internal/pci"
 	"github.com/sineferro/cuckoo/internal/pcitext"
 	"github.com/sineferro/cuckoo/internal/savedtest"
 	"github.com/sineferro/cuckoo/internal/state"
-	"github.com/sineferro/cuckoo/internal/vfiouser"
 )
 
 var le = binary.LittleEndian
@@ -90,7 +92,7 @@ func (r *rig) must(err error) {
 
 func TestWhatTheMachineSees(t *testing.T) {
 	r := start(t, "  memory:", "  link: {width: 8}\n  memory:")
-	want := [vfiouser.RegionCount]uint64{0: 16 << 20, 1: 64 << 30, 3: 32 << 20, config: pci.Size}
+	want := [vfiouser.RegionCount]uint64{0: 16 << 20, 1: 64 << 30, 3: 32 << 20, config: configspace.Size}
 	if got := r.Regions(); got != want {
 		t.Errorf("regions %v", got)
 	}
@@ -185,7 +187,7 @@ func TestErrorsStayOverAReset(t *testing.T) {
 	if r.PowerCycle(); r.get(config, bad) != 0 {
 		t.Error("an error is there with new power")
 	}
-	if err := r.RaiseError("spilt-coffee"); !errors.Is(err, pci.ErrUnknown) {
+	if err := r.RaiseError("spilt-coffee"); !errors.Is(err, configspace.ErrUnknown) {
 		t.Error(err)
 	}
 }
@@ -220,7 +222,23 @@ func TestAnotherMachine(t *testing.T) {
 	}
 }
 
-func TestSavedForm(t *testing.T) { savedtest.Is(t, stateVersion, saved{}, nil) }
+// What a file may have at most has room in a configuration space, which panics where it has not.
+func TestTheFullestFile(t *testing.T) {
+	const field = "    - {key: PN"
+	for name, fields := range map[string]string{
+		"many": strings.Repeat("    - {key: V1, value: x}\n", 4090),
+		"long": strings.Repeat("    - {key: V1, value: "+strings.Repeat("x", 255)+"}\n", 63),
+	} {
+		text := strings.Replace(example(t), field, fields+field, 1)
+		text = strings.Replace(text, "{bar: 3, size: 32MiB", "{bar: 3, size: 1TiB", 1)
+		r := of(t, strings.Replace(text, "{bar: 0, size: 16MiB", "{bar: 0, size: 2GiB", 1))
+		if sizes := r.Regions(); sizes[0] != 2<<30 || sizes[3] != 1<<40 {
+			t.Errorf("%s fields: the ranges have %v", name, sizes)
+		}
+	}
+}
+
+func TestSavedForm(t *testing.T) { sealedtest.Gob[saved](t, "testdata/saved.txt", stateVersion, nil) }
 
 func TestSnapshot(t *testing.T) {
 	r, o := start(t, "", ""), start(t, "", "")
@@ -231,7 +249,9 @@ func TestSnapshot(t *testing.T) {
 	if size := r.StateSize(); size < uint64(len(b)) {
 		t.Errorf("%d bytes were announced, and %d came", size, len(b))
 	}
-	r.must(o.Load(b))
+	b, err = r.Snapshot()
+	r.must(err)
+	r.must(o.Restore(b))
 	if o.get(config, 4)&0xffff != 6 || o.get(config, bad) != 1<<6 || o.runs().Width != 4 || o.Status().Degraded.Width != 4 {
 		t.Errorf("another device is there: %+v", o.Status())
 	}
@@ -240,18 +260,14 @@ func TestSnapshot(t *testing.T) {
 		t.Error("its registers do not take writes")
 	}
 	r.FallOff()
-	b, err = r.Save()
+	b, err = r.Snapshot()
 	r.must(err)
-	if r.must(o.Load(b)); o.get(config, 0) != gone {
+	if r.must(o.Restore(b)); o.get(config, 0) != gone {
 		t.Error("the one that was loaded is on the bus")
 	}
 
 	r.PowerCycle()
 	b, err = r.Save()
-	r.must(err)
-	older := bytes.Clone(b)
-	state.Seal(older, stateVersion-1)
-	faster, err := state.Encode(stateVersion, saved{Device: r.name(), Slower: pcitext.Link{Speed: 99}})
 	r.must(err)
 	theirs, err := start(t, "SIM0000003", "SIM0000009").Save()
 	r.must(err)
@@ -259,10 +275,8 @@ func TestSnapshot(t *testing.T) {
 		state []byte
 		want  string
 	}{
-		"cut short":       {b[:len(b)/2], "it is damaged"},
-		"another version": {older, "with version 0 of its form"},
-		"no such link":    {faster, "no such fault"},
-		"another device":  {theirs, `it is of "SIM-GPU SIM0000009 SIM-GPU 02:00:00:03:00:00:91:01", and this is "SIM-GPU`},
+		"cut short":      {b[:len(b)/2], "unexpected EOF"},
+		"another device": {theirs, `it is of "SIM-GPU SIM0000009 SIM-GPU 02:00:00:03:00:00:91:01", and this is "SIM-GPU`},
 	} {
 		if err := o.Load(c.state); !errors.Is(err, state.Err) || !strings.Contains(err.Error(), c.want) || !o.Status().OffBus {
 			t.Errorf("%s: %v", name, err)
@@ -270,7 +284,7 @@ func TestSnapshot(t *testing.T) {
 	}
 }
 
-// FuzzLoad has a state as it may be on a disk, and then one whose checksum fits whatever is in it.
+// FuzzLoad has a state that somebody made up.
 func FuzzLoad(f *testing.F) {
 	r := start(f, "", "")
 	b, err := r.Save()
@@ -278,11 +292,6 @@ func FuzzLoad(f *testing.F) {
 	f.Add(b)
 	f.Add(b[:len(b)/2])
 	f.Fuzz(func(t *testing.T, b []byte) {
-		if len(b) < state.Head {
-			b = make([]byte, state.Head)
-		}
-		_ = r.Load(b)
-		state.Seal(b, stateVersion)
 		_ = r.Load(b)
 		_ = r.Status().Link.Speed.String()
 		r.Reset()
@@ -290,4 +299,9 @@ func FuzzLoad(f *testing.F) {
 			t.Fatal(err)
 		}
 	})
+}
+
+func TestSnapshotsThatAreRefused(t *testing.T) {
+	r := start(t, "", "")
+	savedtest.Refused(t, r.Function, r.Device)
 }

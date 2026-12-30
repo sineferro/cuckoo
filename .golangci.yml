@@ -28,9 +28,6 @@ linters:
       # Tests hard-code fake credentials and fail on a lost write anyway.
       - path: _test\.go
         linters: [errcheck, forbidigo, gosec]
-      - path: ^internal/clock/
-        linters: [forbidigo]
-        text: time\.
       # A CLI opening the paths it is given is the point.
       - linters: [gosec]
         text: G304

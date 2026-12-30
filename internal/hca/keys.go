@@ -67,8 +67,7 @@ const (
 	keySize  = 64            // of what describes one
 	unit     = 16            // of the lists of pages and parts
 	maxUnits = 1 << logUnits // of a key, and of all keys of a function together, as they are kept here
-	maxKeys  = 1 << logKeys
-	maxDepth = 4 // of keys that are made of others
+	maxDepth = 4             // of keys that are made of others
 	maxShift = 63
 )
 
@@ -93,7 +92,7 @@ func (f *Function) createKey(in, out []byte) status {
 	if !f.state.list(k, 0, in[pageList:][:units*unit]) {
 		return noResources
 	}
-	n, s := number(&f.state, f.state.Keys, maxKeys, k)
+	n, s := add(&f.state, f.state.Keys, keyNumbers, k)
 	if s != ok {
 		f.state.listed -= k.units()
 	}
@@ -108,6 +107,8 @@ func (f *Function) destroyKey(in, _ []byte) status {
 	}
 	return destroy(f.state.Keys, n)
 }
+
+func (k *key) sound() bool { return k.Shift <= maxShift }
 
 // units is how much of its list a key has so far.
 func (k *key) units() uint64 { return uint64(len(k.Pages)+1)/2 + uint64(len(k.Parts)) }

@@ -17,9 +17,11 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/sineferro/cuckoo/internal/clock"
+	"github.com/sineferro/libhootl/clock"
+	"github.com/sineferro/libhootl/net/httpserver"
+	"github.com/sineferro/libhootl/pcie/vfiouser"
+
 	"github.com/sineferro/cuckoo/internal/rshim"
-	"github.com/sineferro/cuckoo/internal/vfiouser"
 )
 
 type nobody struct{}
@@ -37,12 +39,12 @@ func newBeside(t *testing.T) besides {
 	card, nic := newCard(t, "bluefield-3-dpu")
 	d := rshim.New(rshim.Config{
 		PCI: card.Common(), Card: card.Shown, Dir: t.TempDir(), Wire: cable{}, Console: nobody{}, Log: quiet,
-		Clock: clock.Clock{Now: func() time.Duration { return 0 }, Alarm: time.After},
+		Clock: clock.Real(),
 	})
 	t.Cleanup(d.Close)
 	card.Join(d)
 	d.Attach(&vfiouser.Host{})
-	return besides{d, handler(card, nic, same(nic), d, quiet)}
+	return besides{d, Handler(card, nic, same(nic), d, quiet)}
 }
 
 // put writes a register of the function, as its driver does.
@@ -106,14 +108,15 @@ func TestOrders(t *testing.T) {
 	b.reset(1)
 	want("computer/boot/kernel?number=4", 409, `{"reason":"other-order"}`)
 
-	const after, wait = `{"reason":"bad-query","detail":"after: expected the number of an order"}`,
-		`{"reason":"bad-query","detail":"wait: expected a length of time from 0s to 1m, such as 30s"}`
+	const after, wait = `{"reason":"bad-body","detail":"after: expected the number of an order"}`,
+		`{"reason":"bad-body","detail":"wait: expected a length of time from 0s to 1m, such as 30s"}`
 	want("computer/orders?after=x", 400, after)
 	want("computer/orders?after=-1", 400, after)
 	want("computer/orders?after=5&wait=61s", 400, wait)
 	want("computer/orders?after=5&wait=-1s", 400, wait)
-	want("computer/orders?after=5&wait=30", 400, wait)
-	want("computer/boot/kernel", 400, `{"reason":"bad-query","detail":"number: expected the number of an order"}`)
+	want("computer/orders?after=5&wait=30", 400,
+		`{"reason":"bad-body","detail":"wait: expected string to be a length of time, such as 30s"}`)
+	want("computer/boot/kernel", 400, `{"reason":"bad-body","detail":"number: expected the number of an order"}`)
 }
 
 func TestStatusOfTheRshim(t *testing.T) {
@@ -168,7 +171,7 @@ func served(t *testing.T, does func(b besides, dial func() net.Conn)) {
 	synctest.Test(t, func(t *testing.T) {
 		b, l := newBeside(t), newPipes()
 		ended := make(chan error)
-		go func() { ended <- serve(l, b, quiet) }()
+		go func() { ended <- httpserver.Serve(context.Background(), l, httpserver.Config{Handler: b}) }()
 		does(b, l.dial)
 		l.Close()
 		<-ended
@@ -255,11 +258,11 @@ func TestAFileOfAnOlderOrder(t *testing.T) {
 		"boot":            {func(b besides) { b.pushes("another") }, rshim.Boot},
 		"a loss of power": {func(b besides) { b.PowerCycle() }, rshim.Reset},
 		"a snapshot": {func(b besides) {
-			s, err := b.Save()
+			s, err := b.Snapshot()
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := b.Load(s); err != nil {
+			if err := b.Restore(s); err != nil {
 				t.Fatal(err)
 			}
 		}, rshim.Hold},

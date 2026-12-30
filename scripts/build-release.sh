@@ -18,7 +18,7 @@ export CGO_ENABLED=0 GOFLAGS='' GOWORK=off GOAMD64=v1 GOARM64=v8.0
 for system in "${systems[@]}"; do
   file=$out/cuckoo-${system/\//-}
   GOOS=${system%/*} GOARCH=${system#*/} "$go" build -trimpath \
-    -ldflags "-X github.com/sineferro/cuckoo/internal/program.stamped=$version" -o "$file" ./cmd/cuckoo
+    -ldflags "-X main.stamped=$version" -o "$file" ./cmd/cuckoo
   scripts/check-release-binary.sh "$file" "$version"
 done
 # They are the same for each system.

@@ -10,8 +10,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/sineferro/libhootl/testing/repocheck"
 )
 
 const pib = "third_party/pib/"
@@ -99,6 +102,38 @@ func TestPibChangesUndone(t *testing.T) {
 		if blob(text) != want {
 			t.Errorf("without changes.patch %s is not as it was: run make pib-changes", file)
 		}
+	}
+}
+
+// The driver has another licence than the rest, and each of its sources says so.
+func TestPibLicence(t *testing.T) {
+	text, err := os.ReadFile(pib + "LICENSE")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, said := range []string{"GENERAL PUBLIC LICENSE", "OpenIB.org BSD"} {
+		if !strings.Contains(string(text), said) {
+			t.Errorf("its LICENSE has no %s", said)
+		}
+	}
+	notice := regexp.MustCompile(`(?i)under the GPL version 2 or BSD license`)
+	seen := 0
+	for _, file := range repocheck.Open(t, ".").Files() {
+		if !strings.HasPrefix(file, pib) || !slices.Contains([]string{".c", ".h"}, filepath.Ext(file)) {
+			continue
+		}
+		seen++
+		text, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines := strings.SplitAfterN(string(text), "\n", 16)
+		if !notice.MatchString(strings.Join(lines[:min(15, len(lines))], "")) {
+			t.Errorf("%s does not say its licence in its first lines", file)
+		}
+	}
+	if seen == 0 {
+		t.Error("there is no source of it")
 	}
 }
 

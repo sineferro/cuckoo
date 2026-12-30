@@ -271,11 +271,7 @@ func TestKeysTogether(t *testing.T) {
 	d.must(with(message(0x202, inline), 8, first))
 	d.must(in)
 	d.wants(in, noResources)
-	b, err := d.f.Save()
-	if err != nil {
-		t.Fatal(err)
-	}
-	err = d.f.Load(b)
+	err := d.f.Load(d.saved())
 	if listed := peek(d, func(s *state) uint64 { return s.listed }); err != nil || listed != 4 {
 		t.Errorf("after a load %d units, not 4: %v", listed, err)
 	}

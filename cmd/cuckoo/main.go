@@ -10,20 +10,22 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net"
+	"net/http"
 	"os"
-	"os/signal"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
-	"syscall"
-	"time"
 
+	"github.com/sineferro/libhootl/api/endpoint"
+	"github.com/sineferro/libhootl/cli/program"
+	"github.com/sineferro/libhootl/cli/yamlfile"
+	"github.com/sineferro/libhootl/clock"
+	"github.com/sineferro/libhootl/net/unixsocket"
+	"github.com/sineferro/libhootl/pcie/vfiouser"
 	"github.com/spf13/cobra"
 
 	"github.com/sineferro/cuckoo/internal/cardfile"
-	"github.com/sineferro/cuckoo/internal/clock"
 	"github.com/sineferro/cuckoo/internal/control"
 	"github.com/sineferro/cuckoo/internal/device"
 	"github.com/sineferro/cuckoo/internal/dpu"
@@ -31,17 +33,17 @@ import (
 	"github.com/sineferro/cuckoo/internal/hca"
 	"github.com/sineferro/cuckoo/internal/listedfile"
 	"github.com/sineferro/cuckoo/internal/pcitext"
-	"github.com/sineferro/cuckoo/internal/program"
 	"github.com/sineferro/cuckoo/internal/rshim"
-	"github.com/sineferro/cuckoo/internal/vfiouser"
 	"github.com/sineferro/cuckoo/internal/wire"
-	"github.com/sineferro/cuckoo/internal/yamlfile"
 )
 
-func main() { os.Exit(program.Main(commands())) }
+// stamped is the version, set by the linker: go build -ldflags "-X main.stamped=..."
+var stamped string
+
+func main() { os.Exit(program.Main(commands(), stamped)) }
 
 func commands() *cobra.Command {
-	return program.New("cuckoo", "Give a virtual machine a simulated card",
+	root := program.New("cuckoo", "Give a virtual machine a simulated card",
 		`Cuckoo gives a virtual machine of QEMU's a simulated PCI Express card.
 It is a network card of the ConnectX family, or a device that the machine lists and that does nothing, such as a GPU.`,
 		program.Exits(serveCommand(),
@@ -49,6 +51,8 @@ It is a network card of the ConnectX family, or a device that the machine lists 
 			program.Exit{Code: program.Usage,
 				Text: "usage error: a bad flag, or a file, a directory, a socket or an address that cannot be used or is in use"},
 			program.Exit{Code: program.Internal, Text: "internal error: a socket failed while it was served"}))
+	root.PersistentPreRunE = program.NoneEmpty
+	return root
 }
 
 const unix = "unix:" // before the path in the operator API's address
@@ -118,18 +122,17 @@ so it takes none of the options for them, --flash included.`}
 		return fl.SetAnnotation("flash", cobra.BashCompOneRequiredFlag, []string{"false"})
 	}
 	cmd.RunE = func(cmd *cobra.Command, _ []string) error {
-		for _, name := range []string{"card", "flash", "socket", "serial-number", "listen", "wire", "peer", "switch"} {
-			if f := fl.Lookup(name); f.Changed && f.Value.String() == "" {
-				return program.Usagef("--%s is given, and is empty", name)
+		if path, isUnix := strings.CutPrefix(o.listen, unix); isUnix && path != "" { // the ready line has the whole path
+			path, err := filepath.Abs(path)
+			if err != nil {
+				return err
 			}
-		}
-		if path, isUnix := strings.CutPrefix(o.listen, unix); o.listen != "" && (!isUnix || path == "") {
-			return program.Usagef("--listen wants the operator API's address: unix:/path, and not %q", o.listen)
+			o.listen = unix + path
 		}
 		if err := o.described.takes(cmd); err != nil {
 			return err
 		}
-		signal.Ignore(syscall.SIGPIPE) // else a write to a reader that has gone ends the program, and the machine loses its card
+		program.OutliveReaders() // or the machine would lose its card with them
 		h := &slog.HandlerOptions{}
 		if o.verbose {
 			h.Level = slog.LevelDebug
@@ -263,9 +266,9 @@ func serve(ctx context.Context, o options, log *slog.Logger, tell func(ready)) e
 		return fmt.Errorf("--switch is for an InfiniBand port, and this card's is Ethernet%s: it wants --wire and --peer", why)
 	}
 
-	var functions []vfiouser.Device
+	var functions []*vfiouser.Function
 	for _, f := range card.Functions() {
-		functions = append(functions, f)
+		functions = append(functions, f.Function)
 	}
 	var beside *rshim.Device
 	var others []func() error
@@ -275,10 +278,10 @@ func serve(ctx context.Context, o options, log *slog.Logger, tell func(ready)) e
 			return err
 		}
 		defer b.end()
-		beside, functions, others = b.Device, append(functions, b), append(others, b.talk...)
+		beside, functions, others = b.Device, append(functions, b.Function), append(others, b.talk...)
 	}
 	return attend(ctx, o, c.Name, is, functions,
-		func(l net.Listener) error { return control.Serve(l, card, made.server, made.atPort, beside, log) }, log, tell, others...)
+		control.Handler(card, made.server, made.atPort, beside, log), log, tell, others...)
 }
 
 // made is what a card has of adapters: one, or those of a card with a computer of its own and what joins them.
@@ -291,14 +294,13 @@ type made struct {
 }
 
 func adapters(c cardfile.Card, port hca.Config, cable *wire.Wire) (made, error) {
-	ticking := func() clock.Clock { return clock.New(250 * time.Millisecond) }
+	port.Clock = clock.Real()
 	if c.Computer == nil {
-		port.Clock = ticking()
 		nic := hca.New(port)
 		same := func(do func(*hca.NIC)) { do(nic) }
 		return made{nic, same, func(p hca.Place) hca.HCA { return nic.Function(p) }, nil, nic.Close}, nil
 	}
-	all, err := dpu.New(port, ticking, cable)
+	all, err := dpu.New(port, cable)
 	if err != nil {
 		return made{}, err
 	}
@@ -306,8 +308,8 @@ func adapters(c cardfile.Card, port hca.Config, cable *wire.Wire) (made, error) 
 }
 
 // attend has the functions at their sockets, the operator API at its own, and what others do, until the context ends.
-func attend(ctx context.Context, o options, name string, is ready, functions []vfiouser.Device,
-	operate func(net.Listener) error, log *slog.Logger, tell func(ready), others ...func() error) error {
+func attend(ctx context.Context, o options, name string, is ready, functions []*vfiouser.Function,
+	operate http.Handler, log *slog.Logger, tell func(ready), others ...func() error) error {
 	ended := make(chan error, 1)
 	end := func(err error) {
 		select {
@@ -322,32 +324,35 @@ func attend(ctx context.Context, o options, name string, is ready, functions []v
 	for _, other := range others {
 		go func() { end(other()) }()
 	}
-	if api := strings.TrimPrefix(o.listen, unix); api != "" {
-		at, err := filepath.Abs(api)
-		if err != nil {
+	var api *endpoint.Server
+	if o.listen != "" {
+		var err error
+		if api, err = endpoint.Open(endpoint.Config{Address: o.listen, NoTokens: true, Log: log}); err != nil {
 			return err
 		}
-		is.API = unix + at
-		l, endOf, err := listen(api)
-		if err != nil {
-			return err
-		}
-		defer endOf()
-		go func() { end(operate(l)) }()
+		defer api.Close()
+		is.API = api.Ready().API
 	}
-	listeners := make([]*net.UnixListener, len(functions))
+	listeners := make([]*unixsocket.Listener, len(functions))
 	// The physical function comes last, so that who sees its socket can attach any.
 	for n := len(functions) - 1; n >= 0; n-- {
-		l, endOf, err := listen(sockets[n])
+		l, err := unixsocket.Listen(sockets[n])
 		if err != nil {
 			return err
 		}
-		defer endOf()
+		defer l.Close()
 		listeners[n] = l
 	}
 	serving, stop := context.WithCancel(ctx)
 	var machines sync.WaitGroup
 	defer func() { stop(); machines.Wait() }() // as a process that is gone has reset the sockets of its machines
+	if api != nil {
+		machines.Go(func() {
+			if err := api.Serve(serving, operate); err != nil {
+				end(err)
+			}
+		})
+	}
 	for n, l := range listeners {
 		machines.Go(func() {
 			if err := vfiouser.Serve(serving, l, functions[n], log.With("function", n)); err != nil {
@@ -363,17 +368,4 @@ func attend(ctx context.Context, o options, name string, is ready, functions []v
 	case <-ctx.Done():
 		return nil
 	}
-}
-
-// listen makes a socket that only this user can use. Its end removes it, but not what somebody else has put in its place.
-func listen(path string) (l *net.UnixListener, end func(), err error) {
-	remove, err := wire.Bind(path, func() (err error) {
-		l, err = net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
-		return err
-	})
-	if err != nil {
-		return nil, nil, err
-	}
-	l.SetUnlinkOnClose(false)
-	return l, func() { remove(); l.Close() }, nil
 }

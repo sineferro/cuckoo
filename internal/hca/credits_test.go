@@ -4,8 +4,6 @@ package hca
 
 import (
 	"bytes"
-	"encoding/gob"
-	"errors"
 	"log/slog"
 	"slices"
 	"strings"
@@ -269,7 +267,7 @@ func TestLimitGoesWithTheLink(t *testing.T) {
 			d.wantSent(0, 0)
 			d.wantEnds(end{datagrams.number, 0, completeSend, 0, 0, 0})
 			d.look(func(*state) {
-				if got := d.lab.nic.port.Unsent; got != 1 {
+				if got := d.lab.nic.port.Counts.Unsent; got != 1 {
 					t.Errorf("%d packets are lost", got)
 				}
 			})
@@ -293,7 +291,7 @@ func TestNoWaitWhereTheLinkIsNotActive(t *testing.T) {
 	d.managed(mad(classDirected, methodSet, 0x15, 1, d.settings(linkDown)...)) // it trains again, and keeps its limit
 	d.wantSent(0, 0)
 	d.look(func(s *state) {
-		if lost, ended := d.lab.nic.port.Unsent, s.CQs[d.cq].Produced; lost != 1 || ended != 1 {
+		if lost, ended := d.lab.nic.port.Counts.Unsent, s.CQs[d.cq].Produced; lost != 1 || ended != 1 {
 			t.Errorf("%d packets are lost, and %d requests have ended", lost, ended)
 		}
 	})
@@ -402,17 +400,8 @@ func TestSnapshotWhileItWaits(t *testing.T) {
 	d.f.Quiesce()
 	d.after(5000 * ms) // which is no time that the switch was silent
 	d.wantTold()
-	b, err := d.f.Save()
-	if err != nil {
-		t.Fatal(err)
-	}
+	other := d.moves(newLab(t))
 	d.f.Resume()
-	other := newLab(t).driver(t, 0)
-	other.f.Attach(d.m)
-	other.f.Quiesce()
-	if err := other.f.Load(b); err != nil {
-		t.Fatal(err)
-	}
 	other.f.Resume()
 	for name, d := range map[string]*driver{"the same": d, "another": other} {
 		d.wantSent(0, 0)
@@ -423,38 +412,6 @@ func TestSnapshotWhileItWaits(t *testing.T) {
 			t.Errorf("%s: %+v", name, all)
 		}
 	}
-}
-
-// A state from before there were credits has no limit in it.
-func TestStateOfTheVersionBefore(t *testing.T) {
-	d, q := newLab(t).limited(t, 0)
-	q.sends(1)
-	d.wantSent(0, 0)
-	d.f.Quiesce()
-	good, err := d.f.Save()
-	if err != nil {
-		t.Fatal(err)
-	}
-	of := func(version int) []byte {
-		var s saved
-		if err := gob.NewDecoder(bytes.NewReader(good)).Decode(&s); err != nil {
-			t.Fatal(err)
-		}
-		s.Version, s.Physical.Port.Link.Credits = version, credits{}
-		var b bytes.Buffer
-		if err := gob.NewEncoder(&b).Encode(s); err != nil {
-			t.Fatal(err)
-		}
-		return b.Bytes()
-	}
-	if err := d.f.Check(of(7)); !errors.Is(err, ErrState) {
-		t.Errorf("one before that: %v", err)
-	}
-	if err := d.f.Load(of(8)); err != nil {
-		t.Fatal(err)
-	}
-	d.f.Resume()
-	d.wantSent(1, whole)
 }
 
 // What is late by a fault has not left yet, and has its credits all the same.

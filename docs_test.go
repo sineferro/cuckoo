@@ -3,7 +3,7 @@
 package card
 
 import (
-	"io/fs"
+	"fmt"
 	"os"
 	"path"
 	"path/filepath"
@@ -11,42 +11,29 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/sineferro/libhootl/pcie/vfiouser"
+	"github.com/sineferro/libhootl/testing/repocheck"
 )
 
-var (
-	link    = regexp.MustCompile(`\]\(([^)\s]+)\)`)
-	heading = regexp.MustCompile(`(?m)^#+ (.+)$`)
-	fenced  = regexp.MustCompile("(?ms)^```.*?^```$")
-	inline  = regexp.MustCompile("`[^`\n]*`")
-	dropped = regexp.MustCompile(`[^a-z0-9 _-]`)
-)
+var fenced = regexp.MustCompile("(?ms)^```.*?^```$")
 
-// files has every file that belongs to the repository, by its path.
-func files(t *testing.T) map[string]bool {
-	t.Helper()
-	all := map[string]bool{}
-	err := filepath.WalkDir(".", func(file string, d fs.DirEntry, err error) error {
-		switch {
-		case err != nil:
-			return err
-		case !d.IsDir():
-			all[file] = true
-		case slices.Contains([]string{".git", "bin", "local"}, file):
-			return filepath.SkipDir
-		}
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return all
+func TestPages(t *testing.T) {
+	r := repocheck.Open(t, ".")
+	r.Links(t)
+	r.Plain(t)
+	r.Wrapped(t, 130, "docs/reference")
+}
+
+func TestSources(t *testing.T) {
+	repocheck.Open(t, ".", "third_party/pib").SPDX(t, "Apache-2.0")
 }
 
 // pages has the text of every page that is written here, and not that of others.
 func pages(t *testing.T) map[string]string {
 	t.Helper()
 	all := map[string]string{}
-	for file := range files(t) {
+	for _, file := range repocheck.Open(t, ".").Files() {
 		if strings.HasSuffix(file, ".md") {
 			text, err := os.ReadFile(file)
 			if err != nil {
@@ -61,46 +48,11 @@ func pages(t *testing.T) map[string]string {
 	return all
 }
 
-// anchors are the names that GitHub gives the headings of a page.
-func anchors(text string) (all []string) {
-	for _, h := range heading.FindAllStringSubmatch(fenced.ReplaceAllString(text, ""), -1) {
-		title := link.ReplaceAllString(strings.ToLower(h[1]), "")
-		all = append(all, strings.ReplaceAll(dropped.ReplaceAllString(title, ""), " ", "-"))
-	}
-	return all
-}
-
-func TestLinksLeadSomewhere(t *testing.T) {
-	all, followed := pages(t), 0
-	for page, text := range all {
-		text = inline.ReplaceAllString(fenced.ReplaceAllString(text, ""), "")
-		for _, m := range link.FindAllStringSubmatch(text, -1) {
-			if strings.Contains(m[1], ":") {
-				continue
-			}
-			followed++
-			file, anchor, _ := strings.Cut(m[1], "#")
-			target := page
-			if file != "" {
-				target = path.Join(path.Dir(page), file)
-			}
-			if _, err := os.Stat(target); err != nil {
-				t.Errorf("%s: %v", page, err)
-			} else if anchor != "" && !slices.Contains(anchors(all[target]), anchor) {
-				t.Errorf("%s: %s has no heading %q", page, target, anchor)
-			}
-		}
-	}
-	if followed < 80 {
-		t.Errorf("only %d links", followed)
-	}
-}
-
 // A page names a file from the root, from its own directory, or by the last part alone. What these pages name of Linux and of
 // others begins with none of the directories that are here.
 func TestThePagesNameWhatIsThere(t *testing.T) {
-	all, there, named := files(t), map[string]bool{}, 0
-	for file := range all {
+	there, named := map[string]bool{}, 0
+	for _, file := range repocheck.Open(t, ".").Files() {
 		there[path.Base(file)] = true
 		for dir := file; dir != "."; dir = path.Dir(dir) {
 			there[dir] = true
@@ -139,7 +91,7 @@ func TestThePagesNameCommandsThatAreThere(t *testing.T) {
 		return string(text)
 	}
 	var tests strings.Builder
-	for file := range files(t) {
+	for _, file := range repocheck.Open(t, ".").Files() {
 		if strings.HasSuffix(file, "_test.go") {
 			tests.WriteString(read(file))
 		}
@@ -179,7 +131,19 @@ func TestBoundsNameConstants(t *testing.T) {
 		t.Fatal(err)
 	}
 	named := regexp.MustCompile("`([a-z]+)\\.([a-zA-Z]+)`").FindAllSubmatch(text, -1)
+	hootl := map[string]string{ // those of libhootl, with what the page says that they are
+		"vfiouser.MaxTransfer": fmt.Sprintf("%d KiB", vfiouser.MaxTransfer>>10),
+		"vfiouser.MaxState":    fmt.Sprintf("%d MiB", vfiouser.MaxState>>20),
+	}
+	for name, size := range hootl {
+		if !regexp.MustCompile(`(?m)^\|.*\b` + size + `\b.*` + "`" + name + "`").Match(text) {
+			t.Errorf("docs/bounds.md does not have %s as %s", name, size)
+		}
+	}
 	for _, m := range named {
+		if hootl[string(m[1])+"."+string(m[2])] != "" {
+			continue
+		}
 		dir := "internal/" + string(m[1])
 		sources, err := filepath.Glob(dir + "/*.go")
 		if err != nil {
@@ -196,25 +160,5 @@ func TestBoundsNameConstants(t *testing.T) {
 	}
 	if len(named) < 40 {
 		t.Errorf("docs/bounds.md names only %d constants", len(named))
-	}
-}
-
-// Lines are wrapped, so that a change shows as the lines that changed. Tables cannot be, nor what is to be typed, and what is
-// generated has the code's.
-func TestPagesArePlain(t *testing.T) {
-	for page, text := range pages(t) {
-		n, code := 0, false
-		for line := range strings.Lines(text) {
-			if n++; strings.HasPrefix(line, "```") {
-				code = !code
-			}
-			typed := code || strings.HasPrefix(line, "    ")
-			if len(line) > 131 && line[0] != '|' && !typed && !strings.HasPrefix(page, "docs/reference/") {
-				t.Errorf("%s:%d has %d columns", page, n, len(line)-1)
-			}
-			if i := strings.IndexFunc(line, func(r rune) bool { return r > '~' }); i >= 0 {
-				t.Errorf("%s:%d is not plain ASCII", page, n)
-			}
-		}
 	}
 }

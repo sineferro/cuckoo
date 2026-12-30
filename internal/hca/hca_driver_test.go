@@ -7,11 +7,11 @@ import (
 	"errors"
 	"log/slog"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/sineferro/cuckoo/internal/clock"
+	"github.com/sineferro/libhootl/clock"
+
 	"github.com/sineferro/cuckoo/internal/image"
 	"github.com/sineferro/cuckoo/internal/steering"
 )
@@ -134,14 +134,46 @@ type lab struct {
 	cable  *cable
 	fabric *cable // of an InfiniBand port
 	ticks  chan time.Time
-	alarms chan alarm // the last that the worker has set, if nobody has taken it
+	alarms chan alarm    // the last that the worker has set, if nobody has taken it
+	asked  chan struct{} // has something once the adapter has asked for the time
 	close  func()
-	now    atomic.Int64
+	clock  *clock.Driven
 }
 
 type alarm struct {
 	after time.Duration
 	ring  chan time.Time
+}
+
+// byHand is a clock whose timers the test rings. A worker that they woke as time passes would be in the midst of its work when
+// the test looks.
+type byHand struct {
+	*clock.Driven
+	ticks  chan time.Time
+	alarms chan alarm
+	asked  chan struct{}
+}
+
+func (c byHand) Now() time.Time {
+	now := c.Driven.Now()
+	select {
+	case c.asked <- struct{}{}:
+	default:
+	}
+	return now
+}
+
+func (c byHand) After(d time.Duration) <-chan time.Time {
+	if d == watchEvery {
+		return c.ticks
+	}
+	a := alarm{d, make(chan time.Time, 1)}
+	select {
+	case <-c.alarms:
+	default:
+	}
+	c.alarms <- a
+	return a.ring
 }
 
 // round has the worker look at everything that is there now.
@@ -151,7 +183,11 @@ func (l *lab) round() {
 }
 
 // pass has it be some time of the adapter's.
-func (l *lab) pass(until uint64) { l.now.Store(max(l.now.Load(), int64(until-l.nic.base))) }
+func (l *lab) pass(until uint64) {
+	if left := time.Duration(until - l.nic.timer()); left > 0 {
+		l.clock.Advance(left)
+	}
+}
 
 const cardMAC = 0x020000000001
 
@@ -159,20 +195,13 @@ func newLab(t testing.TB) *lab {
 	wire := func() *cable {
 		return &cable{in: make(chan []byte, 64), out: make(chan []byte, 4096), ready: make(chan struct{}, 1)}
 	}
-	l := &lab{cable: wire(), fabric: wire(), ticks: make(chan time.Time), alarms: make(chan alarm, 1)}
-	wake := func(after time.Duration) <-chan time.Time {
-		a := alarm{after, make(chan time.Time, 1)}
-		select {
-		case <-l.alarms:
-		default:
-		}
-		l.alarms <- a
-		return a.ring
-	}
+	l := &lab{cable: wire(), fabric: wire(), ticks: make(chan time.Time), alarms: make(chan alarm, 1),
+		asked: make(chan struct{}, 1),
+		clock: clock.NewDriven(time.Unix(0, 0))}
 	l.nic = New(Config{
 		Hardware: 0x218, PSID: "SIM0000000001", MAC: cardMAC, GUID: 0x0200000300000001,
 		VFs: 2, Speed: 400, Lanes: 4, Wire: l.cable, Fabric: l.fabric, Device: 0x1021,
-		Clock: clock.Clock{Now: func() time.Duration { return time.Duration(l.now.Load()) }, Ticks: l.ticks, Alarm: wake},
+		Clock: byHand{l.clock, l.ticks, l.alarms, l.asked},
 		Log:   slog.New(slog.DiscardHandler),
 	})
 	l.close = sync.OnceFunc(l.nic.Close)
@@ -232,6 +261,30 @@ func (d *driver) word(at uint64) uint32 {
 func (d *driver) settle() {
 	d.f.Quiesce()
 	d.f.Resume()
+}
+
+// saved is the state of the function, which stands still from now on.
+func (d *driver) saved() []byte {
+	d.t.Helper()
+	d.f.Quiesce()
+	b, err := d.f.Save()
+	if err != nil {
+		d.t.Fatal(err)
+	}
+	return b
+}
+
+// moves has the machine go on with the same function of another adapter, as from a snapshot. That stands still at first.
+func (d *driver) moves(l *lab) *driver {
+	d.t.Helper()
+	b, there := d.saved(), *d
+	there.lab, there.f = l, l.nic.Function(Place{Number: int(d.f.number)})
+	there.f.Attach(d.m)
+	there.f.Quiesce()
+	if err := there.f.Load(b); err != nil {
+		d.t.Fatal(err)
+	}
+	return &there
 }
 
 // post puts a command into the queue, and gives where its answer will be.

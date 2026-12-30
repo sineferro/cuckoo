@@ -5,11 +5,11 @@ package listedfile
 import (
 	"testing"
 
-	"github.com/sineferro/cuckoo/internal/reference"
+	"github.com/sineferro/libhootl/testing/reference"
 )
 
 func TestReference(t *testing.T) {
-	reference.Is(t, "listed-device-file.md", reference.Header+"# The keys of the file of a listed device\n\n"+
+	reference.Matches(t, "listed-device-file.md", "# The keys of the file of a listed device\n\n"+
 		"[The guide](../guides/listed-device.md) says what the file is for.\n\n| Key | Value | What |\n| --- | --- | --- |\n"+
-		reference.Members(t, "listedfile.go", "File", "yaml"))
+		reference.Members[File](t, "yaml"))
 }

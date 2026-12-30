@@ -14,15 +14,16 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
-	"github.com/sineferro/cuckoo/internal/clock"
-	"github.com/sineferro/cuckoo/internal/program"
+	"github.com/sineferro/libhootl/cli/program"
+	"github.com/sineferro/libhootl/testing/isolate"
 )
 
 const withRshim = " --card ../../examples/bluefield-3-rshim.yaml"
 
 func TestReadyOfARshim(t *testing.T) {
-	dir := t.TempDir()
+	dir := isolate.SocketDir(t)
 	at := dir + "/socket"
 	ctx, stop := context.WithCancel(t.Context())
 	defer stop()
@@ -56,7 +57,7 @@ func TestReadyOfARshim(t *testing.T) {
 }
 
 func TestSocketsOfARshimAreApart(t *testing.T) {
-	dir := t.TempDir()
+	dir := isolate.SocketDir(t)
 	for _, name := range []string{"rshim", "console", "net", "net-peer", "log"} {
 		var stderr bytes.Buffer
 		args := "serve" + withRshim + " --flash " + dir + "/flash --socket " + dir + "/s --listen unix:" + dir + "/s." + name
@@ -73,7 +74,8 @@ func TestSocketsOfARshimAreApart(t *testing.T) {
 
 // The numbers of orders are of the time of the start, so that those of an earlier one are none of them.
 func TestNumbersOfAStart(t *testing.T) {
-	before := clock.Date()
+	now := func() uint64 { return uint64(time.Now().UnixMilli()) }
+	before := now()
 	s := serveBeside(t, withRshim)
 	a, err := s.operator().Get("http://cuckoo/v0/computer/orders")
 	if err != nil {
@@ -81,7 +83,7 @@ func TestNumbersOfAStart(t *testing.T) {
 	}
 	defer a.Body.Close()
 	var last struct{ Number uint64 }
-	if err := json.NewDecoder(a.Body).Decode(&last); err != nil || last.Number < before || last.Number > clock.Date() {
+	if err := json.NewDecoder(a.Body).Decode(&last); err != nil || last.Number < before || last.Number > now() {
 		t.Error(last.Number, before, err)
 	}
 	s.ends()
@@ -143,7 +145,7 @@ func TestTheComputersEnd(t *testing.T) {
 // orders, lets go of it meanwhile. One that is held for a push has no part in it.
 func TestAnotherCardUnderAComputer(t *testing.T) {
 	const regionWrite, control, bootMode, key = 10, 0x500, 0x528, 0xca710001
-	s := serveIn(t, t.TempDir(), withRshim)
+	s := serveIn(t, isolate.SocketDir(t), withRshim)
 	get := func(path string) string {
 		t.Helper()
 		a, err := s.operator().Get("http://cuckoo/v0/computer/orders" + path)
@@ -214,7 +216,7 @@ func TestAnotherCardUnderAComputer(t *testing.T) {
 // program knows of none.
 func TestAHold(t *testing.T) {
 	const deviceReset, regionWrite, control, bootMode, bootData, key = 13, 10, 0x500, 0x528, 0x2000, 0xca710001
-	dir := t.TempDir()
+	dir := isolate.SocketDir(t)
 	s := serveIn(t, dir, withRshim)
 	first := func() string {
 		t.Helper()

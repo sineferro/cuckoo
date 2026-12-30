@@ -21,7 +21,7 @@ else:
 """
 ASKED = (  # what is said of a self-test, and of a mode that is refused
     r"Self test|\[\d\] \w+ Test|CREATE_FLOW_GROUP\(0x933\)|E-Switch: Failed to create send-to-vport flow group|"
-    r"E-Switch: Tc chains and priorities|Failed to enable RoCE steering|command=2355 status=3$"
+    r"E-Switch: Tc chains and priorities|Failed to enable RoCE steering|command=.0x933 CREATE_FLOW_GROUP. status=0x3$"
 )
 
 

@@ -144,15 +144,14 @@ A program goes by `reason`. `detail` is for you to read: it is not always there,
 
 | Reason | Status | Why |
 | --- | --- | --- |
-| `bad-body` | 400 | A member is missing, unknown, of another type or out of its range, or the body is no JSON |
+| `bad-body` | 400 | A member is missing, unknown, of another type or out of its range, or the body is no JSON. Or what stands behind the `?` is wrong |
 | `unsupported` | 422 | The body is right, but this card cannot do it: no link is faster or wider than its own |
-| `bad-query` | 400 | What stands behind the `?` is missing, or no number or no length of time from 0s to 1m |
 | `other-order` | 409 | Another order has come than the one of that number, or that one has no files |
 | `attached` | 409 | A machine has the card, and it is to be another one. Try again when the machine has let go of it |
 | `flash-failed` | 507 | The flash does not take the write, by `flash/fail` or as the disk is full |
 | `no-route` | 404 | The API has no such path |
 | `no-method` | 405 | The path does not take this method |
-| `too-late` | 408 | The body did not come within 5 seconds |
+| `too-late` | 408 | The body did not come within 30 seconds |
 | `too-large` | 413 | The body has more than 4096 bytes |
 
 In a script, curl's `--fail-with-body` makes a refusal an exit code. A client that sends nothing for some seconds is cut off, and

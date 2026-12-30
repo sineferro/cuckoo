@@ -12,7 +12,7 @@ Read `docs/concepts.md` first, then `docs/architecture.md` and the package comme
 
 ## Rules
 
-- The program beside QEMU and the guest's share `internal/program`, which is their command line, and `internal/yamlfile`, which
+- The program beside QEMU and the guest's share libhootl's `program`, which is their command line, and its `yamlfile`, which
   reads their files, and nothing else.
 - The judge of the card is Linux's own driver, unmodified, and of the function rshim its open driver. What the card
   lacks it does not claim to the driver.
@@ -49,25 +49,24 @@ Judge every check by its exit code, and never search its output for "PASS" or "o
   as its table is closed: a package that has no place fails. `docs/architecture.md` says what is where.
 - The standard library first, then the de facto library for the job. No speculative API. A dependency goes into its program's
   list, `scripts/release-modules-cuckoo.txt` or `scripts/release-modules-cuckoo-pib.txt`.
-- No wall clock and no `math/rand` in logic: time comes through `internal/clock`, so that tests drive it, and the linter holds
-  the code to that. One place has a `nolint` and the machine's own clock: `internal/program`, for the second in which another
-  signal does not yet cut the clean-up short. No logic waits for it, and a package that other projects have too imports nothing
-  of this one.
+- No wall clock and no `math/rand` in logic: time comes through a `clock.Clock` of libhootl's, so that tests drive it, and the
+  linter holds the code to that. `clock.Real()` is for the commands, and for the deadlines of sockets.
 - A driver, a peer or a switch may send nonsense or nothing: no input ends the process or takes its memory. A new parser gets
   a fuzz target, with its line in the `Makefile` whose pattern is anchored, as `'^FuzzX$$'`: `TestMakeFuzzesEveryTarget` holds
   the two together. A new limit gets its line in `docs/bounds.md`.
 - Whatever is saved for a snapshot changes the number of the state's version: `TestSavedForm` fails, and says what to do.
 - Exit codes are those of tyto: 0 to 5 mean the same in every command, and a command's own begin at 10. Each is in the help.
-- `internal/program`, `internal/yamlfile`, `internal/reference` and the file `internal/control/api.go` are copies. A mend goes to
-  all of them: `docs/design-decisions.md` names the projects.
+- What other projects need too is in the module `github.com/sineferro/libhootl`, and is mended there. No copy of it is made here:
+  `docs/design-decisions.md` says what only looks alike.
 - Comments are rare and say why, never how. Plain ASCII, lines of at most 130 columns, an SPDX line first in every file of Go, C,
-  shell and Python but those of `third_party/pib`, or second behind a script's `#!`: `make spdx` holds them to it.
+  shell and Python but those of `third_party/pib`, or second behind a script's `#!`: `TestSources` holds them to it.
 
 ## Docs
 
 - `docs/reference` is generated, but for `glossary.md`: a call, a key or an option says what it is where it is defined, and
   `make reference` writes it.
-- `docs_test.go` follows the links of every page, and looks for the files, tests, commands and constants that they name.
+- `docs_test.go` follows the links of every page, by libhootl's `testing/repocheck`, and looks for the files, tests, commands
+  and constants that they name.
 - `docs/guides` is for what a user does. What is not done yet is in `docs/next.md`.
 
 ## Tests

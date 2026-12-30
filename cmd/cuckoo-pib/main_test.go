@@ -11,9 +11,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sineferro/libhootl/cli/program"
+	"github.com/sineferro/libhootl/testing/reference"
+
 	"github.com/sineferro/cuckoo/internal/guest"
-	"github.com/sineferro/cuckoo/internal/program"
-	"github.com/sineferro/cuckoo/internal/reference"
 )
 
 func TestOptions(t *testing.T) {
@@ -55,6 +56,6 @@ func TestReference(t *testing.T) {
 		t.Fatal(err)
 	}
 	for file, text := range pages {
-		reference.Is(t, "pib-"+file, text)
+		reference.Matches(t, "pib-"+file, text)
 	}
 }

@@ -22,9 +22,13 @@ func (f *Function) count(set uint32, e transport.Event) {
 }
 
 func (f *Function) createCounters(_, out []byte) status {
-	n, s := low(f.state.Counters, 1, maxCounters, new(counters))
+	n, s := add(&f.state, f.state.Counters, counterSets, new(counters))
 	out[11] = byte(n)
 	return s
+}
+
+func (f *Function) destroyCounters(in, _ []byte) status {
+	return destroy(f.state.Counters, uint32(in[11]))
 }
 
 func (f *Function) queryCounters(in, out []byte) status {

@@ -165,6 +165,9 @@ func Address(s string, size int, want string) (uint64, error) {
 // MaxField is the longest value of a field of the vital product data.
 const MaxField = 255
 
+// FieldHead is what stands before each value there: its key, and its length in a byte.
+const FieldHead = 3
+
 // Mistakes are all that is wrong with a file. Each names its place as yamlfile does.
 type Mistakes []error
 
@@ -187,7 +190,7 @@ func (m *Mistakes) Field(at, key, value string) {
 	m.Text(at+"/value", value, MaxField)
 }
 
-// Fields wants their values to have room together.
+// Fields wants them to have room together, with their heads.
 func (m *Mistakes) Fields(at string, total int) {
 	m.Need(total < 16<<10, "%s: too much for its place", at)
 }

@@ -372,13 +372,13 @@ func (n *NIC) clearCounters(longer bool, which uint16) {
 	p, v := &n.port, &n.functions[0].state.Vport
 	if !longer {
 		if which&(symbols|received) != 0 {
-			p.Errors = 0
+			p.Counts.Errors = 0
 		}
 		if which&downs != 0 {
-			p.Downs = 0
+			p.Counts.Downs = 0
 		}
 		if which&discards != 0 {
-			p.Unsent, p.Excused = 0, n.dropped()
+			p.Counts.Unsent, p.Counts.Excused = 0, n.dropped()
 		}
 		which >>= 12 // the last four are the first of the other kind
 	}

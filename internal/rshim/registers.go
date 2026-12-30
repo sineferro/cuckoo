@@ -123,7 +123,7 @@ func (d *Device) register(at uint64, direct bool) (v uint64) {
 	case bootControl:
 		return d.Boot
 	case uptime:
-		return uint64((d.Clock.Now() - d.started) / (1e9 / ticksPerSec))
+		return uint64(d.Clock.Now().Sub(d.started) / (1e9 / ticksPerSec))
 	case logIndex:
 		return uint64(d.LogIndex)
 	case logData:

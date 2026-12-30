@@ -9,7 +9,11 @@ import (
 	"net"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
+
+	"github.com/sineferro/libhootl/testing/await"
+	"github.com/sineferro/libhootl/testing/isolate"
 )
 
 type rig struct {
@@ -21,7 +25,7 @@ type rig struct {
 
 func start(t *testing.T) *rig {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "s")
+	path := filepath.Join(isolate.SocketDir(t), "s")
 	l, err := net.Listen("unix", path)
 	if err != nil {
 		t.Fatal(err)
@@ -102,7 +106,7 @@ func TestAClientThatDoesNotRead(t *testing.T) {
 
 // Each line is told once, whatever pieces it comes in, and one that its client has not ended too.
 func TestLines(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "s")
+	path := filepath.Join(isolate.SocketDir(t), "s")
 	l, err := net.Listen("unix", path)
 	if err != nil {
 		t.Fatal(err)
@@ -135,5 +139,52 @@ func TestLines(t *testing.T) {
 	l.Close()
 	if err := <-ended; !errors.Is(err, net.ErrClosed) {
 		t.Error(err)
+	}
+}
+
+// short is a listener that finds no descriptor for the first connection.
+type short struct {
+	net.Listener
+	was bool
+}
+
+func (s *short) Accept() (net.Conn, error) {
+	if !s.was {
+		s.was = true
+		return nil, &net.OpError{Op: "accept", Net: "unix", Err: syscall.EMFILE}
+	}
+	return s.Listener.Accept()
+}
+
+// The program ends with either of the two, so a shortage of descriptors that passes may end none.
+func TestAShortageOfDescriptors(t *testing.T) {
+	for name, serve := range map[string]func(net.Listener, func([]byte)) error{
+		"the console": func(l net.Listener, got func([]byte)) error { return New(l).Serve(got) },
+		"the log":     Lines,
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(isolate.SocketDir(t), "s")
+			l, err := net.Listen("unix", path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, ended := make(chan string, 1), make(chan error, 1)
+			go func() { ended <- serve(&short{Listener: l}, func(p []byte) { got <- string(bytes.TrimSpace(p)) }) }()
+			c := (&rig{t: t, path: path}).dial()
+			io.WriteString(c, "here\n")
+			select {
+			case text := <-got:
+				if text != "here" {
+					t.Errorf("%q", text)
+				}
+			case err := <-ended:
+				t.Fatal("it has ended:", err)
+			}
+			c.Close()
+			l.Close()
+			if err := await.Within(t, ended, "the end"); !errors.Is(err, net.ErrClosed) {
+				t.Error(err)
+			}
+		})
 	}
 }

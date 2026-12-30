@@ -128,7 +128,7 @@ func (f *Function) setVportState(in, _ []byte) status {
 		if !f.physical() {
 			return badParameter
 		}
-		f.nic.port.Disabled = admin == adminDown
+		f.nic.port.Chosen.Disabled = admin == adminDown
 	default:
 		return badParameter
 	}
@@ -331,10 +331,10 @@ func (n *NIC) pass(from, to uint16, frame []byte) {
 	case to == uplink:
 		switch p := &n.port; {
 		case !p.up():
-			p.Unsent++
+			p.Counts.Unsent++
 		default:
 			n.put(frame)
-			p.Sent.count(frame)
+			p.Counts.Sent.count(frame)
 		}
 	case int(to) < len(n.functions):
 		if f := n.functions[to]; f.linked() {

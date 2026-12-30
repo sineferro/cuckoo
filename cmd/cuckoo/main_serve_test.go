@@ -20,10 +20,12 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/sineferro/libhootl/cli/program"
+	"github.com/sineferro/libhootl/testing/isolate"
+
 	"github.com/sineferro/cuckoo/internal/cardfile"
 	"github.com/sineferro/cuckoo/internal/hca"
 	"github.com/sineferro/cuckoo/internal/infiniband"
-	"github.com/sineferro/cuckoo/internal/program"
 )
 
 const asCuckoo = "CUCKOO_TEST_ARGUMENTS"
@@ -52,7 +54,7 @@ type served struct {
 // serveBeside gives a card once it is served. Its socket and its control socket are in dir.
 func serveBeside(t *testing.T, args string) *served {
 	t.Helper()
-	return serveIn(t, t.TempDir(), args)
+	return serveIn(t, isolate.SocketDir(t), args)
 }
 
 func serveIn(t *testing.T, dir, args string) *served {
@@ -167,6 +169,34 @@ func ask(t *testing.T, c net.Conn, command uint16, body []byte) []byte {
 		t.Fatal(err)
 	}
 	return answer
+}
+
+// A killed program leaves its sockets, and a card takes their place. Each is this user's alone.
+func TestSocketsThatWereLeft(t *testing.T) {
+	dir := isolate.SocketDir(t)
+	names := []string{"socket", "socket.vf1", "control"}
+	for _, name := range names {
+		l, err := net.ListenUnix("unix", &net.UnixAddr{Name: dir + "/" + name, Net: "unix"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		l.SetUnlinkOnClose(false)
+		l.Close()
+	}
+	s := serveIn(t, dir, ethernet)
+	s.attach()
+	s.port()
+	for _, name := range names {
+		if info, err := os.Lstat(dir + "/" + name); err != nil || info.Mode() != os.ModeSocket|0o600 {
+			t.Error(name, info, err)
+		}
+	}
+	s.ends()
+	for _, name := range names {
+		if _, err := os.Lstat(dir + "/" + name); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("it left %s: %v", name, err)
+		}
+	}
 }
 
 func TestAnEthernetCable(t *testing.T) {
@@ -345,42 +375,45 @@ func TestTheEndWaitsForTheMachines(t *testing.T) {
 // and goes on after that end.
 func TestAMachineAtWorkSeesTheEnd(t *testing.T) {
 	for _, signal := range []os.Signal{syscall.SIGTERM, syscall.SIGINT} {
-		s := &served{t: t, dir: t.TempDir()}
-		c, _, stderr := s.process()
-		go io.Copy(io.Discard, stderr)
-		machine := s.attach()
-		asks := make(chan struct{})
-		go func() {
-			defer close(asks)
-			const head, regionRead, config = 16, 9, 7
-			le := binary.LittleEndian
-			m := le.AppendUint32(le.AppendUint16([]byte{1, 0}, regionRead), 2*head)
-			m = le.AppendUint32(le.AppendUint32(append(m, make([]byte, 16)...), config), 4)
-			for {
-				if _, err := machine.Write(m); err != nil {
-					return
+		t.Run(signal.String(), func(t *testing.T) {
+			t.Parallel() // as each end takes the second that a machine has for its own
+			s := &served{t: t, dir: isolate.SocketDir(t)}
+			c, _, stderr := s.process()
+			go io.Copy(io.Discard, stderr)
+			machine := s.attach()
+			asks := make(chan struct{})
+			go func() {
+				defer close(asks)
+				const head, regionRead, config = 16, 9, 7
+				le := binary.LittleEndian
+				m := le.AppendUint32(le.AppendUint16([]byte{1, 0}, regionRead), 2*head)
+				m = le.AppendUint32(le.AppendUint32(append(m, make([]byte, 16)...), config), 4)
+				for {
+					if _, err := machine.Write(m); err != nil {
+						return
+					}
 				}
+			}()
+			if _, err := io.CopyN(io.Discard, machine, 1<<16); err != nil {
+				t.Fatal(err)
 			}
-		}()
-		if _, err := io.CopyN(io.Discard, machine, 1<<16); err != nil {
-			t.Fatal(err)
-		}
-		if err := c.Process.Signal(signal); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := io.Copy(io.Discard, machine); err != nil {
-			t.Errorf("%v: no end of file: %v", signal, err)
-		}
-		if err := c.Wait(); err != nil {
-			t.Errorf("%v: it does not end well: %v", signal, err)
-		}
-		<-asks
+			if err := c.Process.Signal(signal); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := io.Copy(io.Discard, machine); err != nil {
+				t.Errorf("no end of file: %v", err)
+			}
+			if err := c.Wait(); err != nil {
+				t.Errorf("it does not end well: %v", err)
+			}
+			<-asks
+		})
 	}
 }
 
 // Whoever reads the output may go, as a tee that is killed. The machine keeps its card.
 func TestNobodyReadsTheOutput(t *testing.T) {
-	s := &served{t: t, dir: t.TempDir()}
+	s := &served{t: t, dir: isolate.SocketDir(t)}
 	c, stdout, stderr := s.process()
 	stdout.Close()
 	stderr.Close()

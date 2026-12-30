@@ -35,7 +35,7 @@ file for each card they would differ in three lines that somebody has to keep ap
 **A family is in the program.** It is what the driver and the tools take for granted of a generation, as the chip's number and
 the major version of its firmware. A file that said it otherwise would describe a card that they refuse.
 
-**The program that serves a function knows no card.** `internal/vfiouser` speaks the protocol, and asks a `Device` for the rest.
+**The program that serves a function knows no card.** libhootl's `vfiouser` speaks the protocol, and asks a `Device` for the rest.
 So the protocol is tested without a card, and the card without QEMU.
 
 **The ConnectX family is the first, and others may follow.** The card file, the settings and the operator API are that family's,
@@ -70,8 +70,7 @@ always.
 seconds, which a busy disk can. The price is that a crash of the computer may damage the card's state, which is made new by
 deleting it. A crash of the program does not.
 
-**A saved state is not converted.** One of another version is refused, as a snapshot is a test's, and is made anew. The adapter
-reads the version before its own too, where what that lacks is right as zeros: a port without a limit.
+**A saved state is not converted.** One of another version is refused, as a snapshot is a test's, and is made anew.
 
 **One line of JSON says that it serves.** Whoever starts it waits for that, and not for files to appear. It comes once all
 sockets are there.
@@ -149,8 +148,8 @@ none, it is dropped. It has no queue, and whoever asks for counters asks again.
 
 ## In the guest
 
-**What runs in the guest shares its command line and the reading of files with the card, and nothing else.** `internal/program`
-and `internal/yamlfile` are the same for both, so that commands, exit codes, versions and what is wrong with a file are alike.
+**What runs in the guest shares its command line and the reading of files with the card, and nothing else.** libhootl's
+`program` and `yamlfile` are the same for both, so that commands, exit codes, versions and what is wrong with a file are alike.
 
 **The program is in the package of the driver.** The module takes its cards as options, one list for each property, and a mistake
 in them shows late. `cuckoo-pib` checks a file and writes the options, and refuses a name that a real card may have. The unit
@@ -162,14 +161,10 @@ of cuckoo's would be bound to one version of rdma-core, by an interface that is 
 
 **The driver as source, by DKMS.** One package is then for all kernels that it supports, and for a new one it is built again.
 
-**Copies of small things.** flightpath and owlet have `internal/program`, `internal/yamlfile` and `internal/reference` too. They
-are too small to have one project depend on another for them, so a mend goes to all three. Of `internal/yamlfile` only
-`decode.go` differs.
-
-**A small copy around huma.** `internal/control` does in one file of its own what flightpath's package `operator` does for
-larger APIs: the form of a refusal, and a document that has each of them. This API has no token, no names in a path, no query
-and no types of others in it, which is most of that package. So a copy of what is left is less than a dependency on a project
-that simulates networks.
+**What is not of a card is in libhootl.** The command line, the reading of files, the clock, the making of Unix sockets, the
+frame of the operator API, the configuration space, the vfio-user server and the test of the reference are of use to other
+projects too, so they are in one library, and are mended in one place. What only looks alike stays here: the lock of the flash's
+directory refuses at once, and its files wait for no disk.
 
 ## The repository
 

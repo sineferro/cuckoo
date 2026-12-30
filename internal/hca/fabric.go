@@ -78,7 +78,7 @@ func (l *link) address(i byte) (a infiniband.Address) {
 func (n *NIC) join() {
 	const again, silence = uint64(time.Second), uint64(3 * time.Second)
 	l, now := &n.port.Link, n.timer()
-	if !n.port.InfiniBand || n.port.Broken || len(n.functions) == 0 || n.functions[0].host == nil || n.functions[0].quiet {
+	if !n.port.InfiniBand || n.port.Cable.Broken || len(n.functions) == 0 || n.functions[0].host == nil || n.functions[0].quiet {
 		return
 	}
 	if (l.State == linkDown || l.Asked || l.Repeats && now-l.Heard >= silence) && now >= l.Next {
@@ -142,8 +142,8 @@ func (f *Function) launch(r *path, managed bool, size int) {
 		with.From, route.Global = l.address(r.Address), &with
 	}
 	frame := route.Wrap(n.frame[roce.Room-infiniband.Room:][:infiniband.Room+size], n.GUID)
-	if !managed && l.State != linkActive || l.State == linkDown || p.Broken {
-		p.Unsent++
+	if !managed && l.State != linkActive || l.State == linkDown || p.Cable.Broken {
+		p.Counts.Unsent++
 		return
 	}
 	group := infiniband.IsGroup(r.To)
@@ -172,7 +172,7 @@ func (f *Function) hear(frame []byte) {
 	a, known := infiniband.Parse(frame)
 	switch {
 	case !known:
-		n.port.Errors++
+		n.port.Counts.Errors++
 		if a.Version != infiniband.Version { // the cable has one sender, the switch
 			n.complain("a datagram is dropped, as the switch has another version of the format", uint32(a.Version))
 		}

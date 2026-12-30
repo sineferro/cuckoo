@@ -13,7 +13,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/sineferro/cuckoo/internal/clock"
+	"github.com/sineferro/libhootl/clock"
+
 	"github.com/sineferro/cuckoo/internal/image"
 	"github.com/sineferro/cuckoo/internal/infiniband"
 	"github.com/sineferro/cuckoo/internal/roce"
@@ -54,7 +55,8 @@ type HCA interface {
 	// Master tells if the function may reach the machine's memory and interrupt it. While it may not, what is rung for waits,
 	// and frames for it are lost.
 	Master(bool)
-	// Quiesce finishes the work that was asked for, and starts none until Resume. Save and Load come between.
+	// Quiesce finishes the work that was asked for, and starts none until Resume. Save and Load come between. Requests to send
+	// that a slow cable leaves no time for are done after Resume.
 	Quiesce()
 	Resume()
 	Save() ([]byte, error)
@@ -123,6 +125,7 @@ var be, le = binary.BigEndian, binary.LittleEndian
 // needs none. Where both locks are held, mu was taken first.
 type NIC struct {
 	Config
+	made        time.Time
 	kick, ended chan struct{}
 	done        chan struct{} // the worker has ended
 	functions   []*Function
@@ -130,7 +133,7 @@ type NIC struct {
 	// What an access of a BAR needs is apart, so that it never waits for work: this, and what each function has of the front.
 	front  sync.Mutex
 	health health
-	base   uint64 // of the timer
+	base   uint64 // of the timer, at the time that the adapter was made
 
 	mu      sync.Mutex // of all below, and of all else that the functions have
 	port    port
@@ -141,13 +144,14 @@ type NIC struct {
 	refused map[complaint]bool // what a driver has asked for in vain, to say it once
 	packet  []byte             // room for one that is being gathered
 	next    uint64             // time at which some pair wants to be looked at, or 0
+	stop    time.Time          // by when a function that is to stand still has to, or zero
 	frame   [roce.Room + transport.MaxHeaders + transport.MaxMTU + max(roce.Behind, infiniband.Behind)]byte
 }
 
 // New makes one, which works until Close.
 func New(c Config) *NIC {
 	n := &NIC{
-		Config: c, kick: make(chan struct{}, 1), ended: make(chan struct{}), done: make(chan struct{}),
+		Config: c, made: c.Clock.Now(), kick: make(chan struct{}, 1), ended: make(chan struct{}), done: make(chan struct{}),
 		refused: map[complaint]bool{},
 	}
 	n.port.reset(n)
@@ -188,7 +192,17 @@ func (n *NIC) Function(p Place) *Function {
 	return f
 }
 
-const batch = 64 // frames before others have their turn
+const (
+	batch = 64 // frames before others have their turn
+
+	// QEMU gives up a card that does not answer for 5 seconds. So this is how long a function goes on sending once it is to
+	// stand still, and how long the frames of one request may take.
+	stopIn    = 500 * time.Millisecond
+	requestIn = 500 * time.Millisecond
+)
+
+// watchEvery is how often the worker looks at the port, and at the time where no alarm is set.
+const watchEvery = 250 * time.Millisecond
 
 // run gives turns for as long as there is something to do. Between any two it looks at the time, since the work has no end
 // while a driver asks for it faster than it is done.
@@ -196,13 +210,14 @@ func (n *NIC) run() {
 	defer close(n.done)
 	var alarm <-chan time.Time
 	var set uint64
+	tick := n.Clock.After(watchEvery)
 	for {
 		n.mu.Lock()
 		frames, ready := n.incoming(), n.cable().Ready()
 		if n.next == 0 {
 			alarm, set = nil, 0
 		} else if n.next != set {
-			alarm, set = n.Clock.Alarm(time.Duration(n.next-min(n.next, n.timer()))), n.next
+			alarm, set = n.Clock.After(time.Duration(n.next-min(n.next, n.timer()))), n.next
 		}
 		n.mu.Unlock()
 		select {
@@ -210,11 +225,12 @@ func (n *NIC) run() {
 			return
 		case <-n.kick:
 		case <-ready:
-		case <-n.Clock.Ticks:
+		case <-tick:
 			n.mu.Lock()
 			n.watch()
 			n.expire()
 			n.mu.Unlock()
+			tick = n.Clock.After(watchEvery)
 		case <-alarm:
 			alarm, set = nil, 0
 			n.mu.Lock()
@@ -335,15 +351,25 @@ const (
 	indexMask     = 1<<24 - 1
 	maxBells      = 1 << 13 // one for each of 1024 send queues, 4096 pairs, 2048 completion queues and 63 event queues, and more
 	bellPage      = 0xfff
-	firstUserPage = 0x4000 // behind the MSI-X tables, for which internal/pci has the pages from 0x2000 on
+	firstUserPage = PendingBits + pageSize
 )
 
-// BARSize is what a function has to have of its first BAR: the segment, and the pages for doorbells behind it, of which a driver
-// is given all that there are.
+// BARSize is what a function has to have of its first BAR: the segment, the tables of the interrupts and the pages for doorbells
+// behind them, of which a driver is given all that there are.
 const (
-	logBAR  = 21
-	BARSize = 1 << logBAR
+	logBAR   = 21
+	BARSize  = 1 << logBAR
+	pageSize = 1 << 12
+
+	// Vectors is how many interrupts a function has. Their tables have a page each, and are not served here: an emulator keeps
+	// them itself.
+	Vectors     = 64
+	VectorTable = 0x2000
+	PendingBits = VectorTable + pageSize
 )
+
+// No table is longer than its page.
+const _ = uint(pageSize - 16*Vectors)
 
 // note is called with the front locked, and with a wish to wake the worker unless it is that which calls.
 func (f *Function) note(b bell, wake bool) {
@@ -551,13 +577,20 @@ func (n *NIC) restart() {
 
 // Quiesce implements [HCA].
 func (f *Function) Quiesce() {
-	f.nic.mu.Lock()
-	defer f.nic.mu.Unlock()
-	for !f.quiet && f.work(false) {
+	n := f.nic
+	stop := n.Clock.Now().Add(stopIn) // the wait for the worker's turn counts too
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.stop = stop
+	for !f.quiet && f.work(false) && !n.overdue() {
 	}
+	n.stop = time.Time{}
 	f.quiet = true
-	f.nic.cable().Flush()
+	n.cable().Flush()
 }
+
+// overdue tells if a function that is to stand still has no time left to send.
+func (n *NIC) overdue() bool { return !n.stop.IsZero() && !n.Clock.Now().Before(n.stop) }
 
 // Resume implements [HCA].
 func (f *Function) Resume() {

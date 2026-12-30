@@ -26,6 +26,9 @@ const (
 	semaphore = 0xc
 	address   = 0x10
 	data      = 0x14
+
+	// Size is that of the capability.
+	Size = 0x18
 )
 
 // In the space of the mailbox.

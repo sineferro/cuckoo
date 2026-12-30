@@ -10,17 +10,33 @@ import (
 	"github.com/sineferro/cuckoo/internal/steering"
 )
 
-// port is the plug that all functions share, and what somebody has broken there.
+// port is the plug that all functions share.
 type port struct {
 	InfiniBand bool // its kind
 	Link       link // of that kind
+	Unplugged  bool // there is nobody at the other end
 
-	Disabled  bool // by the driver
-	Unplugged bool // there is nobody at the other end
-	Broken    bool // so somebody wants it
-	MTU       uint16
-	Downs     uint32 // times that the link went down
+	Chosen chosen
+	Counts counts
+	Cable  cableFaults
 
+	Late      []late   // frames that are on their way, in order
+	LateBytes int      // of them
+	Arrived   [][]byte // frames that the card has, and has not looked at
+
+	logged byte   // the state of the link that the log had last
+	quiet  uint64 // time until which it gets no other
+}
+
+// chosen is what the driver has, until the physical function is reset.
+type chosen struct {
+	Disabled bool
+	MTU      uint16
+}
+
+// counts are of all since the card has its power.
+type counts struct {
+	Downs          uint32 // times that the link went down
 	Sent, Received traffic
 	Lost, TooLong  uint64     // of those that came in
 	Sizes          [10]uint64 // of those that came in, by the longest of each
@@ -28,16 +44,13 @@ type port struct {
 	Unfinished     uint64 // checksums and segments that were asked for in vain
 	Excused        uint64 // frames that a cable has dropped, and that are in Unsent already or to be forgotten
 	Errors         uint64 // of symbols and checksums on the wire
+}
 
+// cableFaults are what somebody has broken at the cable, until a word to the contrary. They go with it to another adapter.
+type cableFaults struct {
+	Broken                bool // the link is down
 	LoseAfter, LoseFrames int
 	Delay                 uint64 // of frames that leave
-	Late                  []late // in order
-	LateBytes             int
-
-	Arrived [][]byte // frames that the card has, and has not looked at
-
-	logged byte   // the state of the link that the log had last
-	quiet  uint64 // time until which it gets no other
 }
 
 const (
@@ -50,23 +63,19 @@ var longest = []int{64, 127, 255, 511, 1023, 1518, 2047, 4095, 8191, 10239}
 
 // reset is by the physical function. What went by, and what is broken, stays.
 func (p *port) reset(n *NIC) {
-	p.Disabled, p.MTU, p.Arrived = false, maxMTU, nil
+	p.Chosen, p.Arrived = chosen{MTU: maxMTU}, nil
 	p.Link.reset(n.GUID, n.Speed, n.Lanes)
 	p.Unplugged = n.unplugged()
 }
 
 // recount has the port count from nothing again, whose cables have dropped so many frames so far.
-func (p *port) recount(dropped uint64) {
-	p.Sent, p.Received, p.Sizes = traffic{}, traffic{}, [len(p.Sizes)]uint64{}
-	p.Lost, p.TooLong, p.Unfinished, p.Errors, p.Downs = 0, 0, 0, 0, 0
-	p.Unsent, p.Excused = 0, dropped
-}
+func (p *port) recount(dropped uint64) { p.Counts = counts{Excused: dropped} }
 
 func (p *port) up() bool {
 	if p.InfiniBand {
 		return p.Link.State == linkActive
 	}
-	return !p.Disabled && !p.Unplugged && !p.Broken
+	return !p.Chosen.Disabled && !p.Unplugged && !p.Cable.Broken
 }
 
 // traffic counts frames and their bytes.
@@ -161,7 +170,7 @@ func (n *NIC) tell() {
 		}
 		if now := f.says(); now != f.state.PortSaid {
 			if f.state.PortSaid = now; now == saysDown && f.physical() {
-				n.port.Downs++
+				n.port.Counts.Downs++
 			}
 			f.raise(eventPort, now, []byte{8: number})
 		}
@@ -172,38 +181,43 @@ func (n *NIC) tell() {
 func (n *NIC) arrive(frame []byte) {
 	p := &n.port
 	switch {
-	case p.InfiniBand && !p.Broken:
+	case p.InfiniBand && !p.Cable.Broken:
 		n.functions[0].hear(frame)
 		return
 	case !p.up():
-		p.Lost++
+		p.Counts.Lost++
 		return
-	case len(frame)+checksum > int(p.MTU):
-		p.TooLong++
+	case len(frame)+checksum > int(p.Chosen.MTU):
+		p.Counts.TooLong++
 		return
 	}
-	p.Received.count(frame)
+	p.Counts.Received.count(frame)
 	size, _ := slices.BinarySearch(longest, len(frame)+checksum)
-	p.Sizes[size]++
+	p.Counts.Sizes[size]++
 	packet := steering.Parse(frame)
 	n.route(uplink, &packet)
 }
 
+type portRegister struct {
+	name   string // that the driver has for it
+	access func(f *Function, set bool, b []byte) status
+}
+
 // The registers of the port, and one of the host's.
-var portRegisters map[uint16]func(f *Function, set bool, b []byte) status
+var portRegisters map[uint16]portRegister
 
 func init() {
-	portRegisters = map[uint16]func(f *Function, set bool, b []byte) status{
-		0x5001: (*Function).abilitiesRegister,
-		0x5002: (*Function).lanesRegister,
-		0x5003: (*Function).mtuRegister,
-		0x5004: (*Function).speedRegister,
-		0x5006: (*Function).stateRegister,
-		0x5007: (*Function).pauseRegister,
-		0x5008: (*Function).countersRegister,
-		0x507f: (*Function).portAbilities,
-		0x6001: (*Function).nameRegister,
-		0x7004: (*Function).endianRegister,
+	portRegisters = map[uint16]portRegister{
+		0x5001: {"PCAP", (*Function).abilitiesRegister},
+		0x5002: {"PMLP", (*Function).lanesRegister},
+		0x5003: {"PMTU", (*Function).mtuRegister},
+		0x5004: {"PTYS", (*Function).speedRegister},
+		0x5006: {"PAOS", (*Function).stateRegister},
+		0x5007: {"PFCC", (*Function).pauseRegister},
+		0x5008: {"PPCNT", (*Function).countersRegister},
+		0x507f: {"PCAM", (*Function).portAbilities},
+		0x6001: {"NODE_DESC", (*Function).nameRegister},
+		0x7004: {"HOST_ENDIANNESS", (*Function).endianRegister},
 	}
 }
 
@@ -244,12 +258,12 @@ func (f *Function) mtuRegister(set bool, b []byte) status {
 			return badParameter
 		}
 		if f.physical() { // others may say so, but it is not theirs
-			p.MTU = mtu
+			p.Chosen.MTU = mtu
 		}
 	}
 	be.PutUint16(b[4:], maxMTU)
-	be.PutUint16(b[8:], p.MTU)
-	be.PutUint16(b[12:], p.MTU)
+	be.PutUint16(b[8:], p.Chosen.MTU)
+	be.PutUint16(b[12:], p.Chosen.MTU)
 	return ok
 }
 
@@ -291,7 +305,7 @@ func (f *Function) stateRegister(set bool, b []byte) status {
 	}
 	n := f.nic
 	if set && f.physical() {
-		n.port.Disabled = b[2]&0xf != up
+		n.port.Chosen.Disabled = b[2]&0xf != up
 		n.tell()
 	}
 	say := func(is bool) byte {
@@ -300,7 +314,7 @@ func (f *Function) stateRegister(set bool, b []byte) status {
 		}
 		return down
 	}
-	b[2], b[3] = say(!n.port.Disabled), say(n.port.up())
+	b[2], b[3] = say(!n.port.Chosen.Disabled), say(n.port.up())
 	return ok
 }
 
@@ -351,35 +365,35 @@ func (f *Function) countersRegister(set bool, b []byte) status {
 	if set || len(b) < 256 {
 		return badParameter
 	}
-	p := &f.nic.port
-	in, inBytes := p.Received.all()
-	out, outBytes := p.Sent.all()
+	c := &f.nic.port.Counts
+	in, inBytes := c.Received.all()
+	out, outBytes := c.Sent.all()
 	inBytes, outBytes = inBytes+checksum*in, outBytes+checksum*out
 	var group map[int]uint64
 	switch b[3] & 0x3f {
 	case ieee:
 		group = map[int]uint64{
-			0: out, 1: in, 2: p.Errors, 4: outBytes, 5: inBytes, 6: p.Sent[multicast].Frames, 7: p.Sent[broadcast].Frames,
-			8: p.Received[multicast].Frames, 9: p.Received[broadcast].Frames, 12: p.TooLong, 13: p.Errors,
+			0: out, 1: in, 2: c.Errors, 4: outBytes, 5: inBytes, 6: c.Sent[multicast].Frames, 7: c.Sent[broadcast].Frames,
+			8: c.Received[multicast].Frames, 9: c.Received[broadcast].Frames, 12: c.TooLong, 13: c.Errors,
 		}
 	case rfc2863:
 		group = map[int]uint64{
-			0: inBytes, 1: p.Received[unicast].Frames, 2: p.Lost, 3: p.Errors + p.TooLong, 5: outBytes, 6: p.Sent[unicast].Frames,
+			0: inBytes, 1: c.Received[unicast].Frames, 2: c.Lost, 3: c.Errors + c.TooLong, 5: outBytes, 6: c.Sent[unicast].Frames,
 			7: f.nic.unsent(),
-			9: p.Received[multicast].Frames, 10: p.Received[broadcast].Frames, 11: p.Sent[multicast].Frames,
-			12: p.Sent[broadcast].Frames,
+			9: c.Received[multicast].Frames, 10: c.Received[broadcast].Frames, 11: c.Sent[multicast].Frames,
+			12: c.Sent[broadcast].Frames,
 		}
 	case rfc2819:
 		group = map[int]uint64{
-			0: p.Lost, 1: inBytes, 2: in, 3: p.Received[broadcast].Frames, 4: p.Received[multicast].Frames,
-			5: p.Errors, 7: p.TooLong,
+			0: c.Lost, 1: inBytes, 2: in, 3: c.Received[broadcast].Frames, 4: c.Received[multicast].Frames,
+			5: c.Errors, 7: c.TooLong,
 		}
-		for i, n := range p.Sizes {
+		for i, n := range c.Sizes {
 			group[11+i] = n
 		}
 	case physical:
-		group = map[int]uint64{1: p.Errors}
-		be.PutUint32(b[first+192:], p.Downs)
+		group = map[int]uint64{1: c.Errors}
+		be.PutUint32(b[first+192:], c.Downs)
 	case subnet: // short, as a manager's
 		f.nic.brief(b[first:])
 	}
@@ -390,16 +404,16 @@ func (f *Function) countersRegister(set bool, b []byte) status {
 }
 
 // unsent is how many frames have not left.
-func (n *NIC) unsent() uint64 { return n.port.Unsent + n.dropped() - n.port.Excused }
+func (n *NIC) unsent() uint64 { return n.port.Counts.Unsent + n.dropped() - n.port.Counts.Excused }
 
 // dropped is of both cables, as the port may have been of the other kind before.
 func (n *NIC) dropped() uint64 { return n.Wire.Dropped() + n.Fabric.Dropped() }
 
 // brief writes the counters that do not go round, as a manager has them.
 func (n *NIC) brief(b []byte) {
-	errors := uint16(min(n.port.Errors, 0xffff))
+	errors := uint16(min(n.port.Counts.Errors, 0xffff))
 	be.PutUint16(b, errors)
-	b[3] = byte(min(n.port.Downs, 0xff))
+	b[3] = byte(min(n.port.Counts.Downs, 0xff))
 	be.PutUint16(b[4:], errors)
 	be.PutUint16(b[10:], uint16(min(n.unsent(), 0xffff)))
 }
@@ -418,5 +432,5 @@ type Port struct {
 func (n *NIC) Port() Port {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	return Port{Up: n.port.up(), Connected: !n.port.Unplugged, Unfinished: n.port.Unfinished}
+	return Port{Up: n.port.up(), Connected: !n.port.Unplugged, Unfinished: n.port.Counts.Unfinished}
 }

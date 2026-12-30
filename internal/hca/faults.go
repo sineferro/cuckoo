@@ -17,7 +17,7 @@ type faults struct {
 func (n *NIC) BreakPort(broken bool) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	if n.port.Broken = broken; broken && n.port.InfiniBand {
+	if n.port.Cable.Broken = broken; broken && n.port.InfiniBand {
 		n.port.Link.fall()
 	}
 	n.tell()
@@ -27,7 +27,7 @@ func (n *NIC) BreakPort(broken bool) {
 func (n *NIC) AddErrors(count int) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	n.port.Errors += uint64(max(count, 0))
+	n.port.Counts.Errors += uint64(max(count, 0))
 }
 
 // LoseCommands has the next commands never end.
@@ -64,11 +64,11 @@ func (n *NIC) put(frame []byte) {
 	p := &n.port
 	switch {
 	case p.takeLoss():
-	case p.Delay == 0 && len(p.Late) == 0:
+	case p.Cable.Delay == 0 && len(p.Late) == 0:
 		n.cable().Send(frame)
 	case p.LateBytes+len(frame) <= maxLateBytes:
 		p.LateBytes += len(frame)
-		p.Late = append(p.Late, late{bytes.Clone(frame), n.timer() + p.Delay})
+		p.Late = append(p.Late, late{bytes.Clone(frame), n.timer() + p.Cable.Delay})
 		n.alert(p.Late[0].Due)
 	}
 }
@@ -105,20 +105,20 @@ func (n *NIC) DelayFrames(by time.Duration) error {
 	}
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	n.port.Delay = uint64(by)
+	n.port.Cable.Delay = uint64(by)
 	return nil
 }
 
 // takeLoss tells if a frame that leaves is to be lost, and uses up one of those that are, or of those that go before them.
 func (p *port) takeLoss() bool {
 	switch {
-	case p.LoseFrames == 0:
+	case p.Cable.LoseFrames == 0:
 		return false
-	case p.LoseAfter > 0:
-		p.LoseAfter--
+	case p.Cable.LoseAfter > 0:
+		p.Cable.LoseAfter--
 		return false
 	}
-	p.LoseFrames--
+	p.Cable.LoseFrames--
 	return true
 }
 
@@ -126,7 +126,7 @@ func (p *port) takeLoss() bool {
 func (n *NIC) LoseFrames(after, count int) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	n.port.LoseAfter, n.port.LoseFrames = max(after, 0), max(count, 0)
+	n.port.Cable.LoseAfter, n.port.Cable.LoseFrames = max(after, 0), max(count, 0)
 }
 
 // Hang has the firmware stop, until a driver or a power cycle starts it again.
@@ -151,8 +151,9 @@ func (n *NIC) Faults() Faults {
 	defer n.mu.Unlock()
 	n.front.Lock()
 	defer n.front.Unlock()
+	c := &n.port.Cable
 	return Faults{
-		Broken: n.port.Broken, LoseAfter: n.port.LoseAfter, LoseFrames: n.port.LoseFrames, Delay: time.Duration(n.port.Delay),
+		Broken: c.Broken, LoseAfter: c.LoseAfter, LoseFrames: c.LoseFrames, Delay: time.Duration(c.Delay),
 		FailSends: n.faults.FailSends, LoseCommands: n.faults.LoseCommands, Hung: n.health.Failed,
 	}
 }
@@ -168,12 +169,11 @@ func (n *NIC) Recable(plug func()) {
 // GiveCable hands over to another adapter what somebody has broken at the cable, for when that has the cable from now on.
 func (n *NIC) GiveCable(to *NIC) {
 	n.mu.Lock()
-	p := &n.port
-	broken, after, lost, delay := p.Broken, p.LoseAfter, p.LoseFrames, p.Delay
-	p.Broken, p.LoseAfter, p.LoseFrames, p.Delay, p.Late, p.LateBytes = false, 0, 0, 0, nil, 0
+	given := n.port.Cable
+	n.port.Cable, n.port.Late, n.port.LateBytes = cableFaults{}, nil, 0
 	n.mu.Unlock()
 	to.mu.Lock()
-	to.port.Broken, to.port.LoseAfter, to.port.LoseFrames, to.port.Delay = broken, after, lost, delay
+	to.port.Cable = given
 	to.mu.Unlock()
 	n.wake()
 	to.wake()

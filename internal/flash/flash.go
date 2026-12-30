@@ -15,7 +15,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
+
+	"github.com/sineferro/libhootl/files/dirlock"
 
 	"github.com/sineferro/cuckoo/internal/image"
 )
@@ -38,7 +39,7 @@ var (
 type Flash struct {
 	Contents
 	dir     string
-	lock    *os.File
+	lock    *dirlock.Held
 	failing bool
 	budget  int // bytes that a failing flash still takes
 }
@@ -61,30 +62,18 @@ func Open(dir string) (*Flash, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	d, err := os.Open(dir)
-	if err != nil {
+	held, err := dirlock.Lock(dir)
+	if errors.Is(err, dirlock.ErrHeld) {
+		return nil, fmt.Errorf("%w %s: stop it, or give another directory", errInUse, dir)
+	} else if err != nil {
 		return nil, err
 	}
-	f := &Flash{dir: dir, lock: d}
-	if err := lock(d); err != nil {
-		d.Close()
-		return nil, err
-	}
+	f := &Flash{dir: dir, lock: held}
 	if err := f.read(); err != nil {
-		d.Close()
+		held.Close()
 		return nil, err
 	}
 	return f, nil
-}
-
-func lock(dir *os.File) error {
-	switch err := syscall.Flock(int(dir.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); {
-	case errors.Is(err, syscall.EWOULDBLOCK):
-		return fmt.Errorf("%w %s: stop it, or give another directory", errInUse, dir.Name())
-	case err != nil:
-		return fmt.Errorf("a lock on %s, which keeps a second server out: %w", dir.Name(), err)
-	}
-	return nil
 }
 
 func (f *Flash) read() error {

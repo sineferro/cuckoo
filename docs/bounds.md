@@ -3,31 +3,36 @@
 What cuckoo takes in at most, and what happens past it. A driver, a peer or a switch may send nonsense or nothing, and no input
 is to end the process or take its memory. [Security](security.md) says against whom. Files that you write yourself are trusted.
 
-Each bound is named by the constant that holds it, package and name; those of `hca` are in `internal/hca` and so on. Many are
+Each bound is named by the constant that holds it, package and name; those of `hca` are in `internal/hca` and so on. Those of
+`vfiouser` are in [libhootl](https://github.com/sineferro/libhootl), which does not export each. Many are
 sizes that the card tells its driver. Those are [invented](stand-ins.md), as a real card's are others.
 
 ## The machine: vfio-user
 
-Package `vfiouser`. A message over its limit has the client cut off. A request over its limit is refused.
+libhootl's package `vfiouser`, whose constants are on [its own
+page](https://github.com/sineferro/libhootl/blob/main/docs/bounds.md#qemu-and-its-devices). A message over its limit has the
+client cut off. A request over its limit is refused.
 
 | What | At most | Constant | Past it |
 | --- | --- | --- | --- |
-| A message | 64 KiB of data, and 256 bytes | `vfiouser.maxMessage` | The client is cut off |
-| Descriptors with a message | 8 | `vfiouser.maxFDs` | The client is cut off |
+| A message | 64 KiB of data, and 256 bytes | libhootl's | The client is cut off |
+| Descriptors with a message | 8 | libhootl's | The client is cut off |
 | Data in one access | 64 KiB, inside of its region | `vfiouser.MaxTransfer` | EINVAL |
-| Pieces of the machine's memory | 1024, which do not overlap | `vfiouser.maxMaps` | ENOSPC, and EEXIST for an overlap |
-| Interrupts of a function | 2048 of any device; the card has 64 | `vfiouser.maxVectors`, `device.vectors` | EINVAL |
-| Time for a client at the end of the program, to take its last answer and then to see the end | 1 s for each | `vfiouser.leaveIn` | It is cut off |
+| Pieces of the machine's memory | 1024, which do not overlap | libhootl's | ENOSPC, and EEXIST for an overlap |
+| Interrupts of a function | 2048 of any device; the card has 64 | libhootl's, `hca.Vectors` | EINVAL |
+| Time for a client at the end of the program, to take its last answer and then to see the end | 1 s for each | libhootl's | It is cut off |
+| Time for a client to say its version, as its first word | 2 s | libhootl's | It is cut off |
 | A saved function, each way | 256 MiB | `vfiouser.MaxState` | EFBIG, and EIO where it is to be saved |
 
 A piece of memory has to lie inside of its file. Where a page of it cannot be had later, as the file has shrunk or the computer
 has no memory left for it, the access fails and the process goes on. One machine is served at a time for each function, and a
-second waits. The machine's memory is mapped here and is not the program's own.
+second waits. A client is a machine once it has said its version: one that only connects gets no card powered on, and holds the
+place for no longer than the time above. The machine's memory is mapped here and is not the program's own.
 
-A function near the bounds below can hold more than may be saved. The machine cannot be saved or moved then, and goes on where it
-is. In a saved state all lists of memory keys at their longest are 192 MiB of pages in the lowest terabyte, some 128 GiB in pages
-of 4 KiB, or 320 MiB of parts. The firmware images of the card are beside them, and up to 400 KiB for each queue pair with all
-its requests under way.
+A function near the bounds below can hold more than may be saved. The machine cannot be saved or moved then. The card stays as it
+was, and goes on when QEMU lets the machine run again. In a saved state all lists of memory keys at their longest are 192 MiB of
+pages in the lowest terabyte, some 128 GiB in pages of 4 KiB, or 320 MiB of parts. The firmware images of the card are beside
+them, and up to 400 KiB for each queue pair with all its requests under way.
 
 ## The card file
 
@@ -96,6 +101,8 @@ functions.
 | The packet in a piece | 65535 bytes, without the header if it is IPv6 | the length in its header | The same |
 | Frames that wait for the cable, each way | 512 | `wire.depth` | Who sends waits, or the kernel's queue fills |
 | Frames that wait in the kernel for the socket at an end of an Ethernet cable | `net.unix.max_dgram_qlen`, as it is where and when the socket is made: 512 where systemd has raised it, [10 in a new container](guides/container.md) | the kernel's | As for an end that does not take frames, below |
+| Time that a function goes on sending once it is to stand still | half a second | `hca.stopIn` | The rest is sent when it goes on, and forgotten if it is reset |
+| Time for the pieces of one request | half a second | `hca.requestIn` | The rest is lost |
 | Frames that wait for a function that stands still | 1024, and none more once they have 2 MiB | `hca.maxHeld`, `hca.maxHeldBytes` | Dropped |
 | Frames that `port/delay-frames` keeps on their way | 32 MiB, and one second | `hca.maxLateBytes`, `hca.maxDelay` | Lost; a longer delay is refused |
 | Data of a packet of RDMA | 4096 bytes | `transport.MaxMTU` | A pair that is made for more has this |
@@ -151,20 +158,13 @@ Images that are passed over have no bound but the four gigabytes that a head can
 ## The control socket
 
 Only the user who runs the program can connect, and root. The bounds are for a client that hangs, or a script that starts too
-many.
+many. Those of connections and of time are of httpserver and operator in libhootl.
 
 | What | At most | Constant | Past it |
 | --- | --- | --- | --- |
-| Connections | 64 | `control.maxClients` | The next waits until one ends |
-| The head of a call | 8 KiB, and 4 KiB that net/http adds | `control.maxHeader` | Status 431, without a reason |
 | A body | 4096 bytes | `control.maxBody` | `too-large` |
-| Time for the head | 5 s | `control.headerIn` | The client is cut off |
-| Time for the body | 5 s | `control.bodyIn` | `too-late` |
-| Time for both, also where no call takes the body | 10 s | `control.callIn` | The client is cut off |
-| Time for the act and its answer | 30 s from the head on | `control.answerIn` | The client is cut off. The act is done nevertheless |
-| Time that a call waits for an order | 1 min | `control.maxWait` | `bad-query` |
-| Time for each MiB of a file of an order | 30 s | `control.answerIn` | The client is cut off |
-| Time between two calls of a connection | 10 s | `control.idleFor` | The client is cut off |
+| Time that a call waits for an order | 1 min | `control.maxWait` | `bad-body` |
+| Time for each MiB of a file of an order | 60 s | `control.answerIn` | The client is cut off |
 
 ## The cards in the guest
 

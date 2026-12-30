@@ -15,14 +15,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sineferro/libhootl/pcie/vfiouser"
+
 	"github.com/sineferro/cuckoo/internal/cardfile"
 	"github.com/sineferro/cuckoo/internal/flash"
 	"github.com/sineferro/cuckoo/internal/hca"
 	"github.com/sineferro/cuckoo/internal/image"
 	"github.com/sineferro/cuckoo/internal/image/imagetest"
-	"github.com/sineferro/cuckoo/internal/pci"
 	"github.com/sineferro/cuckoo/internal/pcitext"
-	"github.com/sineferro/cuckoo/internal/vfiouser"
 )
 
 var le, be = binary.LittleEndian, binary.BigEndian
@@ -172,17 +172,18 @@ const (
 	aer    = 0x110
 	link   = 0x70 // control, and above it status
 	sriov  = 0x18c
+	vendor = 0xc0 // the capability with the gateway
 )
 
 // window writes a word through the gateway, and register runs a register's set.
 func (r *rig) window(at, v uint32) {
-	r.put(0, config, pci.Vendor+0x14, v)
-	r.put(0, config, pci.Vendor+0x10, at|1<<31)
+	r.put(0, config, vendor+0x14, v)
+	r.put(0, config, vendor+0x10, at|1<<31)
 }
 
 func (r *rig) register(id uint16, data ...uint32) {
 	r.t.Helper()
-	r.put(0, config, pci.Vendor+4, 3)
+	r.put(0, config, vendor+4, 3)
 	r.window(0x100000, 1<<27|4<<16)
 	r.window(0x100004, uint32(id)<<16|2<<8)
 	r.window(0x100010, uint32(3<<11|len(data)+1)<<16)
@@ -190,8 +191,8 @@ func (r *rig) register(id uint16, data ...uint32) {
 		r.window(0x100014+uint32(4*i), v)
 	}
 	r.window(0, 0x9001<<16|1)
-	r.put(0, config, pci.Vendor+0x10, 0x100000)
-	if v := r.get(0, config, pci.Vendor+0x14); v>>8&0x7f != 0 {
+	r.put(0, config, vendor+0x10, 0x100000)
+	if v := r.get(0, config, vendor+0x14); v>>8&0x7f != 0 {
 		r.t.Fatalf("register %#x: %#x", id, v)
 	}
 }
@@ -405,6 +406,9 @@ func TestRegistersOfADriver(t *testing.T) {
 		if s := access(identity, false, b); s != 0 || be.Uint16(b[2:]) != 0x1021 {
 			t.Errorf("function %d is told %x, status %d", function, b[:4], s)
 		}
+		if s := access(identity, true, b); function > 0 && s != 4 {
+			t.Errorf("function %d sets who the card is: status %d", function, s)
+		}
 		for _, id := range []uint16{settings, armed} {
 			if s := access(id, false, append([]byte{0, 0, 0, 12, 0, 0, 0, 128}, make([]byte, 24)...)); s != want {
 				t.Errorf("function %d, register %#x: status %d", function, id, s)
@@ -439,9 +443,32 @@ func TestPowerCycleOfAMachineThatIsStopped(t *testing.T) {
 	r.PowerCycle()
 	did("quiesce", "start", "resume")
 
-	pf.Quiesce()
+	pf.Stop()
 	pf.Detach()
 	a.did = nil
 	r.attach()
-	did("quiesce", "start", "resume")
+	did("quiesce", "start", "resume", "quiesce", "reset", "resume")
+}
+
+// A driver learns no more than that a register was refused, so the log has which.
+func TestTheLogNamesARefusedRegister(t *testing.T) {
+	r := start(t, t.TempDir())
+	r.log = slog.New(slog.NewTextHandler(&r.said, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	for _, c := range []struct {
+		function int
+		id       uint16
+		want     string
+	}{
+		{0, 0x9020, ""},
+		{0, 0x9024, `function=0 register="0x9024 MNVDA" status=0x7`}, // for its length
+		{0, 0x5031, "function=0 register=0x5031 status=0x4"},
+		{1, 0x9024, `function=1 register="0x9024 MNVDA" status=0x4`},
+	} {
+		r.said.Reset()
+		size := map[uint16]int{0x9020: 80}[c.id]
+		r.adapters[c.function].place.Access(c.id, false, make([]byte, size))
+		if said := r.said.String(); (said == "") != (c.want == "") || !strings.Contains(said, c.want) {
+			t.Errorf("register %#x of function %d: want %q, and the log has %q", c.id, c.function, c.want, said)
+		}
+	}
 }

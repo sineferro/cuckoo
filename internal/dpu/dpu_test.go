@@ -8,7 +8,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sineferro/cuckoo/internal/clock"
+	"github.com/sineferro/libhootl/clock"
+	"github.com/sineferro/libhootl/testing/await"
+	"github.com/sineferro/libhootl/testing/isolate"
+
 	"github.com/sineferro/cuckoo/internal/hca"
 	"github.com/sineferro/cuckoo/internal/wire"
 )
@@ -20,19 +23,12 @@ type rig struct {
 	t      *testing.T
 	peer   *wire.Wire // the cable's other end
 	unplug func()     // closes it
-	ticks  []chan time.Time
-}
-
-// clock is one that ticks when a test says so.
-func (r *rig) clock() clock.Clock {
-	c, ticks := clock.New(time.Hour), make(chan time.Time)
-	c.Ticks, r.ticks = ticks, append(r.ticks, ticks)
-	return c
+	clock  *clock.Driven
 }
 
 func start(t *testing.T) *rig {
 	t.Helper()
-	dir := t.TempDir()
+	dir := isolate.SocketDir(t)
 	open := func(own, other string) *wire.Wire {
 		w, err := wire.Open(dir+"/"+own, dir+"/"+other, quiet)
 		if err != nil {
@@ -42,11 +38,11 @@ func start(t *testing.T) *rig {
 	}
 	cable := open("card", "switch")
 	t.Cleanup(cable.Close)
-	r := &rig{t: t}
+	r := &rig{t: t, clock: clock.NewDriven(time.Unix(0, 0))}
 	a, err := New(hca.Config{
 		MAC: 0x02000000a201, GUID: 0x020000030000a201, VFs: 2, Speed: 400, Lanes: 4, Fabric: wire.None(),
-		Log: quiet,
-	}, r.clock, cable)
+		Clock: r.clock, Log: quiet,
+	}, cable)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,13 +67,8 @@ func (r *rig) goes(what string, from, to interface {
 }) {
 	r.t.Helper()
 	from.Send([]byte(what))
-	select {
-	case got := <-to.Frames():
-		if string(got) != what {
-			r.t.Errorf("%q has come, and not %q", got, what)
-		}
-	case <-time.After(10 * time.Second):
-		r.t.Fatalf("%q has not come", what)
+	if got := await.Within(r.t, to.Frames(), what); string(got) != what {
+		r.t.Errorf("%q has come, and not %q", got, what)
 	}
 }
 
@@ -216,19 +207,21 @@ func TestTheCableStaysForAnAct(t *testing.T) {
 	}
 }
 
-// A tick comes to one of those that wait for it, and a busy adapter is never the first: so no two share a clock.
 func TestEachAdapterSeesItsOwnLink(t *testing.T) {
 	r := start(t)
-	if len(r.ticks) != int(hca.Sides) {
-		t.Fatalf("%d clocks for %d adapters", len(r.ticks), hca.Sides)
+	looked := func() { // each adapter waits for its next look once it is through with one
+		t.Helper()
+		if err := r.clock.BlockUntil(int(hca.Sides), 10*time.Second); err != nil {
+			t.Fatal(err)
+		}
 	}
+	looked()
 	r.Attached(hca.Server, true)
 	r.Attached(hca.InsideHost, true)
 	for _, up := range []bool{true, false} {
 		r.Attached(hca.InsideHost, up)
-		for range 2 { // the second is taken once the first was looked at
-			r.ticks[hca.Server] <- time.Time{}
-		}
+		r.clock.Advance(time.Second)
+		looked()
 		if got := r.Server().Port(); got.Up != up {
 			t.Errorf("the server's link is up: %v, and not %v", got.Up, up)
 		}
@@ -249,11 +242,7 @@ func TestNobodyWaitsForTheOther(t *testing.T) {
 		}()
 	}
 	for range 2 {
-		select {
-		case <-ended:
-		case <-time.After(20 * time.Second):
-			t.Fatal("one waits for ever")
-		}
+		await.Within(t, ended, "the end of one")
 	}
 }
 

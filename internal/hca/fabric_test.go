@@ -40,7 +40,7 @@ func (d *driver) tick(seconds float64) {
 	n.watch()
 }
 
-// comes has a datagram come from the switch.
+// comes has a frame or a datagram come by the cable.
 func (d *driver) comes(b []byte) {
 	d.f.nic.mu.Lock()
 	defer d.f.nic.mu.Unlock()
@@ -149,7 +149,7 @@ func TestAnotherVersion(t *testing.T) {
 	}
 	d.comes([]byte("noise"))
 	d.wantNews(0)
-	if got := l.nic.port.Errors; got != 5 {
+	if got := l.nic.port.Counts.Errors; got != 5 {
 		t.Errorf("%d errors", got)
 	}
 	for version, want := range map[string]int{"number=1\n": 1, "number=8\n": 1, "another version": 2} {
@@ -709,7 +709,7 @@ func TestCountersOfTheFabric(t *testing.T) {
 	q.ask(opSend, 0, onFabric(0x1234, 5, peerLID, nil), d.segment(d.m.page(), 8))
 	d.ends(2)
 	counted := func() [4]uint64 {
-		b := d.register(0x5008, false, append([]byte{0, 1, 0, 0x20}, make([]byte, 252)...))[8:]
+		b := d.counterGroup(0x20)
 		return [4]uint64{uint64(be.Uint16(b)), uint64(b[3]), uint64(be.Uint16(b[10:])),
 			be.Uint64(d.ask(message(0x770, 16), 512)[64:])}
 	}
@@ -820,7 +820,7 @@ func TestClearingCountersOfNoPort(t *testing.T) {
 		}
 	}
 	d.look(func(s *state) {
-		if d.lab.nic.port.Errors != 7 || s.Vport.SentRDMA[0].Frames != 5 {
+		if d.lab.nic.port.Counts.Errors != 7 || s.Vport.SentRDMA[0].Frames != 5 {
 			t.Error("the counters of the port are cleared")
 		}
 	})
@@ -915,16 +915,7 @@ func TestSavingAFabricPort(t *testing.T) {
 	d.tick(0.5) // it asks, and would again a second later
 	d.left()
 	d.active()
-	d.f.Quiesce()
-	b, err := d.f.Save()
-	if err != nil {
-		t.Fatal(err)
-	}
-	other := newLab(t).driver(t, 0)
-	other.f.Quiesce()
-	if err := other.f.Load(b); err != nil {
-		t.Fatal(err)
-	}
+	other := d.moves(newLab(t))
 	other.f.Resume()
 	other.tick(0)
 	if got := other.left(); len(got) != 1 || got[0].Command != infiniband.Connect {

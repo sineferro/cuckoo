@@ -5,8 +5,8 @@ package main
 import (
 	"testing"
 
-	"github.com/sineferro/cuckoo/internal/program"
-	"github.com/sineferro/cuckoo/internal/reference"
+	"github.com/sineferro/libhootl/cli/program"
+	"github.com/sineferro/libhootl/testing/reference"
 )
 
 func TestReference(t *testing.T) {
@@ -15,6 +15,6 @@ func TestReference(t *testing.T) {
 		t.Fatal(err)
 	}
 	for file, text := range pages {
-		reference.Is(t, file, text)
+		reference.Matches(t, file, text)
 	}
 }

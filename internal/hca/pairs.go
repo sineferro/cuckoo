@@ -171,7 +171,7 @@ func (f *Function) createPair(in, out []byte) status {
 		return s
 	}
 	q.Buffers.Pages, q.Requests.Pages = pages, pages
-	if q.Number, s = number(&f.state, f.state.Pairs, 1<<logPairs, q); s != ok {
+	if q.Number, s = add(&f.state, f.state.Pairs, pairNumbers, q); s != ok {
 		return s
 	}
 	switch q.Kind {
@@ -182,6 +182,23 @@ func (f *Function) createPair(in, out []byte) status {
 	}
 	be.PutUint32(out[8:], q.Number)
 	return ok
+}
+
+// pages counts them once, as both rings have the same.
+func (q *pair) pages() int { return len(q.Buffers.Pages) }
+
+func (q *pair) sound() bool {
+	for _, x := range []struct {
+		r    *ring
+		none bool
+	}{{&q.Requests, q.NoRequests}, {&q.Buffers, q.NoBuffers}} {
+		if !x.none && !x.r.sound(q.Context, pairContextSize) || x.r.LogSize > logWorkSize {
+			return false
+		}
+	}
+	works := q.State == pairReceives || q.State == pairSends
+	return len(q.Context) == pairContextSize && q.Link.Sound() && q.State <= pairFailed && q.Requests.LogStride == logBlock &&
+		(!works || q.Link.MTU >= 128)
 }
 
 func (f *Function) destroyPair(in, _ []byte) status {
