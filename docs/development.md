@@ -23,7 +23,7 @@ tree: `layers_test.go`, `docs_test.go`, `make_test.go`, `release_test.go`, and `
 
 `make help` lists them. The ones to know:
 
-- `make check` runs all that needs no container and no virtual machine: `make build lint cross spdx syntax test race test-pib
+- `make check` runs all that needs no container and no virtual machine: `make build lint cross syntax test race test-pib
   test-modes dist`. It needs a C compiler, and python3 for `make syntax`, which reads the scripts and runs none.
 - `make test` and `make race` keep Go's cached results. `COUNT=1` runs all again, and `PKG=./internal/hca` one package.
 - `make test-pib` tests what of the driver needs no kernel, and needs a C compiler. `make test-modes` holds the modes of the files
@@ -63,12 +63,14 @@ fails where a page is not what the code gives.
 | [listed-device-api.json](reference/listed-device-api.json) | `internal/control` |
 | [pib-cli.md](reference/pib-cli.md), [pib-exit-codes.md](reference/pib-exit-codes.md) | `cmd/cuckoo-pib` |
 | [guest-cards-file.md](reference/guest-cards-file.md) | `internal/guest` |
+| [driver-commands.md](reference/driver-commands.md) | `internal/hca` |
+| [firmware-registers.md](reference/firmware-registers.md) | `internal/registers` |
 
 `make pib-changes` writes the driver's `changes.patch`.
 
 ## CI and releases
 
-Every push gets `check.yml`: `make lint spdx syntax`, and `scripts/test-image-names.sh`. Every pull request and every push to
+Every push gets `check.yml`: `make lint syntax`, and `scripts/test-image-names.sh`. Every pull request and every push to
 `main` gets that and these, and on a pull request the job `full suite` passes only when all do:
 
 - `unit.yml`: `make build test test-pib test-modes`

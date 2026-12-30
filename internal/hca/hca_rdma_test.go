@@ -296,18 +296,8 @@ func snapshotOfPairs(t *testing.T, begun bool) {
 	under := len(d.f.state.Pairs[a.number].Link.Queue)
 	d.f.quiet = true
 	d.f.nic.mu.Unlock()
-	state, err := d.f.Save()
-	if err != nil {
-		t.Fatal(err)
-	}
 	next := newLab(t)
-	other := next.driver(t, 0)
-	other.m, other.done, other.cq, other.events = d.m, d.done, d.cq, d.events
-	other.f.Attach(d.m)
-	other.f.Quiesce()
-	if err := other.f.Load(state); err != nil {
-		t.Fatal(err)
-	}
+	other := d.moves(next)
 	other.f.Resume()
 	other.wantEnds(end{a.number, 0, completeSend, 4096, 0, 0}, end{a.number, 1, completeSend, 4096, 0, 0},
 		end{b.number, 0, completeReceive, 4096, 0, 0})
@@ -412,9 +402,7 @@ func TestLostAndFailedOnPurpose(t *testing.T) {
 	l.nic.FailSends(1)
 	a.ask(opSend, 0, d.segment(at, 4))
 	h := transport.Header{Opcode: 0x11, Pair: a.number, PSN: 100, Partition: everyone, Syndrome: 0x1f}
-	l.nic.mu.Lock()
-	l.nic.arrive(wrap(peerIP, ownIP, h, nil))
-	l.nic.mu.Unlock()
+	d.comes(wrap(peerIP, ownIP, h, nil))
 	d.wantEnds(end{first.number, 0, completeSend, 0, 0, 0}, end{a.number, 0, completeSend, 4, 0, 0},
 		end{a.number, 1, failedSend, 0, 0, byte(transport.LocalOperation)})
 }

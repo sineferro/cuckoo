@@ -10,13 +10,14 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sineferro/libhootl/pcie/vfiouser"
+
 	"github.com/sineferro/cuckoo/internal/cardfile"
 	"github.com/sineferro/cuckoo/internal/flash"
+	"github.com/sineferro/cuckoo/internal/gateway"
 	"github.com/sineferro/cuckoo/internal/hca"
-	"github.com/sineferro/cuckoo/internal/pci"
 	"github.com/sineferro/cuckoo/internal/pcitext"
 	"github.com/sineferro/cuckoo/internal/state"
-	"github.com/sineferro/cuckoo/internal/vfiouser"
 )
 
 // The functions of a card with two virtual ones and a computer of its own.
@@ -90,7 +91,7 @@ func TestFunctionsOfTheComputer(t *testing.T) {
 		t.Errorf("%+v", places)
 	}
 	for _, n := range []int{atPort, atServer} {
-		if r.get(n, config, 0) != bluefield || r.get(n, config, sriov) != 0 || r.get(n, config, pci.Vendor) == 0 {
+		if r.get(n, config, 0) != bluefield || r.get(n, config, sriov) != 0 || r.get(n, config, vendor) == 0 {
 			t.Errorf("function %d is none like the server's, but for virtual ones", n)
 		}
 	}
@@ -170,7 +171,7 @@ func TestNothingIsSentWhileTheModeChanges(t *testing.T) {
 		r.joined.crossing = func() {
 			crossed = true
 			for _, n := range []int{ofServer, ofVirtual} {
-				if did := r.adapters[n].did; !slices.Equal(did, []string{"quiesce"}) {
+				if did := slices.Compact(r.adapters[n].did); !slices.Equal(did, []string{"quiesce"}) {
 					t.Errorf("%s: function %d did %v before", name, n, did)
 				}
 			}
@@ -362,7 +363,7 @@ func TestSnapshotsOfBothMachines(t *testing.T) {
 		}
 		return b
 	}
-	r.put(atPort, config, pci.Vendor+0xc, 77) // a tool has the semaphore there
+	r.put(atPort, config, vendor+0xc, 77) // a tool has the semaphore there
 	server, port, inner := save(ofServer), save(atPort), save(atServer)
 	r.setDirect(true)
 	r.PowerCycle()
@@ -371,7 +372,7 @@ func TestSnapshotsOfBothMachines(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.wantDirect("the computer is loaded", true, true)
-	if r.get(atPort, config, pci.Vendor+0xc) != 77 || r.get(atServer, config, pci.Vendor+0xc) != 0 {
+	if r.get(atPort, config, vendor+0xc) != 77 || r.get(atServer, config, vendor+0xc) != 0 {
 		t.Error("the gateway is not the function's own")
 	}
 	if err := r.Functions()[ofServer].Load(server); err != nil {
@@ -381,19 +382,19 @@ func TestSnapshotsOfBothMachines(t *testing.T) {
 	if !r.joined.loaded {
 		t.Error("the mode of a snapshot is taken for a change of the cable's end")
 	}
-	if r.PowerCycle(); r.joined.loaded || r.get(atPort, config, pci.Vendor+0xc) != 0 {
+	if r.PowerCycle(); r.joined.loaded || r.get(atPort, config, vendor+0xc) != 0 {
 		t.Error("a loss of power is a snapshot, or a tool has the semaphore after it")
 	}
 	for name, c := range map[string]struct {
 		function int
 		of       saved
 	}{
-		"without what all share": {ofServer, saved{Bus: &savedBus{}}},
+		"without what all share": {ofServer, saved{Gateway: &gateway.State{}}},
 		"without its bus":        {atPort, saved{Side: hca.InsidePort}},
-		"with what is not its":   {atPort, saved{Side: hca.InsidePort, Bus: &savedBus{}, Shared: &shared{}}},
+		"with what is not its":   {atPort, saved{Side: hca.InsidePort, Gateway: &gateway.State{}, Shared: &shared{}}},
 	} {
 		c.of.Card = r.name()
-		b, err := state.Encode(stateVersion, c.of)
+		b, err := state.Encode(c.of)
 		if err != nil {
 			t.Fatal(err)
 		}

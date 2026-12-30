@@ -125,6 +125,7 @@ var mistakes = []struct{ old, new, want string }{
 	{"key: EC", "key: RV", "/vpd/fields/1/key: RV is made here"},
 	{"    - {key: PN",
 		strings.Repeat("    - {key: V1, value: "+strings.Repeat("x", 255)+"}\n", 65) + "    - {key: PN", "/vpd: too much"},
+	{"    - {key: PN", strings.Repeat("    - {key: V1, value: x}\n", 4096) + "    - {key: PN", "/vpd: too much"},
 	{"  serialNumber: SIM0000003\n", "", "/unit/serialNumber: not in the file, and no --serial-number is given"},
 	{"serialNumber: SIM0000003", "serialNumber: SIM\u00e9", "/unit/serialNumber: wants"},
 	{"pciSerialNumber: 02:", "pciSerialNumber: ", "/unit/pciSerialNumber: "},

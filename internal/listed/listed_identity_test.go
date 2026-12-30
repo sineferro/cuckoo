@@ -8,9 +8,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sineferro/libhootl/pcie/vfiouser"
+
 	"github.com/sineferro/cuckoo/internal/pcitext"
 	"github.com/sineferro/cuckoo/internal/state"
-	"github.com/sineferro/cuckoo/internal/vfiouser"
 )
 
 const usualSerial, otherSerial, otherPart = "SIM0000003", "SIM0000009", "SIM-OTHER"

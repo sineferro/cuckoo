@@ -18,7 +18,7 @@ func TestSegment(t *testing.T) {
 			t.Errorf("%#x: %#x, not %#x", at, got, want)
 		}
 	}
-	l.now.Store(int64(5 * time.Second))
+	l.pass(uint64(5 * time.Second))
 	if got := d.word(healthCounter); got != 50 {
 		t.Errorf("health counter %d", got)
 	}

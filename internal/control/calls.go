@@ -6,17 +6,17 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
-	"net/http"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/sineferro/libhootl/api/operator"
+	"github.com/sineferro/libhootl/clock/duration"
+	"github.com/sineferro/libhootl/pcie/configspace"
 
 	"github.com/sineferro/cuckoo/internal/cardfile"
 	"github.com/sineferro/cuckoo/internal/device"
 	"github.com/sineferro/cuckoo/internal/hca"
-	"github.com/sineferro/cuckoo/internal/pci"
 	"github.com/sineferro/cuckoo/internal/pcitext"
 	"github.com/sineferro/cuckoo/internal/rshim"
 )
@@ -123,7 +123,7 @@ type (
 		Skip  int `json:"skip,omitempty" minimum:"0" doc:"How many arrive before those. Without it, 0."`
 	}
 	delayBody struct {
-		Delay string `json:"delay" minLength:"1" doc:"How much later, as 50us, 20ms or 1s, which is the most. 0s ends it."`
+		Delay duration.Duration `json:"delay" doc:"How much later, as 50us, 20ms or 1s, which is the most. 0s ends it."`
 	}
 	countBody struct {
 		Count int `json:"count" minimum:"0" doc:"How many. 0 ends it."`
@@ -158,7 +158,7 @@ type (
 		Skip  int `json:"skip" doc:"How many arrive before those."`
 	}
 	delayFault struct {
-		Delay string `json:"delay" doc:"How much later than they would frames arrive."`
+		Delay duration.Duration `json:"delay" doc:"How much later than they would frames arrive."`
 	}
 	countFault struct {
 		Count int `json:"count" doc:"How many are still to come."`
@@ -186,7 +186,7 @@ type pcieError string
 
 // Schema implements [huma.SchemaProvider].
 func (pcieError) Schema(huma.Registry) *huma.Schema {
-	correctable, uncorrectable := pci.Errors()
+	correctable, uncorrectable := configspace.Errors()
 	return oneOf(slices.Concat(correctable, uncorrectable))
 }
 
@@ -294,12 +294,9 @@ func calls(c *device.Card, n *hca.NIC, atPort func(func(*hca.NIC)), beside *rshi
 				"their way: what is more is lost. What is no length of time, or not of 0s to 1s, is refused with `bad-body`.",
 			example: `{"delay": "20ms"}`,
 			do: takes(func(b delayBody) error {
-				by, err := time.ParseDuration(b.Delay)
-				if err == nil {
-					atPort(func(port *hca.NIC) { err = port.DelayFrames(by) })
-				}
-				if err != nil {
-					return refused(badBody, "delay: expected a length of time from 0s to 1s, such as 20ms")
+				var err error
+				if atPort(func(port *hca.NIC) { err = port.DelayFrames(b.Delay.Duration) }); err != nil {
+					return refused(operator.BadBody, "delay: expected a length of time from 0s to 1s, such as 20ms")
 				}
 				return nil
 			})},
@@ -351,14 +348,15 @@ func identify(act func(partNumber string, unit cardfile.Unit) error) doer {
 	return takes(func(b identityBody) error {
 		unit := cardfile.Unit{SerialNumber: b.SerialNumber}
 		if b.MAC != "" && unit.MAC.Set(b.MAC) != nil {
-			return refused(badBody, "mac: expected six bytes in small letters, such as 02:00:00:00:71:01, and not all zeros")
+			return refused(operator.BadBody,
+				"mac: expected six bytes in small letters, such as 02:00:00:00:71:01, and not all zeros")
 		}
 		for _, g := range []struct {
 			member, text string
 			to           *cardfile.GUID
 		}{{"guid", b.GUID, &unit.GUID}, {"nodeGuid", b.NodeGUID, &unit.NodeGUID}} {
 			if g.text != "" && g.to.Set(g.text) != nil {
-				return refused(badBody, g.member+": expected eight bytes in small letters, such as "+
+				return refused(operator.BadBody, g.member+": expected eight bytes in small letters, such as "+
 					"02:00:00:03:00:00:71:01, and not all zeros")
 			}
 		}
@@ -368,7 +366,7 @@ func identify(act func(partNumber string, unit cardfile.Unit) error) doer {
 		case errors.Is(err, pcitext.ErrAttached):
 			return refused(attached, err.Error()+": take it out first")
 		default:
-			return refused(badBody, strings.ReplaceAll(err.Error(), "\n", "; "))
+			return refused(operator.BadBody, strings.ReplaceAll(err.Error(), "\n", "; "))
 		}
 	})
 }
@@ -415,7 +413,7 @@ func statusOf(is device.Status, at hca.Port, broken hca.Faults) status {
 		s.Faults.LoseFrames = &lossFault{broken.LoseFrames, broken.LoseAfter}
 	}
 	if broken.Delay > 0 {
-		s.Faults.DelayFrames = &delayFault{strings.Replace(broken.Delay.String(), "\u00b5", "u", 1)}
+		s.Faults.DelayFrames = &delayFault{duration.Of(broken.Delay)}
 	}
 	if broken.FailSends > 0 {
 		s.Faults.FailSends = &countFault{broken.FailSends}
@@ -424,11 +422,6 @@ func statusOf(is device.Status, at hca.Port, broken hca.Faults) status {
 		s.Faults.LoseCommands = &countFault{broken.LoseCommands}
 	}
 	return s
-}
-
-func handler(c *device.Card, n *hca.NIC, atPort func(func(*hca.NIC)), beside *rshim.Device, log *slog.Logger) http.Handler {
-	h, _ := newAPI(info(), groups, append(calls(c, n, atPort, beside), orderCalls(beside)...), acts(log))
-	return h
 }
 
 // acts has the log tell of each act that was done.

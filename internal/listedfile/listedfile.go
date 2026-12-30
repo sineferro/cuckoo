@@ -13,10 +13,10 @@ import (
 	"slices"
 	"strconv"
 
+	"github.com/sineferro/libhootl/cli/yamlfile"
 	"go.yaml.in/yaml/v3"
 
 	"github.com/sineferro/cuckoo/internal/pcitext"
-	"github.com/sineferro/cuckoo/internal/yamlfile"
 )
 
 const apiVersion = "cuckoo/v0"
@@ -100,7 +100,7 @@ type Unit struct {
 	PCISerialNumber guid `yaml:"pciSerialNumber"`
 }
 
-// The names are for the reference, which reads this file.
+// What a listed device has as cards do.
 type (
 	id       = pcitext.ID
 	revision = pcitext.Revision
@@ -225,7 +225,7 @@ func (f *File) check() (errs pcitext.Mistakes) {
 			at := fmt.Sprintf("/vpd/fields/%d", i)
 			errs.Field(at, v.Key, v.Value)
 			need(v.Key != "SN" && v.Key != "RV", "%s/key: %s is made here: the serial number is /unit/serialNumber", at, v.Key)
-			total += len(v.Value)
+			total += pcitext.FieldHead + len(v.Value)
 		}
 		errs.Fields("/vpd", total)
 	}

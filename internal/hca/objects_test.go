@@ -32,6 +32,8 @@ func TestTooManyObjects(t *testing.T) {
 	cq := d.another(0, 0, d.m.page())
 	eq := d.queueCommand(0x301, d.m.page())
 	rqt := with(message(0x916, pageList+4), workContext+24, 1)
+	shared := d.queueCommand(0x90c, d.m.page())
+	shared[workContext+48+33], shared[workContext+48+35] = 5, logRing
 	for _, c := range []struct {
 		what         string
 		in           []byte
@@ -47,6 +49,8 @@ func TestTooManyObjects(t *testing.T) {
 		{"tables of receive queues", rqt, 0x918, 0, 1024},
 		{"domains", message(0x800, 16), 0x801, 1, 4096},
 		{"sets of counters", message(0x771, 16), 0x772, 0, 255},
+		{"pages of doorbells", message(0x802, 16), 0x803, 0, endUAR - firstUAR},
+		{"shared queues", shared, 0x90e, 0, 1024},
 	} {
 		var last uint32
 		d.look(func(*state) {
@@ -64,6 +68,18 @@ func TestTooManyObjects(t *testing.T) {
 			t.Errorf("%s: number 0", c.what)
 		}
 	}
+}
+
+func TestTooManyKeys(t *testing.T) {
+	d := newLab(t).driver(t, 0)
+	d.look(func(s *state) {
+		for n := range uint32(1<<logKeys - 1) {
+			s.Keys[endUAR+n] = &key{}
+		}
+	})
+	in := message(0x200, pageList)
+	d.must(in)
+	d.wants(in, noResources)
 }
 
 func TestTooManyInGroups(t *testing.T) {
@@ -233,12 +249,7 @@ func TestLongCompletions(t *testing.T) {
 	const entries = 1 << logRing
 	for i := range entries + 1 {
 		if i == entries/2 {
-			d.f.Quiesce()
-			b, err := d.f.Save()
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := d.f.Load(b); err != nil {
+			if err := d.f.Load(d.saved()); err != nil {
 				t.Fatal(err)
 			}
 			d.f.Resume()

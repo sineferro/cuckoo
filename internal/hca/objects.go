@@ -3,7 +3,6 @@
 package hca
 
 import (
-	"maps"
 	"slices"
 
 	"github.com/sineferro/cuckoo/internal/bits"
@@ -16,19 +15,19 @@ type state struct {
 	Interface uint16   // the revision of the command interface's meaning
 	Pages     []uint64 // given by the machine, and used for nothing
 	Next      uint32   // number of an object
-	Simple    map[uint32]byte
-	Counters  map[uint32]*counters
-	EQs       map[uint32]*eventQueue
-	CQs       map[uint32]*completionQueue
-	SQs, RQs  map[uint32]*workQueue
-	Keys      map[uint32]*key
-	Pairs     map[uint32]*pair
+	Simple    table[byte]
+	Counters  table[*counters]
+	EQs       table[*eventQueue]
+	CQs       table[*completionQueue]
+	SQs, RQs  table[*workQueue]
+	Keys      table[*key]
+	Pairs     table[*pair]
 	Special   [2]uint32 // the pairs for datagrams of management, which others know as 0 and 1
-	Shared    map[uint32]*sharedQueue
-	Addresses map[uint32]address
+	Shared    table[*sharedQueue]
+	Addresses table[address]
 	Groups    map[roce.Address][]uint32 // pairs that listen to one
-	TIRs      map[uint32][]byte         // as the driver has written them
-	RQTs      map[uint32][]uint32
+	TIRs      table[receiver]
+	RQTs      table[[]uint32]
 	Steering  steering.Tables
 	Held      [][]byte // frames that came while the function was still
 	Vport     vport
@@ -41,13 +40,16 @@ type state struct {
 func (s *state) reset() {
 	kept := s.Vport
 	kept.reset()
-	*s = state{
-		Simple: map[uint32]byte{}, Counters: map[uint32]*counters{},
-		EQs: map[uint32]*eventQueue{}, CQs: map[uint32]*completionQueue{},
-		SQs: map[uint32]*workQueue{}, RQs: map[uint32]*workQueue{}, Keys: map[uint32]*key{}, TIRs: map[uint32][]byte{},
-		Pairs: map[uint32]*pair{}, Shared: map[uint32]*sharedQueue{}, Addresses: map[uint32]address{},
-		Groups: map[roce.Address][]uint32{},
-		RQTs:   map[uint32][]uint32{}, Vport: kept, PortSaid: saysDown,
+	*s = state{Groups: map[roce.Address][]uint32{}, Vport: kept, PortSaid: saysDown}
+	for _, t := range s.tables() {
+		t.empty()
+	}
+}
+
+// tables are all that a driver can fill. One that is not here has no room for its first object.
+func (s *state) tables() []anyTable {
+	return []anyTable{
+		&s.Simple, &s.Counters, &s.EQs, &s.CQs, &s.SQs, &s.RQs, &s.Keys, &s.Pairs, &s.Shared, &s.Addresses, &s.TIRs, &s.RQTs,
 	}
 }
 
@@ -78,67 +80,6 @@ const (
 	completeSize = 1 << logComplete
 	logBlock     = 6 // of a send queue's units
 )
-
-// number puts a new object into the map of its kind, by a number that is free, and gives that.
-func number[T any](s *state, m map[uint32]T, most int, v T) (uint32, status) {
-	if len(m) >= most || s.crowded(v) {
-		return 0, noResources
-	}
-	for {
-		if s.Next++; s.Next < endUAR || s.Next >= 1<<20 { // the lowest are for pages of the BAR
-			s.Next = endUAR
-		}
-		// Requests to send are rung for by a number only, whatever the kind of queue.
-		if _, taken := m[s.Next]; !taken && s.SQs[s.Next] == nil && s.Pairs[s.Next] == nil {
-			m[s.Next] = v
-			return s.Next, ok
-		}
-	}
-}
-
-// low puts a new object into the map of its kind, by the lowest number of a range that is free there, and gives that.
-func low[T any](m map[uint32]T, from, to uint32, v T) (uint32, status) {
-	for i := from; i < to; i++ {
-		if _, taken := m[i]; !taken {
-			m[i] = v
-			return i, ok
-		}
-	}
-	return 0, noResources
-}
-
-// pagesOf counts the pages of a queue. What is none has no pages, and both rings of a pair have the same.
-func pagesOf(object any) int {
-	switch q := object.(type) {
-	case *eventQueue:
-		return len(q.Ring.Pages)
-	case *completionQueue:
-		return len(q.Ring.Pages)
-	case *workQueue:
-		return len(q.Ring.Pages)
-	case *sharedQueue:
-		return len(q.Ring.Pages)
-	case *pair:
-		return len(q.Buffers.Pages)
-	}
-	return 0
-}
-
-func pagesIn[T any](m map[uint32]T) (n int) {
-	for _, q := range m {
-		n += pagesOf(q)
-	}
-	return n
-}
-
-// crowded tells if a new object has pages, and too many beside those of the queues that there are.
-func (s *state) crowded(object any) bool {
-	n := pagesOf(object)
-	return n > 0 && n+pagesIn(s.EQs)+pagesIn(s.CQs)+pagesIn(s.SQs)+pagesIn(s.RQs)+pagesIn(s.Shared)+pagesIn(s.Pairs) > maxPages
-}
-
-// inOrder gives the numbers of objects for when their order can be seen. That of a map is another each time.
-func inOrder[T any](m map[uint32]T) []uint32 { return slices.Sorted(maps.Keys(m)) }
 
 // ring is a queue in the machine's memory.
 type ring struct {
@@ -190,6 +131,12 @@ type eventQueue struct {
 	Context  []byte
 }
 
+func (q *eventQueue) pages() int { return len(q.Ring.Pages) }
+
+func (q *eventQueue) sound() bool {
+	return q.Ring.sound(q.Context, contextSize) && q.Ring.LogStride == 6
+}
+
 // Fields of the contexts of event and completion queues, which are alike there.
 var (
 	queueOffset  = bits.Field{At: 84, Size: 6}
@@ -219,10 +166,7 @@ func (f *Function) createEQ(in, out []byte) status {
 	for i := range q.Events {
 		q.Events[i] = be.Uint64(in[eventMask+8*i:])
 	}
-	if f.state.crowded(q) {
-		return noResources
-	}
-	n, s := low(f.state.EQs, 1, 1<<logEQs, q)
+	n, s := add(&f.state, f.state.EQs, eventQueues, q)
 	be.PutUint32(out[8:], n)
 	return s
 }
@@ -318,6 +262,12 @@ type completionQueue struct {
 	Context   []byte
 }
 
+func (q *completionQueue) pages() int { return len(q.Ring.Pages) }
+
+func (q *completionQueue) sound() bool {
+	return q.Ring.sound(q.Context, contextSize) && uint64(q.Ring.LogStride) == logComplete+cqEntry.Get(q.Context)
+}
+
 func (f *Function) createCQ(in, out []byte) status {
 	const longest = 1
 	c := in[queueContext:][:contextSize]
@@ -332,7 +282,7 @@ func (f *Function) createCQ(in, out []byte) status {
 	if f.state.EQs[q.EQ] == nil {
 		return badResource
 	}
-	n, s := number(&f.state, f.state.CQs, 2<<logQueues, q)
+	n, s := add(&f.state, f.state.CQs, completionQueues, q)
 	be.PutUint32(out[8:], n)
 	return s
 }
@@ -483,6 +433,12 @@ type workQueue struct {
 	Context  []byte
 }
 
+func (q *workQueue) pages() int { return len(q.Ring.Pages) }
+
+func (q *workQueue) sound() bool {
+	return q.Ring.sound(q.Context, workContextSize) && q.Ring.LogSize <= logWorkSize
+}
+
 // The states of a work queue.
 const (
 	stateReset = 0
@@ -512,7 +468,7 @@ var (
 	workLogSize  = bits.Field{At: 283, Size: 5}.In(workRing)
 )
 
-func (f *Function) createWork(in, out []byte, queues map[uint32]*workQueue, kind, minStride, most uint64) status {
+func (f *Function) createWork(in, out []byte, queues table[*workQueue], kind, minStride, most uint64) status {
 	c := in[workContext:][:workContextSize]
 	if workType.Get(c) != kind || workLogSize.Get(c) > logWorkSize || workStride.Get(c) < minStride || workStride.Get(c) > most {
 		return badParameter
@@ -528,7 +484,7 @@ func (f *Function) createWork(in, out []byte, queues map[uint32]*workQueue, kind
 	if f.state.CQs[q.CQ] == nil {
 		return badResource
 	}
-	n, s := number(&f.state, queues, 1<<logQueues, q)
+	n, s := add(&f.state, queues, queuesOfAKind, q)
 	be.PutUint32(out[8:], n)
 	return s
 }
@@ -608,11 +564,3 @@ const (
 )
 
 func numberIn(in []byte) uint32 { return be.Uint32(in[8:]) & indexMask }
-
-func destroy[T any](m map[uint32]T, n uint32) status {
-	if _, there := m[n]; !there {
-		return badIndex
-	}
-	delete(m, n)
-	return ok
-}

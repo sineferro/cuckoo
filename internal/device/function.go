@@ -7,22 +7,22 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/sineferro/libhootl/pcie/vfiouser"
+
 	"github.com/sineferro/cuckoo/internal/flash"
 	"github.com/sineferro/cuckoo/internal/gateway"
 	"github.com/sineferro/cuckoo/internal/hca"
-	"github.com/sineferro/cuckoo/internal/pci"
 	"github.com/sineferro/cuckoo/internal/registers"
 	"github.com/sineferro/cuckoo/internal/state"
-	"github.com/sineferro/cuckoo/internal/vfiouser"
 )
 
 // Function is one of the card's functions, as a machine attaches it.
 type Function struct {
+	*vfiouser.Function
 	card     *Card
 	side     *side
 	number   int // on its side, where the physical one is 0
 	hca      hca.HCA
-	space    *pci.Space
 	attached bool // written with run held too
 
 	// Held while the adapter is told to stop or to go on, and while the function is saved or loaded. It is never taken with the
@@ -31,72 +31,36 @@ type Function struct {
 	stopped bool // the machine stands still, as for a snapshot, whatever happens to the card meanwhile
 }
 
+var _ vfiouser.Migrator = (*Function)(nil)
+
 func (f *Function) physical() bool { return f.number == 0 }
 
-// Regions implements [vfiouser.Device].
-func (f *Function) Regions() (r [vfiouser.RegionCount]uint64) {
-	r[0], r[vfiouser.RegionConfig] = virtualBAR, pci.Size
-	if f.physical() {
-		r[0] = physicalBAR
-	}
-	return r
+// ReadBAR implements [vfiouser.Device].
+func (f *Function) ReadBAR(_ int, offset uint64, p []byte) { f.hca.Read(offset, p) }
+
+// WriteBAR implements [vfiouser.Device].
+func (f *Function) WriteBAR(_ int, offset uint64, p []byte) { f.hca.Write(offset, p) }
+
+// OnMaster implements [vfiouser.Device].
+func (f *Function) OnMaster(may bool) { f.hca.Master(may) }
+
+// ofGateway is the way of a machine to its side's gateway, in the configuration space of the physical function.
+type ofGateway struct {
+	card *Card
+	side *side
 }
 
-// Vectors implements [vfiouser.Device].
-func (f *Function) Vectors() uint32 { return vectors }
-
-// The gateway's registers, which stand in the configuration space of the physical function.
-const (
-	gatewayStart = pci.Vendor + 4
-	gatewayEnd   = pci.Vendor + pci.VendorSize
-)
-
-// Read implements [vfiouser.Device].
-func (f *Function) Read(region uint32, offset uint64, p []byte) {
-	c := f.card
-	if f.side.off.Load() {
-		for i := range p {
-			p[i] = 0xff
-		}
-		return
-	}
-	if region != vfiouser.RegionConfig {
-		f.hca.Read(offset, p)
-		return
-	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	f.space.Read(offset, p)
-	from, to := max(int(offset), gatewayStart), min(int(offset)+len(p), gatewayEnd)
-	if f.physical() && from < to {
-		f.side.gateway.Read(from-pci.Vendor, p[from-int(offset):to-int(offset)])
-	}
+func (g ofGateway) Read(offset int, p []byte) {
+	g.card.mu.Lock()
+	defer g.card.mu.Unlock()
+	g.side.gateway.Read(offset, p)
 }
 
-// Write implements [vfiouser.Device].
-func (f *Function) Write(region uint32, offset uint64, p []byte) {
-	c := f.card
-	switch {
-	case f.side.off.Load():
-	case region != vfiouser.RegionConfig:
-		f.hca.Write(offset, p)
-	case f.physical() && offset >= gatewayStart && offset < gatewayEnd:
-		c.mu.Lock()
-		defer c.mu.Unlock()
-		f.side.gateway.Write(int(offset)-pci.Vendor, p[:min(len(p), gatewayEnd-int(offset))])
-	default:
-		c.mu.Lock()
-		reset := f.space.Write(offset, p)
-		f.hca.Master(f.space.Master())
-		c.mu.Unlock()
-		if reset {
-			f.reset(false)
-		}
-	}
+func (g ofGateway) Write(offset int, p []byte) {
+	g.card.mu.Lock()
+	defer g.card.mu.Unlock()
+	g.side.gateway.Write(offset, p)
 }
-
-// Reset implements [vfiouser.Device]: it is that of the machine, or of the bus.
-func (f *Function) Reset() { f.reset(true) }
 
 // leads tells if the firmware starts with the function's machine. It is the server's, and where that has not got the card the
 // computer's, by its function at the port. It is called with the card locked.
@@ -110,14 +74,10 @@ func (f *Function) leads() bool {
 	return false
 }
 
-// reset is that of the function alone, or of the bus. After the latter the firmware starts anew if a tool has asked it to.
-func (f *Function) reset(bus bool) {
+// OnReset implements [vfiouser.Device]. After a reset of the bus the firmware starts anew if a tool has asked it to.
+func (f *Function) OnReset(bus bool) {
 	c := f.card
 	c.mu.Lock()
-	if f.side.off.Load() {
-		c.mu.Unlock()
-		return
-	}
 	starts := bus && c.registers.Armed && f.leads()
 	if starts {
 		c.restart()
@@ -125,16 +85,13 @@ func (f *Function) reset(bus bool) {
 	if f.physical() {
 		f.side.gateway.State = gateway.State{}
 	}
-	before := f.space
-	f.space = c.space(f)
-	f.space.KeepErrors(before)
 	c.mu.Unlock()
 	if starts {
 		f.side.change()
 	}
 	f.run.Lock()
 	defer f.run.Unlock()
-	f.resetAdapter(f.hca.Reset)
+	f.startAdapter(f.hca.Reset) // which stands still over the reset
 }
 
 // change is the card's, for functions that go on afterwards.
@@ -149,33 +106,34 @@ func (s *side) change() {
 
 // resetAdapter is called with run held. How the adapter is reset is its Reset or its Start.
 func (f *Function) resetAdapter(how func(hca.Boot)) {
+	f.hca.Quiesce()
+	f.startAdapter(how)
+	f.resume()
+}
+
+func (f *Function) startAdapter(how func(hca.Boot)) {
 	f.card.mu.Lock()
 	boot := hca.Boot{Firmware: f.card.registers.Firmware().Version, InfiniBand: f.card.registers.InfiniBand()}
 	f.card.mu.Unlock()
-	f.hca.Quiesce()
 	how(boot)
-	f.card.mu.Lock()
-	f.hca.Master(f.space.Master()) // as the machine may have written it meanwhile
-	f.card.mu.Unlock()
-	f.resume()
 }
 
 // resume has the adapter go on, unless there is a reason that it should not. It is called with run held.
 func (f *Function) resume() {
-	if !f.side.off.Load() && !f.stopped {
+	if !f.Off() && !f.stopped {
 		f.hca.Resume()
 	}
 }
 
-// Attach implements [vfiouser.Device]. The card has its power from the machine that has its physical function, so it starts
+// OnAttach implements [vfiouser.Device]. The card has its power from the machine that has its physical function, so it starts
 // with it. What the card's own computer has of it goes on over a start of the server, and has its power from its own machine.
-func (f *Function) Attach(h *vfiouser.Host) {
+func (f *Function) OnAttach(h *vfiouser.Host) {
 	f.run.Lock()
 	f.setAttached(true) // before the adapter reaches a machine, as the card may be another one until then
 	f.run.Unlock()
 	f.hca.Attach(h)
 	if !f.physical() {
-		f.reset(true)
+		f.join()
 		return
 	}
 	f.card.mu.Lock()
@@ -184,12 +142,25 @@ func (f *Function) Attach(h *vfiouser.Host) {
 	f.card.power(f.side.functions, firmware, none{})
 }
 
-// Detach implements [vfiouser.Device].
-func (f *Function) Detach() {
+// join has a virtual function be on the bus as its physical one is: it has no power and no link of its own.
+func (f *Function) join() {
+	f.run.Lock()
+	defer f.run.Unlock()
+	f.card.mu.Lock()
+	physical := f.side.functions[0]
+	f.SetLink(physical.Link())
+	if physical.Off() {
+		f.FallOff()
+	}
+	f.card.mu.Unlock()
+	f.resetAdapter(f.hca.Reset)
+}
+
+// OnDetach implements [vfiouser.Device].
+func (f *Function) OnDetach() {
 	f.run.Lock()
 	f.hca.Quiesce() // what the machine sent last is still on its way
 	f.hca.Detach()
-	f.stopped = false
 	f.setAttached(false)
 	f.run.Unlock()
 	if f.side.is != hca.Server {
@@ -206,7 +177,7 @@ func (f *Function) setAttached(attached bool) {
 	}
 }
 
-// Quiesce implements [vfiouser.Device].
+// Quiesce implements [vfiouser.Migrator].
 func (f *Function) Quiesce() {
 	f.run.Lock()
 	defer f.run.Unlock()
@@ -214,7 +185,7 @@ func (f *Function) Quiesce() {
 	f.hca.Quiesce()
 }
 
-// Resume implements [vfiouser.Device].
+// Resume implements [vfiouser.Migrator].
 func (f *Function) Resume() {
 	f.run.Lock()
 	defer f.run.Unlock()
@@ -222,24 +193,16 @@ func (f *Function) Resume() {
 	f.resume()
 }
 
-// stateVersion changes with the form of what is saved, to which TestSavedForm holds it, and with its meaning, which no test sees,
-// as where a capability moves in the configuration space.
-const stateVersion = 6
+// stateVersion changes with the form of what is saved, to which TestSavedForm holds it, and with its meaning, which no test sees.
+const stateVersion = 7
 
 type saved struct {
-	Card     string
-	Side     hca.Side
-	Function int
-	Space    [pci.Size]byte
-	HCA      []byte
-	Bus      *savedBus // by the physical function of each side
-	Shared   *shared   // by that of the server
-}
-
-type savedBus struct {
-	Gateway gateway.State
-	Off     bool
-	Link    bus
+	Card    string
+	Side    hca.Side
+	Number  int
+	HCA     []byte
+	Gateway *gateway.State // by the physical function of each side
+	Shared  *shared        // by that of the server
 }
 
 type shared struct {
@@ -258,10 +221,14 @@ func (c *Card) name() string {
 // shares tells if a snapshot of the function has what all sides share. One of the computer's leaves that as the server has it.
 func (f *Function) shares() bool { return f.physical() && f.side.is == hca.Server }
 
-// Save implements [vfiouser.Device].
+// Lock implements [vfiouser.Migrator], as Unlock does. With it the card stays the one that it is.
+func (f *Function) Lock() { f.run.Lock() }
+
+// Unlock implements [vfiouser.Migrator].
+func (f *Function) Unlock() { f.run.Unlock() }
+
+// Save implements [vfiouser.Migrator].
 func (f *Function) Save() ([]byte, error) {
-	f.run.Lock()
-	defer f.run.Unlock()
 	adapter, err := f.hca.Save()
 	if err != nil {
 		return nil, err
@@ -269,32 +236,30 @@ func (f *Function) Save() ([]byte, error) {
 	c := f.card
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	s := saved{Card: c.name(), Side: f.side.is, Function: f.number, Space: f.space.Bytes, HCA: adapter}
+	s := saved{Card: c.name(), Side: f.side.is, Number: f.number, HCA: adapter}
 	if f.physical() {
-		s.Bus = &savedBus{f.side.gateway.State, f.side.off.Load(), f.side.bus}
+		s.Gateway = &f.side.gateway.State
 	}
 	if f.shares() {
 		s.Shared = &shared{c.flash.Contents, c.registers.State}
 	}
-	return state.Encode(stateVersion, s)
+	return state.Encode(s)
 }
 
-// Load implements [vfiouser.Device]. What was saved takes the place of all that the card holds, its flash included.
+// Load implements [vfiouser.Migrator]. What was saved takes the place of all that the card holds, its flash included.
 func (f *Function) Load(b []byte) error {
 	var s saved
-	if err := state.Decode(b, stateVersion, &s); err != nil {
+	if err := state.Decode(b, &s); err != nil {
 		return err
 	}
-	f.run.Lock() // with which the card stays the one that it is
-	defer f.run.Unlock()
 	if name := f.card.name(); s.Card != name {
 		return fmt.Errorf("%w: it is of %q, and this is %q", state.Err, s.Card, name)
 	}
-	if s.Function != f.number || s.Side != f.side.is {
+	if s.Number != f.number || s.Side != f.side.is {
 		return fmt.Errorf("%w: it is of function %d of side %d, and this is function %d of side %d",
-			state.Err, s.Function, s.Side, f.number, f.side.is)
+			state.Err, s.Number, s.Side, f.number, f.side.is)
 	}
-	if f.physical() != (s.Bus != nil) || f.shares() != (s.Shared != nil) {
+	if f.physical() != (s.Gateway != nil) || f.shares() != (s.Shared != nil) {
 		return fmt.Errorf("%w: it is damaged", state.Err)
 	}
 	if err := f.hca.Check(s.HCA); err != nil {
@@ -320,20 +285,20 @@ func (f *Function) load(s *saved) error {
 		}
 		c.registers.State = h.Registers
 	}
-	if b := s.Bus; b != nil {
-		f.side.gateway.State, f.side.bus = b.Gateway, b.Link
-		f.side.off.Store(b.Off)
+	if s.Gateway != nil {
+		f.side.gateway.State = *s.Gateway
 	}
-	f.space = c.space(f) // with the masks that go with the settings
-	f.space.Bytes = s.Space
-	f.hca.Master(f.space.Master())
+	c.describe() // as the settings are now, before the space that goes with them
 	return nil
 }
 
-// StateSize implements [vfiouser.Device]. All but the images is small.
+// StateVersion implements [vfiouser.Migrator].
+func (*Function) StateVersion() uint32 { return stateVersion }
+
+// StateSize implements [vfiouser.Migrator]. All but the images is small.
 func (f *Function) StateSize() uint64 {
-	const space = 16 << 10 // and the rest that is small
-	others := space + int(f.hca.StateSize())
+	const small = 12 << 10 // what is neither the adapter nor an image
+	others := small + int(f.hca.StateSize())
 	if !f.shares() {
 		return uint64(others)
 	}

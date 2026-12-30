@@ -35,9 +35,7 @@ func TestFramesAtAPortThatIsDown(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			l, d, queues := joined(t)
 			both := func() {
-				l.nic.mu.Lock()
-				l.nic.arrive(frame(cardMAC+2, 9, 99))
-				l.nic.mu.Unlock()
+				d[0].comes(frame(cardMAC+2, 9, 99))
 				d[1].submit(queues[1], d[1].request(frame(9, cardMAC+1, 77)))
 				d[1].settle()
 			}
@@ -90,7 +88,7 @@ func TestShortCountersDoNotGoRound(t *testing.T) {
 	d := l.driver(t, 0).open()
 	l.nic.AddErrors(1<<16 + 1)
 	l.cable.dropped = 1<<16 + 2
-	d.look(func(*state) { l.nic.port.Downs = 1<<8 + 3 })
+	d.look(func(*state) { l.nic.port.Counts.Downs = 1<<8 + 3 })
 	b := d.counterGroup(0x20)
 	if be.Uint16(b) != 0xffff || b[3] != 0xff || be.Uint16(b[4:]) != 0xffff || be.Uint16(b[10:]) != 0xffff {
 		t.Errorf("% x", b[:12])
@@ -124,8 +122,8 @@ func TestUnsentOfAPortThatChangesItsKind(t *testing.T) {
 	want(3)
 }
 
-// What the port has counted goes on over resets, of the function and of the firmware, until the power goes. What somebody has
-// broken outlasts that too.
+// What the port has counted goes on over resets, of the function and of the firmware, until the power goes. What the
+// driver has chosen for it ends with the physical function's reset, and what somebody has broken outlasts all of them.
 func TestThePortCountsAnewWithThePower(t *testing.T) {
 	l := newLab(t)
 	d, vf := l.driver(t, 0).open(), l.driver(t, 1)
@@ -150,31 +148,38 @@ func TestThePortCountsAnewWithThePower(t *testing.T) {
 	}
 	d.look(func(*state) {
 		l.cable.dropped, l.fabric.dropped = 3, 4
-		p := &l.nic.port
-		p.Received, p.Sizes, p.Lost, p.TooLong, p.Unfinished = traffic{{1, 60}}, [10]uint64{1}, 1, 1, 1
+		c := &l.nic.port.Counts
+		c.Received, c.Sizes, c.Lost, c.TooLong, c.Unfinished = traffic{{1, 60}}, [10]uint64{1}, 1, 1, 1
 	})
 	before, unsent := counted()
-	if before.Sent == (traffic{}) || before.Errors != 1 || before.Downs != 1 || unsent != 1+3+4 {
+	if c := before.Counts; c.Sent == (traffic{}) || c.Errors != 1 || c.Downs != 1 || unsent != 1+3+4 {
 		t.Fatalf("%+v, and %d have not left", before, unsent)
 	}
-	for name, reset := range map[string]func(){
-		"a reset":                         func() { d.f.Reset(firmware) },
-		"the start of a virtual function": func() { vf.f.Start(firmware) },
-		"a restart of the firmware": func() {
+	driver := chosen{Disabled: true, MTU: 1522}
+	for name, c := range map[string]struct {
+		reset func()
+		want  chosen
+	}{
+		"a reset":                         {func() { d.f.Reset(firmware) }, chosen{MTU: maxMTU}},
+		"the start of a virtual function": {func() { vf.f.Start(firmware) }, driver},
+		"a restart of the firmware": {func() {
 			d.put(queueLow, interfaceRestart<<interfaceShift)
 			d.settle()
-		},
+		}, chosen{MTU: maxMTU}},
 	} {
-		reset()
+		d.look(func(*state) { l.nic.port.Chosen = driver })
+		c.reset()
+		before.Chosen = c.want
 		if after, n := counted(); n != unsent || !reflect.DeepEqual(after, before) {
 			t.Errorf("after %s the port has %+v, not %+v", name, after, before)
 		}
 	}
 	d.f.Start(firmware)
 	after, n := counted()
-	after.Excused = 0
+	after.Counts.Excused = 0
 	want := port{
-		MTU: maxMTU, Broken: true, LoseAfter: 4, LoseFrames: 5, Delay: uint64(time.Millisecond),
+		Chosen: chosen{MTU: maxMTU},
+		Cable:  cableFaults{Broken: true, LoseAfter: 4, LoseFrames: 5, Delay: uint64(time.Millisecond)},
 	}
 	if n != 0 || !reflect.DeepEqual(after, want) || l.nic.Faults() != broken {
 		t.Errorf("with new power the port has %+v, not %+v, and %d have not left", after, want, n)
@@ -254,19 +259,10 @@ func TestDroppedFramesAfterASnapshot(t *testing.T) {
 	d.lab.fabric.dropped = 5
 	d.agent(mad(classPerformance, methodSet, 0x12, 0, 0, 1, 0xff, 0xff))
 	d.lab.fabric.dropped = 8
-	d.f.Quiesce()
-	b, err := d.f.Save()
-	if err != nil {
-		t.Fatal(err)
-	}
 	for _, already := range []uint64{0, 100} {
 		l := newLab(t)
 		l.fabric.dropped = already
-		other := l.driver(t, 0)
-		other.f.Quiesce()
-		if err := other.f.Load(b); err != nil {
-			t.Fatal(err)
-		}
+		d.moves(l)
 		l.fabric.dropped++
 		if got := l.nic.unsent(); got != 4 {
 			t.Errorf("%d frames, not 4", got)
@@ -334,33 +330,29 @@ func TestPortRegisters(t *testing.T) {
 	if b := d.register(0x5003, false, make([]byte, 16)); be.Uint16(b[4:]) != 9022 || be.Uint16(b[12:]) != 1522 {
 		t.Errorf("MTU %x", b)
 	}
-	l.nic.mu.Lock()
-	l.nic.arrive(frame(cardMAC, 2, 1518))
-	l.nic.arrive(frame(cardMAC, 2, 1519))
-	l.nic.mu.Unlock()
+	d.comes(frame(cardMAC, 2, 1518))
+	d.comes(frame(cardMAC, 2, 1519))
 	l.nic.AddErrors(7)
 	d.submit(d.sender(), d.request(frame(0xffffffffffff, 2, 60)))
 	d.settle()
-	b := d.register(0x5008, false, append([]byte{0, 1, 0, 0}, make([]byte, 252)...))
+	b := d.counterGroup(0)
 	for at, want := range map[int]uint64{0: 1, 1: 1, 2: 7, 4: 64, 5: 1518 + 4, 7: 1, 12: 1} {
-		if got := be.Uint64(b[8+8*at:]); got != want {
+		if got := be.Uint64(b[8*at:]); got != want {
 			t.Errorf("counter %d is %d, not %d", at, got, want)
 		}
 	}
-	l.nic.mu.Lock()
 	for _, size := range []int{42, 60, 61, 123, 124, 1514} {
-		l.nic.arrive(frame(cardMAC, 2, size))
+		d.comes(frame(cardMAC, 2, size))
 	}
-	l.nic.mu.Unlock()
-	b = d.register(0x5008, false, append([]byte{0, 1, 0, 2}, make([]byte, 252)...))
+	b = d.counterGroup(2)
 	for at, want := range map[int]uint64{1: 1522 + 46 + 64 + 65 + 127 + 128 + 1518, 11: 2, 12: 2, 13: 1, 16: 1, 17: 1} {
-		if got := be.Uint64(b[8+8*at:]); got != want {
+		if got := be.Uint64(b[8*at:]); got != want {
 			t.Errorf("counter %d of sizes is %d, not %d", at, got, want)
 		}
 	}
 	l.cable.dropped = 3
-	if b := d.register(0x5008, false, append([]byte{0, 1, 0, 1}, make([]byte, 252)...)); be.Uint64(b[8+8*7:]) != 3 {
-		t.Errorf("%d frames have not left", be.Uint64(b[8+8*7:]))
+	if n := be.Uint64(d.counterGroup(1)[8*7:]); n != 3 {
+		t.Errorf("%d frames have not left", n)
 	}
 	in := message(0x805, 16+80)
 	d.wants(with(in, 8, 0x9061), badParameter) // is refused by what is behind it

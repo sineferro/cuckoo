@@ -12,7 +12,7 @@ PKG      ?= ./...
 # Empty where neither git nor the archive says it, which leaves the version to what Go knows.
 STAMP     = $(shell scripts/version.sh 2>/dev/null)
 
-.PHONY: build test race test-pib fuzz fmt lint cross spdx syntax reference check bin e2e dist packages test-packages \
+.PHONY: build test race test-pib fuzz fmt lint cross syntax reference check bin e2e dist packages test-packages \
 	test-pib-package test-image test-modes pib-changes clean help
 
 ## build: every package. make bin makes the programs
@@ -61,9 +61,7 @@ fuzz:
 	$(GO) test -run '^$$' -fuzz '^FuzzConnection$$' -fuzztime $(FUZZTIME) -fuzzminimizetime 20x ./internal/transport
 	$(GO) test -run '^$$' -fuzz '^FuzzUnwrap$$' -fuzztime $(FUZZTIME) ./internal/roce
 	$(GO) test -run '^$$' -fuzz '^FuzzFrames$$' -fuzztime $(FUZZTIME) ./internal/offload
-	$(GO) test -run '^$$' -fuzz '^FuzzServer$$' -fuzztime $(FUZZTIME) ./internal/vfiouser
 	$(GO) test -run '^$$' -fuzz '^FuzzGateway$$' -fuzztime $(FUZZTIME) ./internal/gateway
-	$(GO) test -run '^$$' -fuzz '^FuzzRead$$' -fuzztime $(FUZZTIME) ./internal/yamlfile
 	$(GO) test -run '^$$' -fuzz '^FuzzExecute$$' -fuzztime $(FUZZTIME) ./internal/registers
 	$(GO) test -run '^$$' -fuzz '^FuzzParse$$' -fuzztime $(FUZZTIME) ./internal/image
 
@@ -83,10 +81,6 @@ cross:
 		$(GO) build -o /dev/null ./cmd/cuckoo; $(GO) vet ./cmd/cuckoo ./internal/...; done
 	GOOS=linux GOARCH=arm64 $(GO) build ./...
 
-## spdx: every source file and script has its SPDX line, and the driver pib its own licence
-spdx:
-	scripts/check-spdx.sh
-
 ## syntax: the scripts for a shell and those of e2e can be read. It runs none
 syntax:
 	@set -e; for f in scripts/*.sh examples/ci/*.sh packaging/*/*.sh; do \
@@ -96,14 +90,14 @@ syntax:
 ## reference: docs/reference, of the code. The tests fail where it is not what this writes
 reference:
 	$(GO) test -count=1 -run '^TestReference$$' ./cmd/cuckoo ./cmd/cuckoo-pib ./internal/cardfile ./internal/control \
-		./internal/guest ./internal/listedfile -update
+		./internal/guest ./internal/hca ./internal/listedfile ./internal/registers -update
 
 ## check: the checks that need no container and no virtual machine. With COUNT=1 the tests run again, as they do in CI
-check: build lint cross spdx syntax test race test-pib test-modes dist
+check: build lint cross syntax test race test-pib test-modes dist
 
 ## bin: the card's program and what e2e needs, into bin
 bin:
-	$(GO) build -ldflags '-X github.com/sineferro/cuckoo/internal/program.stamped=$(STAMP)' -o bin/cuckoo ./cmd/cuckoo
+	$(GO) build -ldflags '-X main.stamped=$(STAMP)' -o bin/cuckoo ./cmd/cuckoo
 	$(GO) build -o bin/cuckoo-mkimage ./e2e/mkimage
 
 ## e2e: in virtual machines. QEMU, DISK and KEY name what e2e/README.md asks for

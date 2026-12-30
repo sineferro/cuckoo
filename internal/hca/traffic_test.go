@@ -295,11 +295,7 @@ func TestReceiveErrors(t *testing.T) {
 	d := newLab(t).driver(t, 0).open()
 	w := d.receiver()
 	d.steer(w, 0)
-	give := func(size int) {
-		d.f.nic.mu.Lock()
-		defer d.f.nic.mu.Unlock()
-		d.f.deliver(frame(cardMAC, 9, size))
-	}
+	give := func(size int) { d.look(func(*state) { d.f.deliver(frame(cardMAC, 9, size)) }) }
 	in := message(0x771, 16)
 	set := d.ask(in, 16)[11]
 	in = message(0x909, pageList) // the queue counts there from now on

@@ -15,13 +15,16 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/sineferro/libhootl/net/unixsocket"
+	"github.com/sineferro/libhootl/testing/isolate"
 )
 
 var quiet = slog.New(slog.DiscardHandler)
 
 func pair(t *testing.T) (*Wire, *Wire) {
 	t.Helper()
-	dir := t.TempDir()
+	dir := isolate.SocketDir(t)
 	open := func(local, remote string) *Wire {
 		w, err := Open(dir+"/"+local, dir+"/"+remote, quiet)
 		if err != nil {
@@ -74,7 +77,7 @@ func TestBothWays(t *testing.T) {
 
 // A word of the link that nobody takes is no frame that was lost. It never overtakes one, as it may tell what has been sent.
 func TestSignal(t *testing.T) {
-	dir := t.TempDir()
+	dir := isolate.SocketDir(t)
 	open := func(local, remote string) *Wire {
 		w, err := Open(dir+"/"+local, dir+"/"+remote, quiet)
 		if err != nil {
@@ -113,7 +116,7 @@ func TestSignal(t *testing.T) {
 // A switch takes its socket away while the port has no link, or leaves it behind where it is killed. It is not joined to the
 // card, and each time it is another socket.
 func TestASwitchThatGoesAndComes(t *testing.T) {
-	dir := t.TempDir()
+	dir := isolate.SocketDir(t)
 	w, err := Open(dir+"/card", dir+"/switch", quiet)
 	if err != nil {
 		t.Fatal(err)
@@ -285,7 +288,7 @@ func TestOneThatHasStopped(t *testing.T) {
 
 // The descriptor is another's as soon as it is closed, so a frame that waits for room has to have its end before that.
 func TestCloseWaitsForTheSender(t *testing.T) {
-	dir := t.TempDir()
+	dir := isolate.SocketDir(t)
 	far, err := net.ListenUnixgram("unixgram", &net.UnixAddr{Name: dir + "/far", Net: "unixgram"})
 	if err != nil {
 		t.Fatal(err)
@@ -322,7 +325,7 @@ func TestPlace(t *testing.T) {
 	if err := os.WriteFile(path, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Open(path, path+"2", quiet); err == nil || !strings.Contains(err.Error(), path+" is there, and is no socket") {
+	if _, err := Open(path, path+"2", quiet); !errors.Is(err, unixsocket.ErrNotSocket) || !strings.Contains(err.Error(), path) {
 		t.Error("a file in the place of a socket:", err)
 	}
 	w, err := Open(path+".a", path+".b", quiet)
@@ -336,8 +339,8 @@ func TestPlace(t *testing.T) {
 }
 
 func TestPathsThatAreTooLong(t *testing.T) {
-	most := len(syscall.RawSockaddrUnix{}.Path) - 1
-	dir := t.TempDir() + "/"
+	const most = unixsocket.MaxPath
+	dir := isolate.SocketDir(t) + "/"
 	long := dir + strings.Repeat("x", most-len(dir))
 	for _, c := range []struct {
 		local, remote string
@@ -347,9 +350,9 @@ func TestPathsThatAreTooLong(t *testing.T) {
 		if err == nil {
 			w.Close()
 		}
-		says := fmt.Sprintf("has %d characters, and a socket's may have %d", most+1, most)
+		says := fmt.Sprintf("has %d bytes, and may have %d", most+1, most)
 		if c.fits != (err == nil) || !c.fits && !strings.Contains(err.Error(), says) {
-			t.Errorf("%d and %d characters: %v", len(c.local), len(c.remote), err)
+			t.Errorf("%d and %d bytes: %v", len(c.local), len(c.remote), err)
 		}
 	}
 }
@@ -363,7 +366,7 @@ func TestTheLogHasTheOtherEnd(t *testing.T) {
 		}
 		return a
 	}}))
-	dir := t.TempDir()
+	dir := isolate.SocketDir(t)
 	w, err := Open(dir+"/near", dir+"/far", plain)
 	if err != nil {
 		t.Fatal(err)
@@ -409,70 +412,77 @@ func TestWarnsOfAShortQueue(t *testing.T) {
 }
 
 func TestBind(t *testing.T) {
-	bind := func(network, path string) (l io.Closer, remove func(), err error) {
-		remove, err = Bind(path, func() (err error) {
-			at := &net.UnixAddr{Name: path, Net: network}
-			if network == "unixgram" {
-				l, err = net.ListenUnixgram(network, at)
-				return err
-			}
-			c, err := net.ListenUnix(network, at)
-			if err == nil {
-				c.SetUnlinkOnClose(false)
-				l = c
-			}
-			return err
-		})
-		return l, remove, err
+	path := isolate.SocketDir(t) + "/socket"
+	open := func() (*Wire, error) { return Open(path, path+".peer", quiet) }
+	at := func() os.FileInfo {
+		info, err := os.Lstat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return info
 	}
 	for _, network := range []string{"unix", "unixgram"} {
-		t.Run(network, func(t *testing.T) {
-			path := t.TempDir() + "/socket"
-			killed, _, err := bind(network, path)
+		var holds interface {
+			io.Closer
+			syscall.Conn
+		}
+		var err error
+		if network == "unixgram" {
+			holds, err = net.ListenUnixgram(network, &net.UnixAddr{Name: path, Net: network})
+		} else {
+			var l *net.UnixListener
+			if l, err = net.ListenUnix(network, &net.UnixAddr{Name: path, Net: network}); err == nil {
+				l.SetUnlinkOnClose(false)
+				holds = l
+			}
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		before := at()
+		if _, err := open(); !errors.Is(err, unixsocket.ErrHeld) || !strings.Contains(err.Error(), path) {
+			t.Errorf("%s: a second one: %v", network, err)
+		}
+		if !os.SameFile(before, at()) {
+			t.Errorf("%s: a second one took the path", network)
+		}
+		if network == "unix" {
+			raw, err := holds.SyscallConn()
 			if err != nil {
 				t.Fatal(err)
 			}
-			if info, err := os.Lstat(path); err != nil || info.Mode().Perm() != 0o600 {
-				t.Error("others may use it", info, err)
+			if raw.Control(func(fd uintptr) { _, _, err = syscall.Accept(int(fd)) }); err != syscall.EAGAIN {
+				t.Error("a second one was a connection:", err)
 			}
-			killed.Close()
-			first, remove, err := bind(network, path)
-			if err != nil {
-				t.Fatal("in the place of one that was left:", err)
-			}
-			defer first.Close()
-			before, _ := os.Lstat(path)
-			for _, other := range []string{"unix", "unixgram"} {
-				if _, _, err := bind(other, path); !errors.Is(err, errInUse) || !strings.Contains(err.Error(), path) {
-					t.Errorf("a second one, %s: %v", other, err)
-				}
-			}
-			if after, err := os.Lstat(path); err != nil || !os.SameFile(before, after) {
-				t.Error("a second one took the path", err)
-			}
-			if l, ok := first.(*net.UnixListener); ok {
-				raw, err := l.SyscallConn()
-				if err != nil {
-					t.Fatal(err)
-				}
-				if raw.Control(func(fd uintptr) { _, _, err = syscall.Accept(int(fd)) }); err != syscall.EAGAIN {
-					t.Error("a second one was a connection:", err)
-				}
-			}
+		}
+		holds.Close() // as if it were killed: its file stays
+		w, err := open()
+		if err != nil {
+			t.Fatalf("%s: in the place of one that was left: %v", network, err)
+		}
+		if at().Mode().Perm() != 0o600 {
+			t.Error("others may use it", at())
+		}
+		w.Close()
+		if exists(path) {
+			t.Error("it left its own")
+		}
+	}
 
-			os.Remove(path)
-			others, removeOthers, err := bind(network, path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer others.Close()
-			if remove(); !exists(path) {
-				t.Error("it removed the socket of another")
-			}
-			if removeOthers(); exists(path) {
-				t.Error("it left its own")
-			}
-		})
+	first, err := open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Remove(path)
+	other, err := open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.Close(); !exists(path) {
+		t.Error("it removed the socket of another")
+	}
+	if other.Close(); exists(path) {
+		t.Error("it left its own")
 	}
 }
 
@@ -485,7 +495,7 @@ func exists(path string) bool {
 func TestAWireInUse(t *testing.T) {
 	a, b := pair(t)
 	defer b.Close()
-	if _, err := Open(a.remote.Name, b.remote.Name, quiet); !errors.Is(err, errInUse) {
+	if _, err := Open(a.remote.Name, b.remote.Name, quiet); !errors.Is(err, unixsocket.ErrHeld) {
 		t.Error(err)
 	}
 	if a.Send([]byte("on")); string(<-b.Frames()) != "on" {

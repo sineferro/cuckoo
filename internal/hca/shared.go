@@ -21,6 +21,12 @@ type sharedQueue struct {
 	Context      []byte
 }
 
+func (q *sharedQueue) pages() int { return len(q.Ring.Pages) }
+
+func (q *sharedQueue) sound() bool {
+	return q.Ring.sound(q.Context, sharedKinds[q.Extended].size) && q.Ring.LogStride >= minSharedStride
+}
+
 // The two kinds have the same things in different places.
 var sharedKinds = map[bool]sharedKind{
 	false: {
@@ -56,7 +62,7 @@ func createShared(extended bool) func(f *Function, in, out []byte) status {
 			Ring: r, Domain: uint32(x.domain.Get(c)), Doorbell: x.doorbell.Get(c), Limit: uint16(x.limit.Get(c)),
 			Extended: extended, Context: slices.Clone(c),
 		}
-		n, s := number(&f.state, f.state.Shared, 1<<logQueues, q)
+		n, s := add(&f.state, f.state.Shared, queuesOfAKind, q)
 		be.PutUint32(out[8:], n)
 		return s
 	}

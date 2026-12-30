@@ -4,8 +4,6 @@ package control
 
 import (
 	"fmt"
-	"log/slog"
-	"net/http"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -88,11 +86,6 @@ func listedStatusOf(is listed.Status) listedStatus {
 		Name: is.Name, Unit: listedUnit{is.Unit.SerialNumber, is.Unit.PCISerialNumber.String()}, Attached: is.Attached,
 		PCI: busOf(is.Link), Faults: listedFaults{is.OffBus, linkFaultOf(is.Degraded)},
 	}
-}
-
-func listedHandler(d *listed.Device, log *slog.Logger) http.Handler {
-	h, _ := newAPI(listedInfo(), listedGroups, listedCalls(d), acts(log))
-	return h
 }
 
 func listedInfo() huma.Info {

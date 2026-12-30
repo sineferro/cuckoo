@@ -28,8 +28,8 @@ description: Use when changing cuckoo's Go code, its tests, its generated refere
 - Whatever is saved for a snapshot: `version` in `internal/hca/state.go`, or `stateVersion` in `internal/device/function.go`.
 - What goes to an InfiniBand switch: `third_party/pib/WIRE.md` and `internal/infiniband/testdata/datagrams.txt`, which other
   programs have too. Say in the report what they have to change.
-- `internal/program`, `internal/yamlfile`, `internal/reference` and `internal/control/api.go`: their copies in other projects,
-  which `docs/design-decisions.md` names.
+- The command line, the reading of files, the clock, the configuration space and the vfio-user server: libhootl, which is a module
+  of its own.
 - A dependency: the list of its program in `scripts`, and the licence in `packaging/cuckoo-pib.yaml` if it is the guest's.
 - A parser: a fuzz target, and its line in the `Makefile`, with the name anchored as in the others. A test fails without it.
 - The `Dockerfile`, or `scripts/build-release.sh`, which it runs: `make test-image`, with docker or nerdctl.

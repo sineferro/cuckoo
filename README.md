@@ -1,5 +1,14 @@
 # cuckoo
 
+<img src="docs/cuckoo.svg" alt="" width="150" align="right">
+
+[![unit tests][tests badge]][tests] [![release][release badge]][releases]
+
+[tests badge]: https://github.com/sineferro/cuckoo/actions/workflows/unit.yml/badge.svg?branch=main
+[tests]: https://github.com/sineferro/cuckoo/actions/workflows/unit.yml?query=branch%3Amain
+[release badge]: https://img.shields.io/github/v/release/sineferro/cuckoo
+[releases]: https://github.com/sineferro/cuckoo/releases
+
 Cuckoo simulates PCI Express cards for virtual machines. It is a program that runs beside QEMU and gives a virtual machine a card,
 over vfio-user. The computer that runs QEMU needs no driver, no kernel module and no root for it, and faults can be simulated on
 demand.
@@ -71,7 +80,8 @@ cuckoo-pib options --cards FILE                    in the guest: print the optio
   [the card file's keys](docs/reference/card-file.md), [the operator API](docs/reference/operator-api.json),
   [the keys of a listed device's file](docs/reference/listed-device-file.md),
   [a listed device's API](docs/reference/listed-device-api.json),
-  [glossary](docs/reference/glossary.md).
+  [the driver's commands](docs/reference/driver-commands.md),
+  [the firmware's registers](docs/reference/firmware-registers.md), [glossary](docs/reference/glossary.md).
 - References for the guest: [commands](docs/reference/pib-cli.md), [exit codes](docs/reference/pib-exit-codes.md),
   [the cards' file](docs/reference/guest-cards-file.md).
 - Contributing: [CONTRIBUTING.md](CONTRIBUTING.md), [how cuckoo is laid out and tested](docs/development.md),

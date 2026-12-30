@@ -22,7 +22,7 @@ for ARCH in amd64 arm64; do
   mkdir "$BUILT"
   # Without cgo, so that one build does for every distribution.
   CGO_ENABLED=0 GOOS=linux GOARCH=$ARCH "$go" build -trimpath -o "$BUILT/cuckoo-pib" \
-    -ldflags "-X github.com/sineferro/cuckoo/internal/program.stamped=$version" ./cmd/cuckoo-pib
+    -ldflags "-X main.stamped=$version" ./cmd/cuckoo-pib
   scripts/check-release-binary.sh "$BUILT/cuckoo-pib" "$version"
   {
     printf '==== The driver pib: LICENSE\n\n%s\n\n' "$(< third_party/pib/LICENSE)"

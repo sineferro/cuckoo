@@ -65,6 +65,8 @@ func TestMistakes(t *testing.T) {
 		{"serialNumber: SIM0000001", "serialNumber: \"a\\nb\"", "/unit/serialNumber: wants"},
 		{"boardRevision: A1", "boardRevision: " + strings.Repeat("A", 256), "boardRevision"},
 		{"key: V0", "key: V", "/vpd/0/key"},
+		{"key: V0", "key: RV", "/vpd/0/key: RV is made here"},
+		{"  - {key: V0", strings.Repeat("  - {key: V1, value: x}\n", 4096) + "  - {key: V0", "/vpd: "},
 		{"  - {key: V0", strings.Repeat("  - {key: V1, value: "+strings.Repeat("x", 255)+"}\n", 65) + "  - {key: V0", "/vpd: "},
 		{`id: "15b3:1021"`, `id: "0000:1021"`, "/pci/id"},
 		{`id: "15b3:1021"`, `id: "15B3:1021"`, `line 12: /pci/id: "15B3:1021"`},

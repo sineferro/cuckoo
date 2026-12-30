@@ -116,9 +116,10 @@ the sockets of as many.
 
 ## What to know
 
-- **Power.** The card has power while a machine is attached to it. Unplugging it, ending QEMU or killing the server is a
-  loss of power; the next machine finds it cold-started. A reboot of the guest is a warm reset. New settings and firmware
-  are used after a cold start, or after a warm reset if a tool asked for that, which `mstconfig` and `mstflint` do.
+- **Power.** The card has power while a machine is attached to it. Whoever only connects to the socket, as a check whether it is
+  alive, is no machine, and is cut off after 2 s. Unplugging it, ending QEMU or killing the server is a loss of power; the next
+  machine finds it cold-started. A reboot of the guest is a warm reset. New settings and firmware are used after a cold start, or
+  after a warm reset if a tool asked for that, which `mstconfig` and `mstflint` do.
 - **The end of cuckoo under a machine that runs** is a loss of the card for its guest, which runs on: reads give all ones,
   writes are lost, and mlx5 says `PCI slot is unavailable`. An access that was on its way holds the whole guest up until QEMU
   gives it up, after 5 s. A new cuckoo at the same sockets does not bring the card back: take the device out of the machine
@@ -141,11 +142,12 @@ the sockets of as many.
   is longer. What a congested cable loses is sent again. If no later packet shows the loss, that takes 0.13 s with the usual
   timeout of 14. A program that chooses less waits 16 ms at least. With seven retries it gives up after 1.1 s, which is
   less than a snapshot of the other machine can take.
-- **Snapshots.** The card first finishes what it was asked, and frames that have arrived are saved with it. What others send
-  while the machine is away is lost, as with any cable that is pulled. The state that QEMU saves holds the flash with its
-  images. A machine that is loaded gets a server with the same card file and options, and a directory of its own, which is
-  overwritten. A card with another name, serial number, part number, MAC, GUID or node GUID refuses the state, so a card that
-  was given [another identity](control.md#swap-it) has to be given it again first. The faults in force are saved too, all but a
+- **Snapshots.** The card first finishes what it was asked. Where a slow cable would make that long, the rest is saved and sent
+  later. Frames that have arrived are saved too. A snapshot that fails leaves the card as it was, and the machine can go on. What
+  others send while the machine is away is lost, as with any cable that is pulled. The state that QEMU saves holds the flash with
+  its images. A machine that is loaded gets a server with the same card file and options, and a directory of its own, which is
+  overwritten. A card with another name, serial number, part number, MAC, GUID or node GUID refuses the state, so a card that was
+  given [another identity](control.md#swap-it) has to be given it again first. The faults in force are saved too, all but a
   failing flash, and take the place of those that were set at the new server.
 - **A burn through the configuration space is slow**: less than 10 KB each second. Test images are best small.
   [How to make one](bluefield.md#burn-another-firmware) is the same for a ConnectX-7, but with

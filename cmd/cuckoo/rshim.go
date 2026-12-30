@@ -4,10 +4,11 @@ package main
 
 import (
 	"log/slog"
-	"time"
+
+	"github.com/sineferro/libhootl/clock"
+	"github.com/sineferro/libhootl/net/unixsocket"
 
 	"github.com/sineferro/cuckoo/internal/cardfile"
-	"github.com/sineferro/cuckoo/internal/clock"
 	"github.com/sineferro/cuckoo/internal/console"
 	"github.com/sineferro/cuckoo/internal/device"
 	"github.com/sineferro/cuckoo/internal/rshim"
@@ -47,30 +48,32 @@ type beside struct {
 
 // open makes the function and the computer's end of it. The files of what is pushed are in a directory.
 func (w *way) open(card *device.Card, dir string, log *slog.Logger) (*beside, error) {
-	l, endOf, err := listen(w.Console)
+	l, err := unixsocket.Listen(w.Console)
 	if err != nil {
 		return nil, err
 	}
 	log = log.With("function", "rshim")
 	network, err := wire.Open(w.Net, w.NetPeer, log)
 	if err != nil {
-		endOf()
+		l.Close()
 		return nil, err
 	}
-	lines, endLines, err := listen(w.Log)
+	lines, err := unixsocket.Listen(w.Log)
 	if err != nil {
 		network.Close()
-		endOf()
+		l.Close()
 		return nil, err
 	}
 	line := console.New(l)
+	now := clock.Real()
 	d := rshim.New(rshim.Config{
 		PCI: card.Common(), Card: card.Shown, Dir: dir, Wire: network, Console: line,
-		First: clock.Date(), Clock: clock.New(250 * time.Millisecond), Log: log,
+		First: uint64(now.Now().UnixMilli()), // which no earlier start had
+		Clock: now, Log: log,
 	})
 	card.Join(d)
 	return &beside{d, []func() error{
 		func() error { return line.Serve(d.Type) },
 		func() error { return console.Lines(lines, d.Report) },
-	}, func() { endOf(); endLines(); d.Close(); network.Close() }}, nil
+	}, func() { l.Close(); lines.Close(); d.Close(); network.Close() }}, nil
 }

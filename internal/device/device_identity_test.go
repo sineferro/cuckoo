@@ -8,10 +8,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sineferro/libhootl/pcie/vfiouser"
+
 	"github.com/sineferro/cuckoo/internal/cardfile"
 	"github.com/sineferro/cuckoo/internal/pcitext"
 	"github.com/sineferro/cuckoo/internal/state"
-	"github.com/sineferro/cuckoo/internal/vfiouser"
 )
 
 const otherPart = "SIM-CX7-9X"

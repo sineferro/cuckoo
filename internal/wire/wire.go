@@ -15,6 +15,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"syscall"
+
+	"github.com/sineferro/libhootl/net/unixsocket"
 )
 
 // MaxFrame is longer than any frame of a port.
@@ -28,7 +30,7 @@ const (
 // Wire is one end.
 type Wire struct {
 	fd     int
-	remove func()                // of its socket
+	remove func() error          // of its socket
 	remote *syscall.SockaddrUnix // nil if it is joined for good
 	log    *slog.Logger
 	why    error // that nobody was there at the last look
@@ -50,18 +52,17 @@ type message struct {
 
 // Open makes an end at one path, whose other end is at another. That one need not be there yet.
 func Open(local, remote string, log *slog.Logger) (*Wire, error) {
-	if err := fits(remote); err != nil {
-		return nil, fmt.Errorf("the other end of the wire: %w", err)
+	if len(remote) > unixsocket.MaxPath { // which the kernel calls an invalid argument, at each look for the other end
+		return nil, fmt.Errorf("the other end of the wire: %s: %w: it has %d bytes, and may have %d",
+			remote, unixsocket.ErrPath, len(remote), unixsocket.MaxPath)
 	}
 	fd, err := syscall.Socket(syscall.AF_UNIX, syscall.SOCK_DGRAM|syscall.SOCK_CLOEXEC, 0)
 	if err != nil {
 		return nil, err
 	}
-	var remove func()
+	var remove func() error
 	if err = pace(fd); err == nil {
-		remove, err = Bind(local, func() error {
-			return os.NewSyscallError("bind "+local, syscall.Bind(fd, &syscall.SockaddrUnix{Name: local}))
-		})
+		remove, err = unixsocket.Bind(fd, local)
 	}
 	if err != nil {
 		syscall.Close(fd)
@@ -84,7 +85,7 @@ func Pair() (a, b *Wire, err error) {
 		syscall.Close(fds[1])
 		return nil, nil, err
 	}
-	a, b = start(fds[0], func() {}, nil, nil), start(fds[1], func() {}, nil, nil)
+	a, b = start(fds[0], unnamed, nil, nil), start(fds[1], unnamed, nil, nil)
 	a.working.Go(a.receive)
 	b.working.Go(b.receive)
 	return a, b, nil
@@ -124,14 +125,17 @@ func Dial(address string) (*Wire, error) {
 		syscall.Close(fd)
 		return nil, &net.OpError{Op: "dial", Net: "udp", Addr: to, Err: err}
 	}
-	w := start(fd, func() {}, nil, nil)
+	w := start(fd, unnamed, nil, nil)
 	w.working.Go(w.receive)
 	return w, nil
 }
 
+// unnamed is the remove of an end that has no file.
+func unnamed() error { return nil }
+
 // None is a port with no cable in it: nothing comes, and what is sent is dropped. It is never closed.
 func None() *Wire {
-	return start(-1, func() {}, &syscall.SockaddrUnix{}, slog.New(slog.DiscardHandler))
+	return start(-1, unnamed, &syscall.SockaddrUnix{}, slog.New(slog.DiscardHandler))
 }
 
 // queueFile has how many messages the kernel lets wait for a datagram socket that is made now. Linux alone has it.
@@ -150,7 +154,7 @@ func warn(log *slog.Logger, file string) {
 	}
 }
 
-func start(fd int, remove func(), remote *syscall.SockaddrUnix, log *slog.Logger) *Wire {
+func start(fd int, remove func() error, remote *syscall.SockaddrUnix, log *slog.Logger) *Wire {
 	w := &Wire{
 		fd: fd, remove: remove, remote: remote, log: log, why: errNew,
 		frames: make(chan []byte, depth), queue: make(chan message, depth), ready: make(chan struct{}, 1),
@@ -165,7 +169,7 @@ func (w *Wire) Close() {
 	close(w.ending)
 	_ = syscall.Shutdown(w.fd, syscall.SHUT_RDWR)
 	w.working.Wait()
-	w.remove()
+	_ = w.remove()
 	syscall.Close(w.fd)
 }
 

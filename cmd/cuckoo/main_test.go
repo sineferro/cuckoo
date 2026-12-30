@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -17,8 +18,11 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/sineferro/libhootl/cli/program"
+	"github.com/sineferro/libhootl/net/unixsocket"
+	"github.com/sineferro/libhootl/testing/isolate"
+
 	"github.com/sineferro/cuckoo/internal/flash"
-	"github.com/sineferro/cuckoo/internal/program"
 )
 
 const (
@@ -36,12 +40,12 @@ func run(t *testing.T, args string, stdout, stderr io.Writer) program.Code {
 }
 
 func TestServe(t *testing.T) {
-	dir := t.TempDir()
+	dir := isolate.SocketDir(t)
 	os.WriteFile(filepath.Join(dir, "file"), nil, 0o600)
 	os.WriteFile(filepath.Join(dir, "other"), []byte("apiVersion: cuckoo/v0\nkind: Gpu\n"), 0o600)
 	alone := " --socket " + dir + "/socket"
 	at := " --flash " + dir + "/state" + alone
-	const noAddress = "--listen wants the operator API's address: unix:/path"
+	const noAddress = "this API has no tokens, so its address is unix:/path"
 	for _, c := range []struct {
 		args   string
 		code   program.Code
@@ -60,14 +64,14 @@ func TestServe(t *testing.T) {
 		{"serve" + infiniBand + at + " --wire x --peer y", program.Usage, "--wire is for an Ethernet port"},
 		{"serve" + infiniBand + at + " --switch nowhere", program.Usage, "nowhere"},
 		{"serve" + ethernet + at + " --mac 00:00:00:00:00:00", program.Usage, "all zeros"},
-		{"serve" + ethernet + at + " --serial-number=", program.Usage, "--serial-number is given, and is empty"},
-		{"serve" + ethernet + at + " --listen=", program.Usage, "--listen is given, and is empty"},
-		{"serve" + ethernet + at + " --listen " + dir + "/api", program.Usage, noAddress + ", and not \"" + dir},
+		{"serve" + ethernet + at + " --serial-number=", program.Usage, "--serial-number is given and empty"},
+		{"serve" + ethernet + at + " --listen=", program.Usage, "--listen is given and empty"},
+		{"serve" + ethernet + at + " --listen " + dir + "/api", program.Usage, noAddress},
 		{"serve" + ethernet + at + " --listen 127.0.0.1:80", program.Usage, noAddress},
 		{"serve" + ethernet + at + " --listen tcp:/path", program.Usage, noAddress},
-		{"serve" + ethernet + at + " --listen unix:", program.Usage, noAddress},
-		{"serve" + ethernet + at + " --wire= --peer=", program.Usage, "--wire is given, and is empty"},
-		{"serve" + ethernet + at + " --switch=", program.Usage, "--switch is given, and is empty"},
+		{"serve" + ethernet + at + " --listen unix:", program.Usage, `the operator API: "unix:"`},
+		{"serve" + ethernet + at + " --wire= --peer=", program.Usage, "--peer is given and empty"},
+		{"serve" + ethernet + at + " --switch=", program.Usage, "--switch is given and empty"},
 		{"serve" + ethernet + at + " --wire x --peer ./x", program.Usage, "./x is the path of two sockets"},
 		{"serve" + ethernet + at + " --listen unix:" + dir + "/socket", program.Usage, "is the path of two sockets"},
 		{"serve" + ethernet + at + " --listen unix:" + dir + "/socket.vf8", program.Usage, "is the path of two sockets"},
@@ -121,7 +125,7 @@ func TestAFileThatIsNoCards(t *testing.T) {
 	}
 	for args, says := range map[string]string{
 		"serve --socket x --card /nowhere/card.yaml": "cuckoo serve: open /nowhere/card.yaml",
-		"serve --socket x --card=":                   "--card is given, and is empty",
+		"serve --socket x --card=":                   "--card is given and empty",
 		"serve --socket x":                           `required flag(s) "card", "flash" not set`,
 	} {
 		var stderr bytes.Buffer
@@ -134,7 +138,7 @@ func TestAFileThatIsNoCards(t *testing.T) {
 // A setting that was made in the card has the last word on what its port is.
 func TestPortBySetting(t *testing.T) {
 	const linkType, infiniBandPort = 1<<24 | 1<<16 | 18, 1 << 2
-	dir := t.TempDir()
+	dir := isolate.SocketDir(t)
 	f, err := flash.Open(dir + "/state")
 	if err != nil {
 		t.Fatal(err)
@@ -161,7 +165,7 @@ func TestPortBySetting(t *testing.T) {
 }
 
 func TestReady(t *testing.T) {
-	dir := t.TempDir()
+	dir := isolate.SocketDir(t)
 	socket := dir + "/socket"
 	ctx, stop := context.WithCancel(t.Context())
 	defer stop()
@@ -218,7 +222,7 @@ func TestReady(t *testing.T) {
 
 // The options of the unit win over the file, which is read once: it may be a pipe. The API is that of its kind.
 func TestReadyOfAListedDevice(t *testing.T) {
-	dir := t.TempDir()
+	dir := isolate.SocketDir(t)
 	text, err := os.ReadFile("../../examples/listed-gpu.yaml")
 	if err != nil {
 		t.Fatal(err)
@@ -259,7 +263,7 @@ func TestReadyOfAListedDevice(t *testing.T) {
 
 // What is not there is left out, and not empty.
 func TestReadyAlone(t *testing.T) {
-	dir := t.TempDir()
+	dir := isolate.SocketDir(t)
 	var stdout bytes.Buffer
 	run(t, "serve"+infiniBand+" --flash "+dir+"/state --socket "+dir+"/socket", &stdout, io.Discard)
 	var said map[string][]string
@@ -288,10 +292,10 @@ func TestReadyOfARelativePath(t *testing.T) {
 }
 
 func TestASocketInUse(t *testing.T) {
-	dir := t.TempDir()
+	dir := isolate.SocketDir(t)
 	path := filepath.Join(dir, "socket")
 	args := "serve" + ethernet + " --flash " + dir + "/state --peer " + dir + "/peer"
-	l, end, err := listen(path)
+	l, err := unixsocket.Listen(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -303,12 +307,19 @@ func TestASocketInUse(t *testing.T) {
 		var stderr bytes.Buffer
 		code := run(t, args+c, io.Discard, &stderr)
 		if code != program.Usage ||
-			!strings.Contains(stderr.String(), "another process has the socket "+path+": stop it, or give another path") {
+			!strings.Contains(stderr.String(), path+": "+unixsocket.ErrHeld.Error()) {
 			t.Errorf("%s: %d, %s", c, code, &stderr)
 		}
 		if _, err := os.Lstat(path); err != nil {
 			t.Fatal(c, err)
 		}
+	}
+	raw, err := l.SyscallConn()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if raw.Control(func(fd uintptr) { _, _, err = syscall.Accept(int(fd)) }); err != syscall.EAGAIN {
+		t.Error("one who asked was a connection:", err)
 	}
 
 	f, err := flash.Open(dir + "/state")
@@ -323,18 +334,20 @@ func TestASocketInUse(t *testing.T) {
 	f.Close()
 
 	os.Remove(path)
-	other, endOther, err := listen(path)
+	other, err := unixsocket.Listen(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer other.Close()
-	if end(); l.Close() == nil {
-		t.Error("it listens on")
+	if err := l.Close(); err != nil {
+		t.Error(err)
+	}
+	if _, err := l.Accept(); !errors.Is(err, net.ErrClosed) {
+		t.Error("it listens on:", err)
 	}
 	if _, err := os.Lstat(path); err != nil {
 		t.Error("it removed the socket of another:", err)
 	}
-	endOther()
+	other.Close()
 	if all, _ := filepath.Glob(filepath.Join(dir, "*")); !slices.Equal(all, []string{dir + "/state"}) {
 		t.Error("they left", all)
 	}

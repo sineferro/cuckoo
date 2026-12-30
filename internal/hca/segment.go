@@ -47,7 +47,7 @@ type health struct {
 }
 
 // timer is the adapter's own time in nanoseconds. It goes on where it was after loading.
-func (n *NIC) timer() uint64 { return n.base + uint64(n.Clock.Now()) }
+func (n *NIC) timer() uint64 { return n.base + uint64(n.Clock.Now().Sub(n.made)) }
 
 // beat is called with the front locked.
 func (n *NIC) beat() uint32 {

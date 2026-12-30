@@ -10,19 +10,29 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
+
+	"github.com/sineferro/libhootl/files/sealed/sealedtest"
+	"github.com/sineferro/libhootl/pcie/configspace"
+	"github.com/sineferro/libhootl/pcie/vfiouser"
+	"github.com/sineferro/libhootl/testing/await"
 
 	"github.com/sineferro/cuckoo/internal/cardfile"
 	"github.com/sineferro/cuckoo/internal/flash"
+	"github.com/sineferro/cuckoo/internal/gateway"
 	"github.com/sineferro/cuckoo/internal/image"
 	"github.com/sineferro/cuckoo/internal/image/imagetest"
-	"github.com/sineferro/cuckoo/internal/pci"
 	"github.com/sineferro/cuckoo/internal/pcitext"
 	"github.com/sineferro/cuckoo/internal/savedtest"
 	"github.com/sineferro/cuckoo/internal/state"
 )
 
-func TestSavedForm(t *testing.T) { savedtest.Is(t, stateVersion, saved{}, nil) }
+func TestSavedForm(t *testing.T) {
+	sealedtest.Gob[saved](t, "testdata/saved.txt", stateVersion, map[string]string{
+		"flash.Contents.Pending":  "an image is saved as its own bytes, whose form its version tells",
+		"flash.Contents.Running":  "the same",
+		"registers.Burn.Verified": "the same",
+	})
+}
 
 func TestFunctions(t *testing.T) {
 	r := start(t, t.TempDir()).attach()
@@ -36,7 +46,10 @@ func TestFunctions(t *testing.T) {
 		want     uint32
 	}{
 		{"identity", 0, 0, 0x102115b3}, {"a virtual one's", 1, 0, 0x101e15b3}, {"class", 0, 8, 0x02000000},
-		{"VFs", 0, sriov, 0x00020002}, {"none of a virtual one", 1, 0x180, 0}, {"no gateway of a virtual one", 1, pci.Vendor, 0},
+		{"VFs", 0, sriov, 0x00020002}, {"none of a virtual one", 1, 0x180, 0},
+		{"no gateway of a virtual one", 1, vendor, 0},
+		{"the vectors' table", 0, 0xa0, 0x2000}, {"a virtual one's", 1, 0xa0, 0x2000},
+		{"their pending bits", 0, 0xa4, 0x3000}, {"those of a virtual one", 1, 0xa4, 0x3000},
 	} {
 		if got := r.get(c.function, config, c.at); got != c.want {
 			t.Errorf("%s: %#x", c.name, got)
@@ -50,9 +63,9 @@ func TestFunctions(t *testing.T) {
 	if r.get(1, 0, 0x1fc) == 0 || r.get(0, 0, 0x1fc) != 0 {
 		t.Error("the adapters are not each function's own")
 	}
-	b := make([]byte, pci.Size)
-	if r.Functions()[0].Read(config, 0, b); b[pci.Vendor+8] == 0 || b[pci.Vendor+9] != 0 || b[pci.Vendor+pci.VendorSize] != 0 {
-		t.Error("the gateway in a read of everything", b[pci.Vendor:][:32])
+	b := make([]byte, configspace.Size)
+	if r.Functions()[0].Read(config, 0, b); b[vendor+8] == 0 || b[vendor+9] != 0 || b[vendor+gateway.Size] != 0 {
+		t.Error("the gateway in a read of everything", b[vendor:][:32])
 	}
 }
 
@@ -82,7 +95,7 @@ func TestResets(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			r := start(t, t.TempDir()).attach()
 			r.put(0, config, 4, 6)
-			r.put(0, config, pci.Vendor+0xc, 77)
+			r.put(0, config, vendor+0xc, 77)
 			r.put(0, 0, 0x14, 0x00700000)
 			if err := r.RaiseError("bad-tlp"); err != nil {
 				t.Fatal(err)
@@ -95,7 +108,7 @@ func TestResets(t *testing.T) {
 			if v := r.get(0, config, 4) & 0xffff; v != 0 {
 				t.Errorf("command %#x", v)
 			}
-			if v := r.get(0, config, pci.Vendor+0xc); v != 0 {
+			if v := r.get(0, config, vendor+0xc); v != 0 {
 				t.Error("the semaphore is still held")
 			}
 			if r.get(0, 0, 0x1fc) != 0 {
@@ -128,30 +141,30 @@ func TestSnapshot(t *testing.T) {
 	if err := errors.Join(r.flash.SetPending(img), r.SetLink(pcitext.Link{Speed: 4, Width: 8})); err != nil {
 		t.Fatal(err)
 	}
-	r.register(0x9062, 1, 0, 9, 0, 0)     // an update that has just locked its handle
-	r.put(0, config, pci.Vendor+0xc, 77)  // a tool has the semaphore,
-	r.put(0, config, pci.Vendor+0x14, 42) // and half a write
-	saved, err := r.Functions()[0].Save()
+	r.register(0x9062, 1, 0, 9, 0, 0) // an update that has just locked its handle
+	r.put(0, config, vendor+0xc, 77)  // a tool has the semaphore,
+	r.put(0, config, vendor+0x14, 42) // and half a write
+	saved, err := r.Functions()[0].Snapshot()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if size := r.Functions()[0].StateSize(); size < uint64(len(saved)) {
-		t.Errorf("%d bytes were announced, and %d came", size, len(saved))
+	if b, err := r.Functions()[0].Save(); err != nil || r.Functions()[0].StateSize() < uint64(len(b)) {
+		t.Errorf("%d bytes were announced, and %d came: %v", r.Functions()[0].StateSize(), len(b), err)
 	}
 
 	dir := t.TempDir()
 	o := start(t, dir).attach()
-	if err := o.Functions()[0].Load(saved); err != nil {
+	if err := o.Functions()[0].Restore(saved); err != nil {
 		t.Fatal(err)
 	}
-	again, err := o.Functions()[0].Save()
+	again, err := o.Functions()[0].Snapshot()
 	if err != nil || !bytes.Equal(saved, again) {
 		t.Error("another card came back", err)
 	}
 	if !o.adapters[0].master {
 		t.Error("the adapter may not reach the machine")
 	}
-	if o.get(0, config, sriov) != 0x00050005 || o.get(0, config, pci.Vendor+0xc) != 77 || o.get(0, 0, 0x1fc) == 0 ||
+	if o.get(0, config, sriov) != 0x00050005 || o.get(0, config, vendor+0xc) != 77 || o.get(0, 0, 0x1fc) == 0 ||
 		o.get(0, config, link)>>16&0x3ff != 4|8<<4 {
 		t.Error("another card is seen")
 	}
@@ -188,24 +201,12 @@ func TestStateThatDoesNotFit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	older := bytes.Clone(saved)
-	state.Seal(older, stateVersion-1)
-	flipped := func(at int) []byte {
-		b := bytes.Clone(saved)
-		b[at] ^= 1
-		return b
-	}
 	for name, c := range map[string]struct {
 		state []byte
 		want  string
 	}{
-		"nothing":            {nil, "it is damaged"},
-		"less than its head": {saved[:state.Head-1], "it is damaged"},
-		"cut short":          {saved[:len(saved)/2], "it is damaged"},
-		"another sum":        {flipped(0), "it is damaged"},
-		"a damaged version":  {flipped(state.Head - 1), "it is damaged"},
-		"a damaged end":      {flipped(len(saved) - 1), "it is damaged"},
-		"another version's":  {older, fmt.Sprintf("version %d of its form, not %d", stateVersion-1, stateVersion)},
+		"nothing":            {nil, "EOF"},
+		"cut short":          {saved[:len(saved)/2], "unexpected EOF"},
 		"another card's":     {theirs, fmt.Sprintf("it is of %q, and this is %q", other.name(), r.name())},
 		"another function's": {virtual, "it is of function 1 of side 0, and this is function 0 of side 0"},
 	} {
@@ -220,6 +221,19 @@ func TestStateThatDoesNotFit(t *testing.T) {
 	o.adapters[0].refuses = errors.New("damaged")
 	if err := o.Functions()[0].Load(saved); err == nil || len(o.flash.Settings) != 1 {
 		t.Errorf("%v, and the card has %d settings", err, len(o.flash.Settings))
+	}
+	o = start(t, t.TempDir(), func(c *cardfile.Card) { c.PCI.MaxLink.Speed = 3 }).attach()
+	if err := o.flash.Set(0x80, []byte{1, 2, 3, 4}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.SetLink(pcitext.Link{Speed: 4}); err != nil {
+		t.Fatal(err)
+	}
+	if saved, err = pf.Snapshot(); err != nil {
+		t.Fatal(err)
+	}
+	if err := o.Functions()[0].Restore(saved); err == nil || len(o.flash.Settings) != 1 {
+		t.Errorf("a link that is too fast: %v, and the card has %d settings", err, len(o.flash.Settings))
 	}
 }
 
@@ -259,15 +273,15 @@ func TestSnapshotWhileThePowerGoes(t *testing.T) {
 	var last []byte
 	save := func() {
 		t.Helper()
-		b, err := f.Save()
+		b, err := f.Snapshot()
 		if err != nil {
 			t.Fatal(err)
 		}
-		var s saved
-		if err := state.Decode(b, stateVersion, &s); err != nil {
+		o := start(t, t.TempDir()).attach()
+		if err := o.Functions()[1].Restore(b); err != nil {
 			t.Fatal(err)
 		}
-		whole(s.Space[command], s.HCA)
+		whole(byte(o.get(1, config, command)), o.adapters[1].word)
 		last = b
 	}
 	work := func() {
@@ -284,7 +298,7 @@ func TestSnapshotWhileThePowerGoes(t *testing.T) {
 	work()
 	save()
 	a.loading = between(r.PowerCycle)
-	if err := f.Load(last); err != nil {
+	if err := f.Restore(last); err != nil {
 		t.Fatal(err)
 	}
 	whole(byte(r.get(1, config, command)), a.word)
@@ -314,22 +328,42 @@ func TestBARWhileTheCardIsLocked(t *testing.T) {
 		r.put(1, 0, 0x14, 0x00700000)
 		r.get(1, 0, 0x1fc)
 	}()
-	select {
-	case <-done:
-	case <-time.After(10 * time.Second):
-		t.Error("it waits")
-	}
+	await.Within(t, done, "the driver's accesses")
 }
 
 func TestSnapshotOffTheBus(t *testing.T) {
 	r, o := start(t, t.TempDir()).attach(), start(t, t.TempDir()).attach()
 	r.FallOff()
-	saved, err := r.Functions()[0].Save()
+	saved, err := r.Functions()[0].Snapshot()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := o.Functions()[0].Load(saved); err != nil || !o.Status().OffBus || o.get(0, config, 0) != 1<<32-1 {
+	if err := o.Functions()[0].Restore(saved); err != nil || !o.Status().OffBus || o.get(0, config, 0) != 1<<32-1 {
 		t.Errorf("%v, the card that was loaded is on the bus: %+v", err, o.Status())
+	}
+}
+
+// A virtual function has the bus of its physical one: a new machine finds it off the bus, or with a slow link, as the card is.
+func TestVirtualFunctionJoinsTheBus(t *testing.T) {
+	r, o := start(t, t.TempDir()).attach(), start(t, t.TempDir()).attach()
+	if err := r.SetLink(pcitext.Link{Speed: 3}); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := r.Functions()[0].Snapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := o.Functions()[0].Restore(saved); err != nil {
+		t.Fatal(err)
+	}
+	virtual := o.Functions()[1]
+	if virtual.Attach(&vfiouser.Host{}); o.get(1, config, link)>>16&0xf != 3 {
+		t.Errorf("its link is %#x", o.get(1, config, link))
+	}
+	o.FallOff()
+	virtual.Detach()
+	if virtual.Attach(&vfiouser.Host{}); o.get(1, config, 0) != 1<<32-1 || o.get(1, 0, 0) != 1<<32-1 {
+		t.Error("it is on the bus, and the card is not")
 	}
 }
 
@@ -337,7 +371,7 @@ func TestSnapshotOffTheBus(t *testing.T) {
 func TestLoadWhileThePowerGoes(t *testing.T) {
 	r := start(t, t.TempDir()).attach()
 	virtual := r.Functions()[1]
-	saved, err := virtual.Save()
+	saved, err := virtual.Snapshot()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -354,7 +388,7 @@ func TestLoadWhileThePowerGoes(t *testing.T) {
 		}
 	}()
 	for range 100 {
-		if err := virtual.Load(saved); err != nil {
+		if err := virtual.Restore(saved); err != nil {
 			t.Error(err)
 		}
 	}
@@ -362,8 +396,7 @@ func TestLoadWhileThePowerGoes(t *testing.T) {
 	<-ended
 }
 
-// FuzzLoad has a state as it may be on a disk, and then one whose checksum fits whatever is in it. The latter need not be
-// refused, but the card is there afterwards.
+// FuzzLoad has a state that somebody made up. It need not be refused, but the card is there afterwards.
 func FuzzLoad(f *testing.F) {
 	r := start(f, f.TempDir()).attach()
 	r.setVFs(5)
@@ -376,18 +409,17 @@ func FuzzLoad(f *testing.F) {
 		f.Add(b[:len(b)/2])
 	}
 	f.Fuzz(func(t *testing.T, b []byte) {
-		if len(b) < state.Head {
-			b = make([]byte, state.Head)
-		}
 		for _, function := range r.Functions()[:2] {
 			_ = function.Load(b)
-			sealed := bytes.Clone(b)
-			state.Seal(sealed, stateVersion)
-			_ = function.Load(sealed)
 			if _, err := function.Save(); err != nil {
 				t.Fatal(err)
 			}
 		}
 		r.PowerCycle()
 	})
+}
+
+func TestSnapshotsThatAreRefused(t *testing.T) {
+	f := start(t, t.TempDir()).attach().Functions()[0]
+	savedtest.Refused(t, f.Function, f)
 }

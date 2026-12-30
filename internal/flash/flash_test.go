@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
-	"syscall"
 	"testing"
 
 	"github.com/sineferro/cuckoo/internal/image"
@@ -145,16 +144,6 @@ func TestErrorsNameThePlace(t *testing.T) {
 		if _, err := Open(dir); err == nil || !strings.Contains(err.Error(), fmt.Sprintf(c.want, dir)) {
 			t.Errorf("%s: %v", c.index, err)
 		}
-	}
-}
-
-// A file system may have no such locks, and nobody can stop another server then.
-func TestLockThatCannotBeHad(t *testing.T) {
-	d, err := os.Open(t.TempDir())
-	must(t, err)
-	d.Close()
-	if err := lock(d); !errors.Is(err, syscall.EBADF) || errors.Is(err, errInUse) || !strings.Contains(err.Error(), d.Name()) {
-		t.Error(err)
 	}
 }
 

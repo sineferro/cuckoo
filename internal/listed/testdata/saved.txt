@@ -1,7 +1,4 @@
-version 1
-listed.saved.Device string
-listed.saved.Off bool
-listed.saved.Slower pcitext.Link
-listed.saved.Space [4096]uint8
-pcitext.Link.Speed int
-pcitext.Link.Width int
+version 2
+encoded by gob
+. struct
+.Device string

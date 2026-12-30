@@ -8,13 +8,16 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/sineferro/libhootl/cli/program"
 	"github.com/spf13/cobra"
 
 	"github.com/sineferro/cuckoo/internal/guest"
-	"github.com/sineferro/cuckoo/internal/program"
 )
 
-func main() { os.Exit(program.Main(commands())) }
+// stamped is the version, set by the linker: go build -ldflags "-X main.stamped=..."
+var stamped string
+
+func main() { os.Exit(program.Main(commands(), stamped)) }
 
 func commands() *cobra.Command {
 	return program.New("cuckoo-pib", "Tell the kernel's module pib which InfiniBand cards to make",

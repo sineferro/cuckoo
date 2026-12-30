@@ -6,6 +6,7 @@ package registers
 
 import (
 	"encoding/binary"
+	"fmt"
 	"log/slog"
 	"maps"
 
@@ -117,26 +118,27 @@ func (r *Registers) Execute(opcode uint16, mailbox []byte) byte {
 }
 
 type register struct {
-	size   int // the least that its fields take
+	name   string // that mstflint has for it
+	size   int    // the least that its fields take
 	access func(r *Registers, set bool, b []byte) Status
 }
 
 const abilityRegister = 0x907f // which tells of the others, and so is not among them
 
 var registers = map[uint16]register{
-	0x9020: {80, (*Registers).identity},
-	0x9060: {12, (*Registers).component},
-	0x9061: {24, (*Registers).componentInfo},
-	0x9062: {20, (*Registers).control},
-	0x9063: {16, (*Registers).download},
-	0x9064: {16, (*Registers).description},
-	0x9024: {12, (*Registers).setting},
-	0x9025: {12, (*Registers).forgetSetting},
-	0x9030: {8, (*Registers).settingAbility},
-	0x9033: {4, (*Registers).forgetSettings},
-	0x9034: {4, (*Registers).settingsAbility},
-	0x9028: {8, (*Registers).reset},
-	0x902c: {20, (*Registers).timestamp},
+	0x9020: {"MGIR", 80, (*Registers).identity},
+	0x9060: {"MCQS", 12, (*Registers).component},
+	0x9061: {"MCQI", 24, (*Registers).componentInfo},
+	0x9062: {"MCC", 20, (*Registers).control},
+	0x9063: {"MCDA", 16, (*Registers).download},
+	0x9064: {"MQIS", 16, (*Registers).description},
+	0x9024: {"MNVDA", 12, (*Registers).setting},
+	0x9025: {"MNVDI", 12, (*Registers).forgetSetting},
+	0x9030: {"MNVQC", 8, (*Registers).settingAbility},
+	0x9033: {"MNVIA", 4, (*Registers).forgetSettings},
+	0x9034: {"MNVGC", 4, (*Registers).settingsAbility},
+	0x9028: {"MFRL", 8, (*Registers).reset},
+	0x902c: {"MVTS", 20, (*Registers).timestamp},
 }
 
 // Access reads or writes a register, whose fields are in b both before and after.
@@ -151,6 +153,14 @@ func (r *Registers) Access(id uint16, set bool, b []byte) Status {
 	} else {
 		return at.access(r, set, b)
 	}
+}
+
+// Name is what a log says of a register: its number, and its name if it is known.
+func Name(id uint16) string {
+	if at, known := registers[id]; known {
+		return fmt.Sprintf("%#x %s", id, at.name)
+	}
+	return fmt.Sprintf("%#x", id)
 }
 
 func (r *Registers) identity(_ bool, b []byte) Status {

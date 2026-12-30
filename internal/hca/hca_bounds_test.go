@@ -3,6 +3,7 @@
 package hca
 
 import (
+	"reflect"
 	"testing"
 	"time"
 
@@ -45,7 +46,7 @@ func TestBoundsOfWhatWaits(t *testing.T) {
 	if got := bells(); got != maxBells+2 {
 		t.Errorf("no room is left for commands and a restart: %d bells", got)
 	}
-	n.port.Delay = 1
+	n.port.Cable.Delay = 1
 	for range 3 {
 		n.put(make([]byte, 16<<20))
 	}
@@ -151,11 +152,22 @@ func TestDestroyedPairIsLeftAlone(t *testing.T) {
 }
 
 func TestDetachLeavesNothing(t *testing.T) {
-	d := newLab(t).driver(t, 0).open()
+	l := newLab(t)
+	d := l.driver(t, 0).open()
+	w := d.sender()
+	d.f.Quiesce()
+	d.submit(w, d.request(frame(1, 2, 60))) // so its doorbell is noted
+	d.look(func(*state) { l.nic.port.Arrived = [][]byte{frame(cardMAC, 2, 60)} })
 	d.f.Detach()
 	d.look(func(s *state) {
-		if len(s.EQs)+len(s.CQs)+len(s.Keys) != 0 {
-			t.Error("the next machine finds the queues of the last")
+		var none state
+		none.reset()
+		none.Vport.Admin = adminAuto
+		if !reflect.DeepEqual(*s, none) {
+			t.Errorf("the next machine finds what the driver of the last has made: %+v", *s)
+		}
+		if len(d.f.bells) != 0 || len(l.nic.port.Arrived) != 0 {
+			t.Errorf("it is rung for %v, and gets %d frames", d.f.bells, len(l.nic.port.Arrived))
 		}
 	})
 }

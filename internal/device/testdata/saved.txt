@@ -1,34 +1,30 @@
-version 6
-device.bus.Speed int
-device.bus.Width int
-device.saved.Bus *device.savedBus
-device.saved.Card string
-device.saved.Function int
-device.saved.HCA []uint8
-device.saved.Shared *device.shared
-device.saved.Side int
-device.saved.Space [4096]uint8
-device.savedBus.Gateway gateway.State
-device.savedBus.Link device.bus
-device.savedBus.Off bool
-device.shared.Flash flash.Contents
-device.shared.Registers registers.State
-flash.Contents.Pending *image.Image, which encodes itself
-flash.Contents.Running *image.Image, which encodes itself
-flash.Contents.Settings map[uint32][]uint8
-gateway.State.Address uint32
-gateway.State.Command uint32
-gateway.State.Counter uint32
-gateway.State.Data uint32
-gateway.State.Mailbox [832]uint8
-gateway.State.Semaphore uint32
-gateway.State.Semaphores [64]uint32
-gateway.State.Space uint32
-registers.Burn.Handle uint32
-registers.Burn.Incoming []uint8
-registers.Burn.Size int
-registers.Burn.State uint8
-registers.Burn.Verified *image.Image, which encodes itself
-registers.State.Armed bool
-registers.State.Burn registers.Burn
-registers.State.Current map[uint32][]uint8
+version 7
+encoded by gob
+. struct
+.Card string
+.Gateway *struct
+.Gateway.Address uint32
+.Gateway.Command uint32
+.Gateway.Counter uint32
+.Gateway.Data uint32
+.Gateway.Mailbox [832]uint8
+.Gateway.Semaphore uint32
+.Gateway.Semaphores [64]uint32
+.Gateway.Space uint32
+.HCA []uint8
+.Number int
+.Shared *struct
+.Shared.Flash struct
+.Shared.Flash.Pending *image.Image, which encodes itself
+.Shared.Flash.Running *image.Image, which encodes itself
+.Shared.Flash.Settings map[uint32][]uint8
+.Shared.Registers struct
+.Shared.Registers.Armed bool
+.Shared.Registers.Burn struct
+.Shared.Registers.Burn.Handle uint32
+.Shared.Registers.Burn.Incoming []uint8
+.Shared.Registers.Burn.Size int
+.Shared.Registers.Burn.State uint8
+.Shared.Registers.Burn.Verified *image.Image, which encodes itself
+.Shared.Registers.Current map[uint32][]uint8
+.Side int

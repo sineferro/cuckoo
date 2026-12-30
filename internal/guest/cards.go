@@ -7,14 +7,12 @@ package guest
 import (
 	"errors"
 	"fmt"
-	"os"
 	"regexp"
 	"strconv"
 	"strings"
 
+	"github.com/sineferro/libhootl/cli/yamlfile"
 	"go.yaml.in/yaml/v3"
-
-	"github.com/sineferro/cuckoo/internal/yamlfile"
 )
 
 const (
@@ -110,14 +108,9 @@ func (g *portGUID) UnmarshalYAML(n *yaml.Node) error {
 }
 
 func load(path string) (*cardsFile, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
 	var has cardsFile
-	if err := yamlfile.Read(f, maxBytes, yamlfile.Head{Version: apiVersion, Kind: kind}, errCards, &has); err != nil {
-		return nil, yamlfile.At(path, err)
+	if err := yamlfile.ReadFile(path, maxBytes, yamlfile.Head{Version: apiVersion, Kind: kind}, errCards, &has); err != nil {
+		return nil, err
 	}
 	if has.Switch == nil {
 		return nil, fmt.Errorf("%s: %w: the file names no switch", path, errCards)

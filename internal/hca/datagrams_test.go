@@ -47,10 +47,8 @@ func TestPairOnTheWire(t *testing.T) {
 		if c.spoiled {
 			b[len(b)-1]++
 		}
-		d.f.nic.mu.Lock()
-		d.f.nic.arrive(b)
-		left := len(d.f.state.Pairs[a.number].Link.Queue)
-		d.f.nic.mu.Unlock()
+		d.comes(b)
+		left := peek(d, func(s *state) int { return len(s.Pairs[a.number].Link.Queue) })
 		if (left == 0) != c.taken {
 			t.Errorf("%+v: %d requests left", c, left)
 		}
@@ -72,11 +70,7 @@ func TestRoCEOff(t *testing.T) {
 	d.steer(r, 0)
 	d.buffers(r, 3, 2048)
 	d.speak()
-	arrive := func() {
-		d.f.nic.mu.Lock()
-		defer d.f.nic.mu.Unlock()
-		d.f.nic.arrive(wrap(peerIP, ownIP, transport.Header{Opcode: 0x11, Pair: 1}, nil))
-	}
+	arrive := func() { d.comes(wrap(peerIP, ownIP, transport.Header{Opcode: 0x11, Pair: 1}, nil)) }
 	arrive()
 	d.must(d.address(addressIndex, roce.Address{}, 0, 0))
 	arrive()
@@ -171,10 +165,8 @@ func TestGroups(t *testing.T) {
 	if len(d.lab.cable.out) != 1 {
 		t.Errorf("%d frames left the card", len(d.lab.cable.out))
 	}
-	d.f.nic.mu.Lock()
 	h := transport.Header{Opcode: transport.Datagram, Partition: everyone, Pair: indexMask, QKey: 0x1234, Source: 5}
-	d.f.nic.arrive(wrap(peerIP, group, h, []byte{1}))
-	d.f.nic.mu.Unlock()
+	d.comes(wrap(peerIP, group, h, []byte{1}))
 	d.wantEnds(
 		end{pairs[0].number, 0, completeReceive, 41, everyone, 0}, end{pairs[1].number, 1, completeReceive, 41, everyone, 0},
 		end{pairs[0].number, 0, completeSend, 0, 0, 0}, end{pairs[1].number, 0, completeReceive, 41, everyone, 0})

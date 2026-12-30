@@ -13,11 +13,12 @@ requests on the goroutine that calls it, a reset may send a last word on the cab
 doorbell that rings again before it was heard is still one note.
 
 **Trap.** So an access can wait for work after all: one of the configuration space that resets the function. It waits for
-the worker's turn, which has a bound, and then for what the function had left to do. A sane driver's requests take no time
-to speak of. But one can ask for 65536 pieces, and a full queue of such requests can take longer than QEMU waits for the
-card. That is safe because nothing under the lock waits for the machine: its memory is mapped, an interrupt is a write to an
-eventfd, and the cable drops what it has no room for. A `hca.Host` that asked the machine and waited would never have its
-answer.
+the worker's turn, which has a bound, and then for what the function had left to do. A queue of ordinary requests is thousands of
+frames, and each may wait a millisecond for a slow end of the cable, which would be longer than the 5 seconds that QEMU waits for
+the card. So `Quiesce` stops sending after `stopIn`, between two requests. The doorbell is noted again, is saved with the rest,
+and is heard after `Resume`. One request alone has `requestIn` for its pieces, and those after that are lost. All this is safe
+because nothing under the lock waits for the machine: its memory is mapped, an interrupt is a write to an eventfd, and the cable
+drops what it has no room for. A `hca.Host` that asked the machine and waited would never have its answer.
 
 **Trap.** The locks have an order. The adapter's comes before its front, and before the card's, since a command may reach the
 card's registers. So the card asks nothing of an adapter with its own lock held, with one exception: `Master` takes no lock, and
@@ -29,22 +30,22 @@ card is on the bus is an atomic value of its own.
 
 ## Time
 
-**Guarantee.** Nothing that the card does goes by the machine's clock but through `internal/clock`. The adapter is given the
-time, its ticks and its alarms, and a test drives all three. Only `internal/program` has a timer of its own, for the second in
-which another signal does not yet cut the clean-up short.
+**Guarantee.** Nothing that the card does goes by the machine's clock but through the clock that it is given, one
+of libhootl's package `clock`, and a test drives that. Only the deadlines of sockets are the machine's, and in libhootl's package
+`program` the second in which another signal does not yet cut the clean-up short.
 
 **Trap.** The worker looks at the time between any two turns, since its work has no end while a driver asks for it faster than it
 is done.
 
 ## The end under a machine
 
-**Guarantee.** A program that ends by a signal has each machine see an end of file at its socket, and never a reset.
+**Guarantee.** A program that ends by a signal has each machine see an end of file at its socket, and never a reset, on which QEMU
+11.2.0 aborts.
 
-**How.** The message in work is done and answered. Then the server shuts its half of the connection, and reads on without doing
-any of it, until the client goes or a second is over. The program waits for this at all sockets.
-
-**Trap.** The kernel resets a connection that is closed with something unread, and a driver at work always has something on its
-way. QEMU 11.2.0 aborts on a reset. It takes an end of file, but keeps its socket open, so the second is mostly used up.
+**How.** libhootl's `vfiouser` ends each connection so, as [its
+notes](https://github.com/sineferro/libhootl/blob/main/docs/implementation-notes.md#a-pci-function-for-a-virtual-machine-pcievfiouser)
+say. The program waits for this at all sockets. QEMU takes the end of file, but keeps its socket open, so the second that a client
+has to go is mostly used up.
 
 ## The cable
 
@@ -110,22 +111,21 @@ not.
 **Guarantee.** A state that was damaged on its way is refused, and one of a version that is not known, or of another card or
 function too, before the card has changed.
 
-**How.** What is saved is encoded by `encoding/gob`. Before it stand its version and a CRC-32C over that and all the rest, the
-adapter's part included. The checksum is looked at first, then the version, and only then does gob see the state. So an old state
-is told as such, whatever its fields were. The card's part and the adapter's each have a version (`stateVersion` in
-`internal/device`, `version` in `internal/hca`), and the adapter has a check of its own, `sound`, for the lengths of its queues.
+**How.** What the card saves is encoded by `encoding/gob`. libhootl's `vfiouser` puts the function's own part before that, with a
+checksum and both versions, of which the card's is `stateVersion` in `internal/device`. It [looks at these
+first](https://github.com/sineferro/libhootl/blob/main/docs/implementation-notes.md#a-pci-function-for-a-virtual-machine-pcievfiouser),
+and only then does gob see the state. The adapter's part has a version too (`version` in `internal/hca`), and a check of its own,
+`sound`, for the lengths of its queues.
 
 **Trap.** What says that a state is sound is the checksum. `sound` does not look at everything, so a state that somebody makes up,
 with a checksum that fits, may end the process.
 
 **The card is the one that was saved**, by its name in the file and all of its identity, which stand together in the state. A
-machine has read these numbers, and its driver keeps them, so with another MAC or GUID it would go on with half of each. A state
-that has the name and the serial number alone is one of v0.1, whose cards could not be given another identity, and is taken by
-these two.
+machine has read these numbers, and its driver keeps them, so with another MAC or GUID it would go on with half of each.
 
 **Trap.** gob leaves out a field that it does not know, and says nothing. So whatever is saved for a snapshot changes the number
-of the version, or an old state loads with zeros. Where zeros are right, `oldest` in `internal/hca` lets the state in.
-`TestSavedForm` of both packages holds the fields that are saved, down to those of a connection in `internal/transport`, to that
+of the version, or an old state loads with zeros.
+`TestSavedForm` of each package holds the fields that are saved, down to those of a connection in `internal/transport`, to that
 number. It also finds a field that gob does not save at all, as one with a small letter.
 
 ## Another identity
@@ -152,7 +152,7 @@ the others the next time.
 **Guarantee.** A program says the commit that it was built from, after its tag if it has one.
 
 **How.** `scripts/version.sh` asks git, or in an archive the file `scripts/archived.txt`, which git fills in. The build hands
-that to the linker, as `stamped` of `internal/program`. Without it the program says what Go knows.
+that to the linker, as `stamped` of the package `main`. Without it the program says what Go knows.
 
 **Trap.** `-trimpath` keeps `-ldflags` out of what a program tells of its build. A stamp whose name is wrong is lost in
 silence, so `scripts/check-release-binary.sh` looks for the version in the program itself.

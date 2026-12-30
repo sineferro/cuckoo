@@ -10,7 +10,6 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/sineferro/cuckoo/internal/clock"
 	"github.com/sineferro/cuckoo/internal/hca"
 	"github.com/sineferro/cuckoo/internal/wire"
 )
@@ -29,9 +28,8 @@ type Adapters struct {
 	direct bool // the server has the cable
 }
 
-// New makes them for a card whose cable is given. The computer has the port until Cross says otherwise. Each adapter has a clock
-// of its own, as a tick that three wait for comes to one.
-func New(c hca.Config, clocks func() clock.Clock, outside *wire.Wire) (*Adapters, error) {
+// New makes them for a card whose cable is given. The computer has the port until Cross says otherwise.
+func New(c hca.Config, outside *wire.Wire) (*Adapters, error) {
 	server, inner, err := wire.Pair()
 	if err != nil {
 		return nil, err
@@ -46,7 +44,7 @@ func New(c hca.Config, clocks func() clock.Clock, outside *wire.Wire) (*Adapters
 	}
 	for side := range a.nics {
 		own := c
-		own.Wire, own.Clock = a.ends[side], clocks()
+		own.Wire = a.ends[side]
 		own.MAC, own.GUID = hca.Side(side).Addresses(c.MAC, c.GUID)
 		if hca.Side(side) != hca.Server {
 			own.VFs = 0

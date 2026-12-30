@@ -138,16 +138,6 @@ func TestSilentRequests(t *testing.T) {
 		end{b.number, 0, completeReceive, 1, 0, 0}, end{b.number, 1, completeReceive, 2, 0, 0})
 }
 
-// Both kinds of queues that send are rung for by their number alone.
-func TestNumbersOfSenders(t *testing.T) {
-	d := newLab(t).driver(t, 0).open()
-	w := d.sender()
-	d.look(func(s *state) { s.Next = w.number - 1 })
-	if q := d.pair(kindReliable); q.number == w.number {
-		t.Error("a pair has the number of a queue")
-	}
-}
-
 func TestPairsThatThereAreNot(t *testing.T) {
 	d := newLab(t).driver(t, 0).open()
 	for name, o := range map[string]pairOption{
@@ -267,7 +257,6 @@ func TestSolicited(t *testing.T) {
 	}
 }
 
-// Two functions reach each other through the card's own switch.
 // between is a pair of the physical function and one of a virtual function, which reach each other in the card's own switch.
 func between(t *testing.T) (*driver, *driver, *testPair, *testPair) {
 	l := newLab(t)

@@ -38,7 +38,6 @@
         "properties": {
           "count": {
             "description": "How many. 0 ends it.",
-            "format": "int64",
             "minimum": 0,
             "type": "integer"
           }
@@ -52,7 +51,6 @@
         "properties": {
           "count": {
             "description": "How many are still to come.",
-            "format": "int64",
             "type": "integer"
           }
         },
@@ -66,7 +64,11 @@
         "properties": {
           "delay": {
             "description": "How much later, as 50us, 20ms or 1s, which is the most. 0s ends it.",
-            "minLength": 1,
+            "examples": [
+              "30s"
+            ],
+            "pattern": "^[-+]?(0|([0-9.]+(h|m|s|ms|us|ns))+)$",
+            "patternDescription": "a length of time, such as 30s",
             "type": "string"
           }
         },
@@ -79,6 +81,11 @@
         "properties": {
           "delay": {
             "description": "How much later than they would frames arrive.",
+            "examples": [
+              "30s"
+            ],
+            "pattern": "^[-+]?(0|([0-9.]+(h|m|s|ms|us|ns))+)$",
+            "patternDescription": "a length of time, such as 30s",
             "type": "string"
           }
         },
@@ -127,7 +134,6 @@
         "properties": {
           "count": {
             "description": "How many.",
-            "format": "int64",
             "minimum": 1,
             "type": "integer"
           }
@@ -142,7 +148,6 @@
         "properties": {
           "bytes": {
             "description": "How many bytes are still written first. Without it, no write fails.",
-            "format": "int64",
             "minimum": 0,
             "type": "integer"
           }
@@ -188,7 +193,6 @@
         "properties": {
           "changedSettingsCount": {
             "description": "How many groups of settings differ from their defaults.",
-            "format": "int64",
             "type": "integer"
           },
           "pending": {
@@ -210,7 +214,6 @@
         "properties": {
           "bytes": {
             "description": "How many bytes are still written before writing fails.",
-            "format": "int64",
             "type": "integer"
           }
         },
@@ -266,7 +269,6 @@
           },
           "width": {
             "description": "The lanes that it runs at.",
-            "format": "int64",
             "type": "integer"
           }
         },
@@ -300,7 +302,6 @@
               8,
               16
             ],
-            "format": "int64",
             "type": "integer"
           }
         },
@@ -322,7 +323,6 @@
           },
           "width": {
             "description": "The lanes that were asked for, if they are not the best.",
-            "format": "int64",
             "type": "integer"
           }
         },
@@ -333,13 +333,11 @@
         "properties": {
           "count": {
             "description": "How many are lost. 0 ends it.",
-            "format": "int64",
             "minimum": 0,
             "type": "integer"
           },
           "skip": {
             "description": "How many arrive before those. Without it, 0.",
-            "format": "int64",
             "minimum": 0,
             "type": "integer"
           }
@@ -353,12 +351,10 @@
         "properties": {
           "count": {
             "description": "How many are still to be lost.",
-            "format": "int64",
             "type": "integer"
           },
           "skip": {
             "description": "How many arrive before those.",
-            "format": "int64",
             "type": "integer"
           }
         },
@@ -397,7 +393,6 @@
           },
           "number": {
             "description": "The order's number, which only tells it from any other, of an earlier start too.",
-            "format": "int64",
             "minimum": 0,
             "type": "integer"
           },
@@ -435,7 +430,6 @@
           },
           "failedOffloads": {
             "description": "Checksums and segments not made for the driver that has the port.",
-            "format": "int64",
             "minimum": 0,
             "type": "integer"
           },
@@ -460,6 +454,22 @@
         ],
         "type": "object"
       },
+      "Refusal": {
+        "properties": {
+          "detail": {
+            "description": "What is wrong, for a person. It is not always there, and its text may change.",
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why it came to nothing, a fixed word.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "type": "object"
+      },
       "RshimFunction": {
         "properties": {
           "attached": {
@@ -468,7 +478,6 @@
           },
           "pushedBytes": {
             "description": "How many bytes of that stream have come, or else of the last one.",
-            "format": "int64",
             "minimum": 0,
             "type": "integer"
           },
@@ -492,7 +501,6 @@
         "properties": {
           "offeredVfs": {
             "description": "How many virtual functions the running firmware offers.",
-            "format": "int64",
             "type": "integer"
           }
         },
@@ -609,75 +617,48 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Refusal",
                   "properties": {
-                    "detail": {
-                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
-                      "type": "string"
-                    },
                     "reason": {
-                      "description": "Why it came to nothing, a fixed word.",
                       "enum": [
                         "bad-body"
-                      ],
-                      "type": "string"
+                      ]
                     }
-                  },
-                  "required": [
-                    "reason"
-                  ],
-                  "type": "object"
+                  }
                 }
               }
             },
-            "description": "Bad Request, with one of these reasons:\n\n- `bad-body`: The body is not as this document has it: a member is missing, unknown, of another type, or has a value that is out of its range."
+            "description": "Bad Request, with one of these reasons:\n\n- `bad-body`: The body or the query is not as this document has it: a member is missing, unknown, of another type, or has a value that is out of its range."
           },
           "408": {
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Refusal",
                   "properties": {
-                    "detail": {
-                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
-                      "type": "string"
-                    },
                     "reason": {
-                      "description": "Why it came to nothing, a fixed word.",
                       "enum": [
                         "too-late"
-                      ],
-                      "type": "string"
+                      ]
                     }
-                  },
-                  "required": [
-                    "reason"
-                  ],
-                  "type": "object"
+                  }
                 }
               }
             },
-            "description": "Request Timeout, with one of these reasons:\n\n- `too-late`: The body did not come within 5 seconds."
+            "description": "Request Timeout, with one of these reasons:\n\n- `too-late`: The body did not come within 30 seconds."
           },
           "413": {
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Refusal",
                   "properties": {
-                    "detail": {
-                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
-                      "type": "string"
-                    },
                     "reason": {
-                      "description": "Why it came to nothing, a fixed word.",
                       "enum": [
                         "too-large"
-                      ],
-                      "type": "string"
+                      ]
                     }
-                  },
-                  "required": [
-                    "reason"
-                  ],
-                  "type": "object"
+                  }
                 }
               }
             },
@@ -713,75 +694,48 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Refusal",
                   "properties": {
-                    "detail": {
-                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
-                      "type": "string"
-                    },
                     "reason": {
-                      "description": "Why it came to nothing, a fixed word.",
                       "enum": [
                         "bad-body"
-                      ],
-                      "type": "string"
+                      ]
                     }
-                  },
-                  "required": [
-                    "reason"
-                  ],
-                  "type": "object"
+                  }
                 }
               }
             },
-            "description": "Bad Request, with one of these reasons:\n\n- `bad-body`: The body is not as this document has it: a member is missing, unknown, of another type, or has a value that is out of its range."
+            "description": "Bad Request, with one of these reasons:\n\n- `bad-body`: The body or the query is not as this document has it: a member is missing, unknown, of another type, or has a value that is out of its range."
           },
           "408": {
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Refusal",
                   "properties": {
-                    "detail": {
-                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
-                      "type": "string"
-                    },
                     "reason": {
-                      "description": "Why it came to nothing, a fixed word.",
                       "enum": [
                         "too-late"
-                      ],
-                      "type": "string"
+                      ]
                     }
-                  },
-                  "required": [
-                    "reason"
-                  ],
-                  "type": "object"
+                  }
                 }
               }
             },
-            "description": "Request Timeout, with one of these reasons:\n\n- `too-late`: The body did not come within 5 seconds."
+            "description": "Request Timeout, with one of these reasons:\n\n- `too-late`: The body did not come within 30 seconds."
           },
           "413": {
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Refusal",
                   "properties": {
-                    "detail": {
-                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
-                      "type": "string"
-                    },
                     "reason": {
-                      "description": "Why it came to nothing, a fixed word.",
                       "enum": [
                         "too-large"
-                      ],
-                      "type": "string"
+                      ]
                     }
-                  },
-                  "required": [
-                    "reason"
-                  ],
-                  "type": "object"
+                  }
                 }
               }
             },
@@ -823,75 +777,48 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Refusal",
                   "properties": {
-                    "detail": {
-                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
-                      "type": "string"
-                    },
                     "reason": {
-                      "description": "Why it came to nothing, a fixed word.",
                       "enum": [
                         "bad-body"
-                      ],
-                      "type": "string"
+                      ]
                     }
-                  },
-                  "required": [
-                    "reason"
-                  ],
-                  "type": "object"
+                  }
                 }
               }
             },
-            "description": "Bad Request, with one of these reasons:\n\n- `bad-body`: The body is not as this document has it: a member is missing, unknown, of another type, or has a value that is out of its range."
+            "description": "Bad Request, with one of these reasons:\n\n- `bad-body`: The body or the query is not as this document has it: a member is missing, unknown, of another type, or has a value that is out of its range."
           },
           "408": {
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Refusal",
                   "properties": {
-                    "detail": {
-                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
-                      "type": "string"
-                    },
                     "reason": {
-                      "description": "Why it came to nothing, a fixed word.",
                       "enum": [
                         "too-late"
-                      ],
-                      "type": "string"
+                      ]
                     }
-                  },
-                  "required": [
-                    "reason"
-                  ],
-                  "type": "object"
+                  }
                 }
               }
             },
-            "description": "Request Timeout, with one of these reasons:\n\n- `too-late`: The body did not come within 5 seconds."
+            "description": "Request Timeout, with one of these reasons:\n\n- `too-late`: The body did not come within 30 seconds."
           },
           "409": {
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Refusal",
                   "properties": {
-                    "detail": {
-                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
-                      "type": "string"
-                    },
                     "reason": {
-                      "description": "Why it came to nothing, a fixed word.",
                       "enum": [
                         "attached"
-                      ],
-                      "type": "string"
+                      ]
                     }
-                  },
-                  "required": [
-                    "reason"
-                  ],
-                  "type": "object"
+                  }
                 }
               }
             },
@@ -901,23 +828,14 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Refusal",
                   "properties": {
-                    "detail": {
-                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
-                      "type": "string"
-                    },
                     "reason": {
-                      "description": "Why it came to nothing, a fixed word.",
                       "enum": [
                         "too-large"
-                      ],
-                      "type": "string"
+                      ]
                     }
-                  },
-                  "required": [
-                    "reason"
-                  ],
-                  "type": "object"
+                  }
                 }
               }
             },
@@ -957,75 +875,48 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Refusal",
                   "properties": {
-                    "detail": {
-                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
-                      "type": "string"
-                    },
                     "reason": {
-                      "description": "Why it came to nothing, a fixed word.",
                       "enum": [
                         "bad-body"
-                      ],
-                      "type": "string"
+                      ]
                     }
-                  },
-                  "required": [
-                    "reason"
-                  ],
-                  "type": "object"
+                  }
                 }
               }
             },
-            "description": "Bad Request, with one of these reasons:\n\n- `bad-body`: The body is not as this document has it: a member is missing, unknown, of another type, or has a value that is out of its range."
+            "description": "Bad Request, with one of these reasons:\n\n- `bad-body`: The body or the query is not as this document has it: a member is missing, unknown, of another type, or has a value that is out of its range."
           },
           "408": {
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Refusal",
                   "properties": {
-                    "detail": {
-                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
-                      "type": "string"
-                    },
                     "reason": {
-                      "description": "Why it came to nothing, a fixed word.",
                       "enum": [
                         "too-late"
-                      ],
-                      "type": "string"
+                      ]
                     }
-                  },
-                  "required": [
-                    "reason"
-                  ],
-                  "type": "object"
+                  }
                 }
               }
             },
-            "description": "Request Timeout, with one of these reasons:\n\n- `too-late`: The body did not come within 5 seconds."
+            "description": "Request Timeout, with one of these reasons:\n\n- `too-late`: The body did not come within 30 seconds."
           },
           "413": {
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Refusal",
                   "properties": {
-                    "detail": {
-                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
-                      "type": "string"
-                    },
                     "reason": {
-                      "description": "Why it came to nothing, a fixed word.",
                       "enum": [
                         "too-large"
-                      ],
-                      "type": "string"
+                      ]
                     }
-                  },
-                  "required": [
-                    "reason"
-                  ],
-                  "type": "object"
+                  }
                 }
               }
             },
@@ -1035,23 +926,14 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Refusal",
                   "properties": {
-                    "detail": {
-                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
-                      "type": "string"
-                    },
                     "reason": {
-                      "description": "Why it came to nothing, a fixed word.",
                       "enum": [
                         "unsupported"
-                      ],
-                      "type": "string"
+                      ]
                     }
-                  },
-                  "required": [
-                    "reason"
-                  ],
-                  "type": "object"
+                  }
                 }
               }
             },
@@ -1090,75 +972,48 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Refusal",
                   "properties": {
-                    "detail": {
-                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
-                      "type": "string"
-                    },
                     "reason": {
-                      "description": "Why it came to nothing, a fixed word.",
                       "enum": [
                         "bad-body"
-                      ],
-                      "type": "string"
+                      ]
                     }
-                  },
-                  "required": [
-                    "reason"
-                  ],
-                  "type": "object"
+                  }
                 }
               }
             },
-            "description": "Bad Request, with one of these reasons:\n\n- `bad-body`: The body is not as this document has it: a member is missing, unknown, of another type, or has a value that is out of its range."
+            "description": "Bad Request, with one of these reasons:\n\n- `bad-body`: The body or the query is not as this document has it: a member is missing, unknown, of another type, or has a value that is out of its range."
           },
           "408": {
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Refusal",
                   "properties": {
-                    "detail": {
-                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
-                      "type": "string"
-                    },
                     "reason": {
-                      "description": "Why it came to nothing, a fixed word.",
                       "enum": [
                         "too-late"
-                      ],
-                      "type": "string"
+                      ]
                     }
-                  },
-                  "required": [
-                    "reason"
-                  ],
-                  "type": "object"
+                  }
                 }
               }
             },
-            "description": "Request Timeout, with one of these reasons:\n\n- `too-late`: The body did not come within 5 seconds."
+            "description": "Request Timeout, with one of these reasons:\n\n- `too-late`: The body did not come within 30 seconds."
           },
           "413": {
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Refusal",
                   "properties": {
-                    "detail": {
-                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
-                      "type": "string"
-                    },
                     "reason": {
-                      "description": "Why it came to nothing, a fixed word.",
                       "enum": [
                         "too-large"
-                      ],
-                      "type": "string"
+                      ]
                     }
-                  },
-                  "required": [
-                    "reason"
-                  ],
-                  "type": "object"
+                  }
                 }
               }
             },
@@ -1168,23 +1023,14 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Refusal",
                   "properties": {
-                    "detail": {
-                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
-                      "type": "string"
-                    },
                     "reason": {
-                      "description": "Why it came to nothing, a fixed word.",
                       "enum": [
                         "unsupported"
-                      ],
-                      "type": "string"
+                      ]
                     }
-                  },
-                  "required": [
-                    "reason"
-                  ],
-                  "type": "object"
+                  }
                 }
               }
             },
@@ -1194,23 +1040,14 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Refusal",
                   "properties": {
-                    "detail": {
-                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
-                      "type": "string"
-                    },
                     "reason": {
-                      "description": "Why it came to nothing, a fixed word.",
                       "enum": [
                         "flash-failed"
-                      ],
-                      "type": "string"
+                      ]
                     }
-                  },
-                  "required": [
-                    "reason"
-                  ],
-                  "type": "object"
+                  }
                 }
               }
             },
@@ -1246,75 +1083,48 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Refusal",
                   "properties": {
-                    "detail": {
-                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
-                      "type": "string"
-                    },
                     "reason": {
-                      "description": "Why it came to nothing, a fixed word.",
                       "enum": [
                         "bad-body"
-                      ],
-                      "type": "string"
+                      ]
                     }
-                  },
-                  "required": [
-                    "reason"
-                  ],
-                  "type": "object"
+                  }
                 }
               }
             },
-            "description": "Bad Request, with one of these reasons:\n\n- `bad-body`: The body is not as this document has it: a member is missing, unknown, of another type, or has a value that is out of its range."
+            "description": "Bad Request, with one of these reasons:\n\n- `bad-body`: The body or the query is not as this document has it: a member is missing, unknown, of another type, or has a value that is out of its range."
           },
           "408": {
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Refusal",
                   "properties": {
-                    "detail": {
-                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
-                      "type": "string"
-                    },
                     "reason": {
-                      "description": "Why it came to nothing, a fixed word.",
                       "enum": [
                         "too-late"
-                      ],
-                      "type": "string"
+                      ]
                     }
-                  },
-                  "required": [
-                    "reason"
-                  ],
-                  "type": "object"
+                  }
                 }
               }
             },
-            "description": "Request Timeout, with one of these reasons:\n\n- `too-late`: The body did not come within 5 seconds."
+            "description": "Request Timeout, with one of these reasons:\n\n- `too-late`: The body did not come within 30 seconds."
           },
           "413": {
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Refusal",
                   "properties": {
-                    "detail": {
-                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
-                      "type": "string"
-                    },
                     "reason": {
-                      "description": "Why it came to nothing, a fixed word.",
                       "enum": [
                         "too-large"
-                      ],
-                      "type": "string"
+                      ]
                     }
-                  },
-                  "required": [
-                    "reason"
-                  ],
-                  "type": "object"
+                  }
                 }
               }
             },
@@ -1335,11 +1145,9 @@
         "parameters": [
           {
             "description": "The number of the order.",
-            "explode": false,
             "in": "query",
             "name": "number",
             "schema": {
-              "description": "The number of the order.",
               "examples": [
                 "3"
               ],
@@ -1358,55 +1166,37 @@
                 }
               }
             },
-            "description": "It is so."
+            "description": "It is done."
           },
           "400": {
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Refusal",
                   "properties": {
-                    "detail": {
-                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
-                      "type": "string"
-                    },
                     "reason": {
-                      "description": "Why it came to nothing, a fixed word.",
                       "enum": [
-                        "bad-query"
-                      ],
-                      "type": "string"
+                        "bad-body"
+                      ]
                     }
-                  },
-                  "required": [
-                    "reason"
-                  ],
-                  "type": "object"
+                  }
                 }
               }
             },
-            "description": "Bad Request, with one of these reasons:\n\n- `bad-query`: The query is not as this document has it."
+            "description": "Bad Request, with one of these reasons:\n\n- `bad-body`: The body or the query is not as this document has it: a member is missing, unknown, of another type, or has a value that is out of its range."
           },
           "409": {
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Refusal",
                   "properties": {
-                    "detail": {
-                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
-                      "type": "string"
-                    },
                     "reason": {
-                      "description": "Why it came to nothing, a fixed word.",
                       "enum": [
                         "other-order"
-                      ],
-                      "type": "string"
+                      ]
                     }
-                  },
-                  "required": [
-                    "reason"
-                  ],
-                  "type": "object"
+                  }
                 }
               }
             },
@@ -1416,23 +1206,14 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Refusal",
                   "properties": {
-                    "detail": {
-                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
-                      "type": "string"
-                    },
                     "reason": {
-                      "description": "Why it came to nothing, a fixed word.",
                       "enum": [
                         "unsupported"
-                      ],
-                      "type": "string"
+                      ]
                     }
-                  },
-                  "required": [
-                    "reason"
-                  ],
-                  "type": "object"
+                  }
                 }
               }
             },
@@ -1452,11 +1233,9 @@
         "parameters": [
           {
             "description": "The number of the order.",
-            "explode": false,
             "in": "query",
             "name": "number",
             "schema": {
-              "description": "The number of the order.",
               "examples": [
                 "3"
               ],
@@ -1475,55 +1254,37 @@
                 }
               }
             },
-            "description": "It is so."
+            "description": "It is done."
           },
           "400": {
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Refusal",
                   "properties": {
-                    "detail": {
-                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
-                      "type": "string"
-                    },
                     "reason": {
-                      "description": "Why it came to nothing, a fixed word.",
                       "enum": [
-                        "bad-query"
-                      ],
-                      "type": "string"
+                        "bad-body"
+                      ]
                     }
-                  },
-                  "required": [
-                    "reason"
-                  ],
-                  "type": "object"
+                  }
                 }
               }
             },
-            "description": "Bad Request, with one of these reasons:\n\n- `bad-query`: The query is not as this document has it."
+            "description": "Bad Request, with one of these reasons:\n\n- `bad-body`: The body or the query is not as this document has it: a member is missing, unknown, of another type, or has a value that is out of its range."
           },
           "409": {
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Refusal",
                   "properties": {
-                    "detail": {
-                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
-                      "type": "string"
-                    },
                     "reason": {
-                      "description": "Why it came to nothing, a fixed word.",
                       "enum": [
                         "other-order"
-                      ],
-                      "type": "string"
+                      ]
                     }
-                  },
-                  "required": [
-                    "reason"
-                  ],
-                  "type": "object"
+                  }
                 }
               }
             },
@@ -1533,23 +1294,14 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Refusal",
                   "properties": {
-                    "detail": {
-                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
-                      "type": "string"
-                    },
                     "reason": {
-                      "description": "Why it came to nothing, a fixed word.",
                       "enum": [
                         "unsupported"
-                      ],
-                      "type": "string"
+                      ]
                     }
-                  },
-                  "required": [
-                    "reason"
-                  ],
-                  "type": "object"
+                  }
                 }
               }
             },
@@ -1568,12 +1320,10 @@
         "operationId": "computer-orders",
         "parameters": [
           {
-            "description": "The number of the order that the asker knows. Without it nobody waits.",
-            "explode": false,
+            "description": "The number of the order that you know. Without it nobody waits.",
             "in": "query",
             "name": "after",
             "schema": {
-              "description": "The number of the order that the asker knows. Without it nobody waits.",
               "examples": [
                 "3"
               ],
@@ -1582,14 +1332,14 @@
           },
           {
             "description": "How long to wait for another, up to 1m. Without it, 0s.",
-            "explode": false,
             "in": "query",
             "name": "wait",
             "schema": {
-              "description": "How long to wait for another, up to 1m. Without it, 0s.",
               "examples": [
                 "30s"
               ],
+              "pattern": "^[-+]?(0|([0-9.]+(h|m|s|ms|us|ns))+)$",
+              "patternDescription": "a length of time, such as 30s",
               "type": "string"
             }
           }
@@ -1603,7 +1353,7 @@
                 }
               }
             },
-            "description": "It is so."
+            "description": "It is done."
           },
           "204": {
             "description": "No other order came in that time. There is no body."
@@ -1612,49 +1362,31 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Refusal",
                   "properties": {
-                    "detail": {
-                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
-                      "type": "string"
-                    },
                     "reason": {
-                      "description": "Why it came to nothing, a fixed word.",
                       "enum": [
-                        "bad-query"
-                      ],
-                      "type": "string"
+                        "bad-body"
+                      ]
                     }
-                  },
-                  "required": [
-                    "reason"
-                  ],
-                  "type": "object"
+                  }
                 }
               }
             },
-            "description": "Bad Request, with one of these reasons:\n\n- `bad-query`: The query is not as this document has it."
+            "description": "Bad Request, with one of these reasons:\n\n- `bad-body`: The body or the query is not as this document has it: a member is missing, unknown, of another type, or has a value that is out of its range."
           },
           "422": {
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Refusal",
                   "properties": {
-                    "detail": {
-                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
-                      "type": "string"
-                    },
                     "reason": {
-                      "description": "Why it came to nothing, a fixed word.",
                       "enum": [
                         "unsupported"
-                      ],
-                      "type": "string"
+                      ]
                     }
-                  },
-                  "required": [
-                    "reason"
-                  ],
-                  "type": "object"
+                  }
                 }
               }
             },
@@ -1689,75 +1421,48 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Refusal",
                   "properties": {
-                    "detail": {
-                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
-                      "type": "string"
-                    },
                     "reason": {
-                      "description": "Why it came to nothing, a fixed word.",
                       "enum": [
                         "bad-body"
-                      ],
-                      "type": "string"
+                      ]
                     }
-                  },
-                  "required": [
-                    "reason"
-                  ],
-                  "type": "object"
+                  }
                 }
               }
             },
-            "description": "Bad Request, with one of these reasons:\n\n- `bad-body`: The body is not as this document has it: a member is missing, unknown, of another type, or has a value that is out of its range."
+            "description": "Bad Request, with one of these reasons:\n\n- `bad-body`: The body or the query is not as this document has it: a member is missing, unknown, of another type, or has a value that is out of its range."
           },
           "408": {
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Refusal",
                   "properties": {
-                    "detail": {
-                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
-                      "type": "string"
-                    },
                     "reason": {
-                      "description": "Why it came to nothing, a fixed word.",
                       "enum": [
                         "too-late"
-                      ],
-                      "type": "string"
+                      ]
                     }
-                  },
-                  "required": [
-                    "reason"
-                  ],
-                  "type": "object"
+                  }
                 }
               }
             },
-            "description": "Request Timeout, with one of these reasons:\n\n- `too-late`: The body did not come within 5 seconds."
+            "description": "Request Timeout, with one of these reasons:\n\n- `too-late`: The body did not come within 30 seconds."
           },
           "413": {
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Refusal",
                   "properties": {
-                    "detail": {
-                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
-                      "type": "string"
-                    },
                     "reason": {
-                      "description": "Why it came to nothing, a fixed word.",
                       "enum": [
                         "too-large"
-                      ],
-                      "type": "string"
+                      ]
                     }
-                  },
-                  "required": [
-                    "reason"
-                  ],
-                  "type": "object"
+                  }
                 }
               }
             },
@@ -1796,75 +1501,48 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Refusal",
                   "properties": {
-                    "detail": {
-                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
-                      "type": "string"
-                    },
                     "reason": {
-                      "description": "Why it came to nothing, a fixed word.",
                       "enum": [
                         "bad-body"
-                      ],
-                      "type": "string"
+                      ]
                     }
-                  },
-                  "required": [
-                    "reason"
-                  ],
-                  "type": "object"
+                  }
                 }
               }
             },
-            "description": "Bad Request, with one of these reasons:\n\n- `bad-body`: The body is not as this document has it: a member is missing, unknown, of another type, or has a value that is out of its range."
+            "description": "Bad Request, with one of these reasons:\n\n- `bad-body`: The body or the query is not as this document has it: a member is missing, unknown, of another type, or has a value that is out of its range."
           },
           "408": {
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Refusal",
                   "properties": {
-                    "detail": {
-                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
-                      "type": "string"
-                    },
                     "reason": {
-                      "description": "Why it came to nothing, a fixed word.",
                       "enum": [
                         "too-late"
-                      ],
-                      "type": "string"
+                      ]
                     }
-                  },
-                  "required": [
-                    "reason"
-                  ],
-                  "type": "object"
+                  }
                 }
               }
             },
-            "description": "Request Timeout, with one of these reasons:\n\n- `too-late`: The body did not come within 5 seconds."
+            "description": "Request Timeout, with one of these reasons:\n\n- `too-late`: The body did not come within 30 seconds."
           },
           "413": {
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Refusal",
                   "properties": {
-                    "detail": {
-                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
-                      "type": "string"
-                    },
                     "reason": {
-                      "description": "Why it came to nothing, a fixed word.",
                       "enum": [
                         "too-large"
-                      ],
-                      "type": "string"
+                      ]
                     }
-                  },
-                  "required": [
-                    "reason"
-                  ],
-                  "type": "object"
+                  }
                 }
               }
             },
@@ -1903,75 +1581,48 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Refusal",
                   "properties": {
-                    "detail": {
-                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
-                      "type": "string"
-                    },
                     "reason": {
-                      "description": "Why it came to nothing, a fixed word.",
                       "enum": [
                         "bad-body"
-                      ],
-                      "type": "string"
+                      ]
                     }
-                  },
-                  "required": [
-                    "reason"
-                  ],
-                  "type": "object"
+                  }
                 }
               }
             },
-            "description": "Bad Request, with one of these reasons:\n\n- `bad-body`: The body is not as this document has it: a member is missing, unknown, of another type, or has a value that is out of its range."
+            "description": "Bad Request, with one of these reasons:\n\n- `bad-body`: The body or the query is not as this document has it: a member is missing, unknown, of another type, or has a value that is out of its range."
           },
           "408": {
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Refusal",
                   "properties": {
-                    "detail": {
-                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
-                      "type": "string"
-                    },
                     "reason": {
-                      "description": "Why it came to nothing, a fixed word.",
                       "enum": [
                         "too-late"
-                      ],
-                      "type": "string"
+                      ]
                     }
-                  },
-                  "required": [
-                    "reason"
-                  ],
-                  "type": "object"
+                  }
                 }
               }
             },
-            "description": "Request Timeout, with one of these reasons:\n\n- `too-late`: The body did not come within 5 seconds."
+            "description": "Request Timeout, with one of these reasons:\n\n- `too-late`: The body did not come within 30 seconds."
           },
           "413": {
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Refusal",
                   "properties": {
-                    "detail": {
-                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
-                      "type": "string"
-                    },
                     "reason": {
-                      "description": "Why it came to nothing, a fixed word.",
                       "enum": [
                         "too-large"
-                      ],
-                      "type": "string"
+                      ]
                     }
-                  },
-                  "required": [
-                    "reason"
-                  ],
-                  "type": "object"
+                  }
                 }
               }
             },
@@ -2007,75 +1658,48 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Refusal",
                   "properties": {
-                    "detail": {
-                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
-                      "type": "string"
-                    },
                     "reason": {
-                      "description": "Why it came to nothing, a fixed word.",
                       "enum": [
                         "bad-body"
-                      ],
-                      "type": "string"
+                      ]
                     }
-                  },
-                  "required": [
-                    "reason"
-                  ],
-                  "type": "object"
+                  }
                 }
               }
             },
-            "description": "Bad Request, with one of these reasons:\n\n- `bad-body`: The body is not as this document has it: a member is missing, unknown, of another type, or has a value that is out of its range."
+            "description": "Bad Request, with one of these reasons:\n\n- `bad-body`: The body or the query is not as this document has it: a member is missing, unknown, of another type, or has a value that is out of its range."
           },
           "408": {
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Refusal",
                   "properties": {
-                    "detail": {
-                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
-                      "type": "string"
-                    },
                     "reason": {
-                      "description": "Why it came to nothing, a fixed word.",
                       "enum": [
                         "too-late"
-                      ],
-                      "type": "string"
+                      ]
                     }
-                  },
-                  "required": [
-                    "reason"
-                  ],
-                  "type": "object"
+                  }
                 }
               }
             },
-            "description": "Request Timeout, with one of these reasons:\n\n- `too-late`: The body did not come within 5 seconds."
+            "description": "Request Timeout, with one of these reasons:\n\n- `too-late`: The body did not come within 30 seconds."
           },
           "413": {
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Refusal",
                   "properties": {
-                    "detail": {
-                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
-                      "type": "string"
-                    },
                     "reason": {
-                      "description": "Why it came to nothing, a fixed word.",
                       "enum": [
                         "too-large"
-                      ],
-                      "type": "string"
+                      ]
                     }
-                  },
-                  "required": [
-                    "reason"
-                  ],
-                  "type": "object"
+                  }
                 }
               }
             },
@@ -2098,11 +1722,12 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "additionalProperties": {},
                   "type": "object"
                 }
               }
             },
-            "description": "It is so."
+            "description": "It is done."
           }
         },
         "summary": "This document",
@@ -2136,75 +1761,48 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Refusal",
                   "properties": {
-                    "detail": {
-                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
-                      "type": "string"
-                    },
                     "reason": {
-                      "description": "Why it came to nothing, a fixed word.",
                       "enum": [
                         "bad-body"
-                      ],
-                      "type": "string"
+                      ]
                     }
-                  },
-                  "required": [
-                    "reason"
-                  ],
-                  "type": "object"
+                  }
                 }
               }
             },
-            "description": "Bad Request, with one of these reasons:\n\n- `bad-body`: The body is not as this document has it: a member is missing, unknown, of another type, or has a value that is out of its range."
+            "description": "Bad Request, with one of these reasons:\n\n- `bad-body`: The body or the query is not as this document has it: a member is missing, unknown, of another type, or has a value that is out of its range."
           },
           "408": {
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Refusal",
                   "properties": {
-                    "detail": {
-                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
-                      "type": "string"
-                    },
                     "reason": {
-                      "description": "Why it came to nothing, a fixed word.",
                       "enum": [
                         "too-late"
-                      ],
-                      "type": "string"
+                      ]
                     }
-                  },
-                  "required": [
-                    "reason"
-                  ],
-                  "type": "object"
+                  }
                 }
               }
             },
-            "description": "Request Timeout, with one of these reasons:\n\n- `too-late`: The body did not come within 5 seconds."
+            "description": "Request Timeout, with one of these reasons:\n\n- `too-late`: The body did not come within 30 seconds."
           },
           "413": {
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Refusal",
                   "properties": {
-                    "detail": {
-                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
-                      "type": "string"
-                    },
                     "reason": {
-                      "description": "Why it came to nothing, a fixed word.",
                       "enum": [
                         "too-large"
-                      ],
-                      "type": "string"
+                      ]
                     }
-                  },
-                  "required": [
-                    "reason"
-                  ],
-                  "type": "object"
+                  }
                 }
               }
             },
@@ -2240,75 +1838,48 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Refusal",
                   "properties": {
-                    "detail": {
-                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
-                      "type": "string"
-                    },
                     "reason": {
-                      "description": "Why it came to nothing, a fixed word.",
                       "enum": [
                         "bad-body"
-                      ],
-                      "type": "string"
+                      ]
                     }
-                  },
-                  "required": [
-                    "reason"
-                  ],
-                  "type": "object"
+                  }
                 }
               }
             },
-            "description": "Bad Request, with one of these reasons:\n\n- `bad-body`: The body is not as this document has it: a member is missing, unknown, of another type, or has a value that is out of its range."
+            "description": "Bad Request, with one of these reasons:\n\n- `bad-body`: The body or the query is not as this document has it: a member is missing, unknown, of another type, or has a value that is out of its range."
           },
           "408": {
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Refusal",
                   "properties": {
-                    "detail": {
-                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
-                      "type": "string"
-                    },
                     "reason": {
-                      "description": "Why it came to nothing, a fixed word.",
                       "enum": [
                         "too-late"
-                      ],
-                      "type": "string"
+                      ]
                     }
-                  },
-                  "required": [
-                    "reason"
-                  ],
-                  "type": "object"
+                  }
                 }
               }
             },
-            "description": "Request Timeout, with one of these reasons:\n\n- `too-late`: The body did not come within 5 seconds."
+            "description": "Request Timeout, with one of these reasons:\n\n- `too-late`: The body did not come within 30 seconds."
           },
           "413": {
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Refusal",
                   "properties": {
-                    "detail": {
-                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
-                      "type": "string"
-                    },
                     "reason": {
-                      "description": "Why it came to nothing, a fixed word.",
                       "enum": [
                         "too-large"
-                      ],
-                      "type": "string"
+                      ]
                     }
-                  },
-                  "required": [
-                    "reason"
-                  ],
-                  "type": "object"
+                  }
                 }
               }
             },
@@ -2347,75 +1918,48 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Refusal",
                   "properties": {
-                    "detail": {
-                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
-                      "type": "string"
-                    },
                     "reason": {
-                      "description": "Why it came to nothing, a fixed word.",
                       "enum": [
                         "bad-body"
-                      ],
-                      "type": "string"
+                      ]
                     }
-                  },
-                  "required": [
-                    "reason"
-                  ],
-                  "type": "object"
+                  }
                 }
               }
             },
-            "description": "Bad Request, with one of these reasons:\n\n- `bad-body`: The body is not as this document has it: a member is missing, unknown, of another type, or has a value that is out of its range."
+            "description": "Bad Request, with one of these reasons:\n\n- `bad-body`: The body or the query is not as this document has it: a member is missing, unknown, of another type, or has a value that is out of its range."
           },
           "408": {
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Refusal",
                   "properties": {
-                    "detail": {
-                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
-                      "type": "string"
-                    },
                     "reason": {
-                      "description": "Why it came to nothing, a fixed word.",
                       "enum": [
                         "too-late"
-                      ],
-                      "type": "string"
+                      ]
                     }
-                  },
-                  "required": [
-                    "reason"
-                  ],
-                  "type": "object"
+                  }
                 }
               }
             },
-            "description": "Request Timeout, with one of these reasons:\n\n- `too-late`: The body did not come within 5 seconds."
+            "description": "Request Timeout, with one of these reasons:\n\n- `too-late`: The body did not come within 30 seconds."
           },
           "413": {
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Refusal",
                   "properties": {
-                    "detail": {
-                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
-                      "type": "string"
-                    },
                     "reason": {
-                      "description": "Why it came to nothing, a fixed word.",
                       "enum": [
                         "too-large"
-                      ],
-                      "type": "string"
+                      ]
                     }
-                  },
-                  "required": [
-                    "reason"
-                  ],
-                  "type": "object"
+                  }
                 }
               }
             },
@@ -2454,75 +1998,48 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Refusal",
                   "properties": {
-                    "detail": {
-                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
-                      "type": "string"
-                    },
                     "reason": {
-                      "description": "Why it came to nothing, a fixed word.",
                       "enum": [
                         "bad-body"
-                      ],
-                      "type": "string"
+                      ]
                     }
-                  },
-                  "required": [
-                    "reason"
-                  ],
-                  "type": "object"
+                  }
                 }
               }
             },
-            "description": "Bad Request, with one of these reasons:\n\n- `bad-body`: The body is not as this document has it: a member is missing, unknown, of another type, or has a value that is out of its range."
+            "description": "Bad Request, with one of these reasons:\n\n- `bad-body`: The body or the query is not as this document has it: a member is missing, unknown, of another type, or has a value that is out of its range."
           },
           "408": {
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Refusal",
                   "properties": {
-                    "detail": {
-                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
-                      "type": "string"
-                    },
                     "reason": {
-                      "description": "Why it came to nothing, a fixed word.",
                       "enum": [
                         "too-late"
-                      ],
-                      "type": "string"
+                      ]
                     }
-                  },
-                  "required": [
-                    "reason"
-                  ],
-                  "type": "object"
+                  }
                 }
               }
             },
-            "description": "Request Timeout, with one of these reasons:\n\n- `too-late`: The body did not come within 5 seconds."
+            "description": "Request Timeout, with one of these reasons:\n\n- `too-late`: The body did not come within 30 seconds."
           },
           "413": {
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Refusal",
                   "properties": {
-                    "detail": {
-                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
-                      "type": "string"
-                    },
                     "reason": {
-                      "description": "Why it came to nothing, a fixed word.",
                       "enum": [
                         "too-large"
-                      ],
-                      "type": "string"
+                      ]
                     }
-                  },
-                  "required": [
-                    "reason"
-                  ],
-                  "type": "object"
+                  }
                 }
               }
             },
@@ -2562,75 +2079,48 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Refusal",
                   "properties": {
-                    "detail": {
-                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
-                      "type": "string"
-                    },
                     "reason": {
-                      "description": "Why it came to nothing, a fixed word.",
                       "enum": [
                         "bad-body"
-                      ],
-                      "type": "string"
+                      ]
                     }
-                  },
-                  "required": [
-                    "reason"
-                  ],
-                  "type": "object"
+                  }
                 }
               }
             },
-            "description": "Bad Request, with one of these reasons:\n\n- `bad-body`: The body is not as this document has it: a member is missing, unknown, of another type, or has a value that is out of its range."
+            "description": "Bad Request, with one of these reasons:\n\n- `bad-body`: The body or the query is not as this document has it: a member is missing, unknown, of another type, or has a value that is out of its range."
           },
           "408": {
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Refusal",
                   "properties": {
-                    "detail": {
-                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
-                      "type": "string"
-                    },
                     "reason": {
-                      "description": "Why it came to nothing, a fixed word.",
                       "enum": [
                         "too-late"
-                      ],
-                      "type": "string"
+                      ]
                     }
-                  },
-                  "required": [
-                    "reason"
-                  ],
-                  "type": "object"
+                  }
                 }
               }
             },
-            "description": "Request Timeout, with one of these reasons:\n\n- `too-late`: The body did not come within 5 seconds."
+            "description": "Request Timeout, with one of these reasons:\n\n- `too-late`: The body did not come within 30 seconds."
           },
           "413": {
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Refusal",
                   "properties": {
-                    "detail": {
-                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
-                      "type": "string"
-                    },
                     "reason": {
-                      "description": "Why it came to nothing, a fixed word.",
                       "enum": [
                         "too-large"
-                      ],
-                      "type": "string"
+                      ]
                     }
-                  },
-                  "required": [
-                    "reason"
-                  ],
-                  "type": "object"
+                  }
                 }
               }
             },
@@ -2666,75 +2156,48 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Refusal",
                   "properties": {
-                    "detail": {
-                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
-                      "type": "string"
-                    },
                     "reason": {
-                      "description": "Why it came to nothing, a fixed word.",
                       "enum": [
                         "bad-body"
-                      ],
-                      "type": "string"
+                      ]
                     }
-                  },
-                  "required": [
-                    "reason"
-                  ],
-                  "type": "object"
+                  }
                 }
               }
             },
-            "description": "Bad Request, with one of these reasons:\n\n- `bad-body`: The body is not as this document has it: a member is missing, unknown, of another type, or has a value that is out of its range."
+            "description": "Bad Request, with one of these reasons:\n\n- `bad-body`: The body or the query is not as this document has it: a member is missing, unknown, of another type, or has a value that is out of its range."
           },
           "408": {
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Refusal",
                   "properties": {
-                    "detail": {
-                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
-                      "type": "string"
-                    },
                     "reason": {
-                      "description": "Why it came to nothing, a fixed word.",
                       "enum": [
                         "too-late"
-                      ],
-                      "type": "string"
+                      ]
                     }
-                  },
-                  "required": [
-                    "reason"
-                  ],
-                  "type": "object"
+                  }
                 }
               }
             },
-            "description": "Request Timeout, with one of these reasons:\n\n- `too-late`: The body did not come within 5 seconds."
+            "description": "Request Timeout, with one of these reasons:\n\n- `too-late`: The body did not come within 30 seconds."
           },
           "413": {
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/Refusal",
                   "properties": {
-                    "detail": {
-                      "description": "What is wrong, for a person to read. It is not always there, and its text may change: a program goes by `reason`.",
-                      "type": "string"
-                    },
                     "reason": {
-                      "description": "Why it came to nothing, a fixed word.",
                       "enum": [
                         "too-large"
-                      ],
-                      "type": "string"
+                      ]
                     }
-                  },
-                  "required": [
-                    "reason"
-                  ],
-                  "type": "object"
+                  }
                 }
               }
             },
@@ -2761,7 +2224,7 @@
                 }
               }
             },
-            "description": "It is so."
+            "description": "It is done."
           }
         },
         "summary": "What the card is and how it is",

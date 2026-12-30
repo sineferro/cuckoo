@@ -10,11 +10,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sineferro/cuckoo/internal/savedtest"
+	"github.com/sineferro/libhootl/files/sealed/sealedtest"
 )
 
 func TestSavedForm(t *testing.T) {
-	savedtest.Is(t, version, saved{}, map[string]string{
+	sealedtest.Gob[saved](t, "testdata/saved.txt", version, map[string]string{
 		"hca.state.listed":          "it is counted anew of the keys",
 		"hca.pair.host":             "it is made anew at each use",
 		"hca.port.logged":           "a process that loads a state has a log of its own",
@@ -48,11 +48,7 @@ func TestFaultsStay(t *testing.T) {
 	if got := l.nic.Faults(); got != want {
 		t.Errorf("after a reset %+v", got)
 	}
-	d.f.Quiesce()
-	b, err := d.f.Save()
-	if err != nil {
-		t.Fatal(err)
-	}
+	b := d.saved()
 	e.f.Quiesce()
 	if err := e.f.Load(b); err != nil || o.nic.Faults() != want {
 		t.Errorf("after a load %+v, %v", o.nic.Faults(), err)
@@ -62,17 +58,8 @@ func TestFaultsStay(t *testing.T) {
 // The firmware starts anew with what it had where it was saved.
 func TestRestartAfterALoad(t *testing.T) {
 	d := newLab(t).infiniband(t)
-	d.f.Quiesce()
-	b, err := d.f.Save()
-	if err != nil {
-		t.Fatal(err)
-	}
 	l := newLab(t)
-	other := l.driver(t, 0)
-	other.f.Quiesce()
-	if err := other.f.Load(b); err != nil {
-		t.Fatal(err)
-	}
+	other := d.moves(l)
 	other.f.Resume()
 	version := other.word(0)
 	l.nic.Hang()
@@ -91,29 +78,14 @@ func TestRestartAfterALoad(t *testing.T) {
 // What a state says of sizes and places is held to what the adapter takes for granted.
 func TestStatesThatDoNotFitTogether(t *testing.T) {
 	d := newLab(t).driver(t, 0).open().speak()
+	w := d.sender()
+	d.steer(d.receiver(), 0)
 	pair := d.pair(kindReliable).number
 	ready := d.pair(kindReliable)
 	ready.open(5, peerIP, peerMAC)
 	shared, _, _ := d.shared(0x90c, 0)
-	d.f.Quiesce()
-	good, err := d.f.Save()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for name, change := range map[string]func(s *saved){
-		"a pair's requests":     func(s *saved) { s.State.Pairs[pair].Requests.Pages = nil },
-		"a pair's buffers":      func(s *saved) { s.State.Pairs[pair].Buffers.Pages = nil },
-		"a pair's connection":   func(s *saved) { s.State.Pairs[pair].Link.At = 1 },
-		"a shared queue":        func(s *saved) { s.State.Shared[shared].Ring.Pages = nil },
-		"a shared queue's step": func(s *saved) { s.State.Shared[shared].Ring.LogStride = 3 },
-		"a key's pages":         func(s *saved) { s.State.Keys[d.key>>8].Shift = 64 },
-		"no MTU of a pair":      func(s *saved) { s.State.Pairs[ready.number].Link.MTU = 0 },
-		"the port's MTU":        func(s *saved) { s.Physical.Port.MTU = maxMTU + 1 },
-		"no MTU on InfiniBand":  func(s *saved) { s.Physical.Port.Link.Info[36] = 0 },
-		"an MTU on InfiniBand":  func(s *saved) { s.Physical.Port.Link.Info[36] = 6 << 4 },
-		"frames to lose":        func(s *saved) { s.Physical.Port.LoseFrames = -1 },
-		"sends to fail":         func(s *saved) { s.Physical.Faults.FailSends = -1 },
-	} {
+	good := d.saved()
+	load := func(change func(s *saved)) error {
 		var s saved
 		if err := gob.NewDecoder(bytes.NewReader(good)).Decode(&s); err != nil {
 			t.Fatal(err)
@@ -123,15 +95,47 @@ func TestStatesThatDoNotFitTogether(t *testing.T) {
 		if err := gob.NewEncoder(&b).Encode(s); err != nil {
 			t.Fatal(err)
 		}
-		if err := d.f.Check(b.Bytes()); !errors.Is(err, ErrState) || !strings.HasSuffix(err.Error(), ": it is damaged") {
+		return d.f.Load(b.Bytes())
+	}
+	for name, change := range map[string]func(s *saved){
+		"no port":          func(s *saved) { s.Physical = nil },
+		"events' pages":    func(s *saved) { s.State.EQs[d.eq].Ring.Pages = nil },
+		"completions":      func(s *saved) { s.State.CQs[d.cq].Ring.LogSize = 40 },
+		"entry's size":     func(s *saved) { s.State.CQs[d.cq].Ring.LogStride = 4 },
+		"longer entry":     func(s *saved) { s.State.CQs[d.cq].Ring.LogStride = 7; s.State.CQs[d.cq].Ring.LogSize = 2 },
+		"requests":         func(s *saved) { s.State.SQs[w.number].Ring.LogSize = 16 },
+		"queue's context":  func(s *saved) { s.State.SQs[w.number].Context = nil },
+		"receiver's words": func(s *saved) { s.State.TIRs[1<<19] = []byte{1} },
+		"pair's context": func(s *saved) {
+			q := s.State.Pairs[pair]
+			q.Context, q.NoRequests, q.NoBuffers = nil, true, true
+		},
+		"a pair's requests":     func(s *saved) { s.State.Pairs[pair].Requests.Pages = nil },
+		"a pair's buffers":      func(s *saved) { s.State.Pairs[pair].Buffers.Pages = nil },
+		"a pair's connection":   func(s *saved) { s.State.Pairs[pair].Link.At = 1 },
+		"a shared queue":        func(s *saved) { s.State.Shared[shared].Ring.Pages = nil },
+		"a shared queue's step": func(s *saved) { s.State.Shared[shared].Ring.LogStride = 3 },
+		"a key's pages":         func(s *saved) { s.State.Keys[d.key>>8].Shift = 64 },
+		"no MTU of a pair":      func(s *saved) { s.State.Pairs[ready.number].Link.MTU = 0 },
+		"the port's MTU":        func(s *saved) { s.Physical.Port.Chosen.MTU = maxMTU + 1 },
+		"no MTU on InfiniBand":  func(s *saved) { s.Physical.Port.Link.Info[36] = 0 },
+		"an MTU on InfiniBand":  func(s *saved) { s.Physical.Port.Link.Info[36] = 6 << 4 },
+		"frames to lose":        func(s *saved) { s.Physical.Port.Cable.LoseFrames = -1 },
+		"sends to fail":         func(s *saved) { s.Physical.Faults.FailSends = -1 },
+	} {
+		if err := load(change); !errors.Is(err, ErrState) || !strings.HasSuffix(err.Error(), ": it is damaged") {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+	err := load(func(s *saved) { s.Version++ })
+	if !errors.Is(err, ErrState) || !strings.Contains(err.Error(), "it has version") {
+		t.Errorf("of another version: %v", err)
 	}
 	another := newLab(t).nic.Function(Place{Number: 1})
 	if err := another.Check(good); !errors.Is(err, ErrState) || !strings.HasSuffix(err.Error(), "of function 0, and not 1") {
 		t.Errorf("at another function: %v", err)
 	}
-	if err := d.f.Check(good); err != nil {
+	if err := errors.Join(d.f.Check(good), d.f.Load(good)); err != nil {
 		t.Error(err)
 	}
 	var s state
@@ -166,7 +170,7 @@ func TestStateSizeWithLateFrames(t *testing.T) {
 
 func TestSaving(t *testing.T) {
 	l, d, out := joined(t)
-	l.now.Store(int64(7 * time.Second))
+	l.pass(uint64(7 * time.Second))
 	d[1].put(firstUserPage+0x20, 0) // half a doorbell
 	for i := range d {
 		d[i].f.Quiesce()
@@ -180,7 +184,7 @@ func TestSaving(t *testing.T) {
 		t.Error("frames may still be on their way")
 	}
 	other := newLab(t)
-	other.now.Store(int64(3 * time.Second)) // its machine has run for another time
+	other.pass(uint64(3 * time.Second)) // its machine has run for another time
 	for i := range d {
 		b, err := d[i].f.Save()
 		if err != nil || uint64(len(b)) > d[i].f.StateSize() {
@@ -244,48 +248,4 @@ func TestStateSize(t *testing.T) {
 			t.Errorf("only %d and %d frames were kept", held, arrived)
 		}
 	})
-}
-
-func TestStatesThatAreNotSound(t *testing.T) {
-	d := newLab(t).driver(t, 0).open()
-	w := d.sender()
-	d.steer(d.receiver(), 0)
-	pair := d.pair(kindReliable).number
-	d.f.Quiesce()
-	good, err := d.f.Save()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for name, change := range map[string]func(s *saved){
-		"version":         func(s *saved) { s.Version++ },
-		"function":        func(s *saved) { s.Number++ },
-		"no port":         func(s *saved) { s.Physical = nil },
-		"events' pages":   func(s *saved) { s.State.EQs[d.eq].Ring.Pages = nil },
-		"completions":     func(s *saved) { s.State.CQs[d.cq].Ring.LogSize = 40 },
-		"entry's size":    func(s *saved) { s.State.CQs[d.cq].Ring.LogStride = 4 },
-		"longer entry":    func(s *saved) { s.State.CQs[d.cq].Ring.LogStride = 7; s.State.CQs[d.cq].Ring.LogSize = 2 },
-		"requests":        func(s *saved) { s.State.SQs[w.number].Ring.LogSize = 16 },
-		"queue's context": func(s *saved) { s.State.SQs[w.number].Context = nil },
-		"pair's context": func(s *saved) {
-			q := s.State.Pairs[pair]
-			q.Context, q.NoRequests, q.NoBuffers = nil, true, true
-		},
-		"receiver's words": func(s *saved) { s.State.TIRs[1<<19] = []byte{1} },
-	} {
-		s := saved{}
-		if err := gob.NewDecoder(bytes.NewReader(good)).Decode(&s); err != nil {
-			t.Fatal(err)
-		}
-		change(&s)
-		var b bytes.Buffer
-		if err := gob.NewEncoder(&b).Encode(s); err != nil {
-			t.Fatal(err)
-		}
-		if err := d.f.Load(b.Bytes()); !errors.Is(err, ErrState) {
-			t.Errorf("%s: %v", name, err)
-		}
-	}
-	if err := d.f.Load(good); err != nil {
-		t.Error(err)
-	}
 }

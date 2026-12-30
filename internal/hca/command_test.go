@@ -5,6 +5,7 @@ package hca
 import (
 	"bytes"
 	"log/slog"
+	"strings"
 	"testing"
 )
 
@@ -166,5 +167,29 @@ func TestComplainsOnce(t *testing.T) {
 	d.settle()
 	if n := bytes.Count(b.Bytes(), []byte("no completion queue")); n != 1 {
 		t.Error("a complaint after a reset")
+	}
+}
+
+// The log names what was refused as the driver's own log does.
+func TestTheLogNamesWhatIsRefused(t *testing.T) {
+	l := newLab(t)
+	var log bytes.Buffer
+	l.nic.Log = slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	d := l.driver(t, 0)
+	mtu := message(0x805, 32)
+	mtu[11], mtu[10] = 0x03, 0x50
+	for _, c := range []struct {
+		in   []byte
+		s    status
+		want string
+	}{
+		{message(0x7ff, 16), badOperation, `msg="a command that is not known" number=0x7ff`},
+		{with(message(0x302, 16), 8, 9), badIndex, `command="0x302 DESTROY_EQ" status=0xa`},
+		{mtu, badParameter, `register="0x5003 PMTU"`},
+	} {
+		log.Reset()
+		if d.wants(c.in, c.s); !strings.Contains(log.String(), c.want) {
+			t.Errorf("want %s: %s", c.want, &log)
+		}
 	}
 }

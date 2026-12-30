@@ -86,8 +86,9 @@ management side, and from there in the flash.
 
 ## A snapshot
 
-1. The server finishes what the function was asked for, and has it stand still. Frames that come then wait in the card or in the
-   kernel, but for [one that comes at that very moment](next.md#known-limits).
+1. The server finishes what the function was asked for, or for half a second at most what it has to send, and has it stand still.
+   What is left is saved, and sent later. Frames that come then wait in the card or in the kernel, but for [one that comes at
+   that very moment](next.md#known-limits).
 2. It saves the function: its configuration space, the adapter's part, and with the physical function what all share, the flash
    with its images too.
 3. A machine that is loaded gives this to a server with the same card file. A state of another card, function or version is

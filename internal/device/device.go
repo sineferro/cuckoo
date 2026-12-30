@@ -5,26 +5,27 @@ package device
 
 import (
 	"errors"
+	"fmt"
 	"log/slog"
 	"slices"
 	"sync"
-	"sync/atomic"
+
+	"github.com/sineferro/libhootl/pcie/configspace"
+	"github.com/sineferro/libhootl/pcie/vfiouser"
 
 	"github.com/sineferro/cuckoo/internal/cardfile"
 	"github.com/sineferro/cuckoo/internal/flash"
 	"github.com/sineferro/cuckoo/internal/gateway"
 	"github.com/sineferro/cuckoo/internal/hca"
 	"github.com/sineferro/cuckoo/internal/image"
-	"github.com/sineferro/cuckoo/internal/pci"
 	"github.com/sineferro/cuckoo/internal/pcitext"
 	"github.com/sineferro/cuckoo/internal/registers"
 )
 
-// Sizes of the BARs, and the number of interrupts.
+// Sizes of the BARs.
 const (
 	physicalBAR = 32 << 20
 	virtualBAR  = hca.BARSize
-	vectors     = 64
 )
 
 // Card is a card with all of its functions.
@@ -37,7 +38,7 @@ type Card struct {
 	beside    Beside
 	crossing  sync.Mutex // held while the mode is read and brought into force, and taken with nothing else held but run
 
-	mu        sync.Mutex // of what is below, and of each function's space and each side
+	mu        sync.Mutex // of what is below, and of each side; the functions are described, get power and fall off with it held
 	wanted    *identity  // that the card gets once its own computer has let go of it, or nil
 	flash     *flash.Flash
 	registers *registers.Registers
@@ -47,13 +48,8 @@ type Card struct {
 type side struct {
 	is        hca.Side
 	functions []*Function
-	off       atomic.Bool // the bus; written with mu held, and read without, as an access of the BAR waits for nobody
-	bus
-	gateway gateway.Gateway
+	gateway   gateway.Gateway
 }
-
-// bus is how the link of PCI Express is to be if it is to be slower or narrower than at best, and else 0.
-type bus struct{ Speed, Width int }
 
 // Inside is what joins the adapters of a card that has a computer of its own.
 type Inside interface {
@@ -105,8 +101,8 @@ func (none) GoOn()            {}
 func (c *Card) Join(b Beside) { c.beside = b }
 
 // Common is what the bus sees alike of all functions of the server's side.
-func (c *Card) Common() pci.Function {
-	return pci.Function{
+func (c *Card) Common() configspace.Description {
+	return configspace.Description{
 		SubsystemVendor: c.file.PCI.Subsystem.Vendor, Subsystem: c.file.PCI.Subsystem.Device,
 		Revision: uint8(c.file.PCI.Revision), Speed: int(c.file.PCI.MaxLink.Speed), Width: c.file.PCI.MaxLink.Width,
 	}
@@ -155,7 +151,7 @@ func New(c cardfile.Card, f cardfile.Family, fl *flash.Flash, adapter func(hca.P
 		for n := range count {
 			function := &Function{card: card, side: of, number: n}
 			function.hca = adapter(hca.Place{Number: n, Side: of.is, Access: function.access})
-			function.space = card.space(function)
+			function.Function = vfiouser.NewFunction(card.tells(function), function)
 			of.functions = append(of.functions, function)
 		}
 		card.functions = append(card.functions, of.functions...)
@@ -174,23 +170,35 @@ func (c *Card) InfiniBand() bool {
 // Virtual functions can only ask who the card is.
 func (f *Function) access(id uint16, set bool, data []byte) byte {
 	const identity, abilities = 0x9020, 0x907f
-	if !f.physical() && (set || id != identity && id != abilities) {
-		return byte(registers.NoRegister)
+	status := registers.NoRegister
+	if f.physical() || !set && (id == identity || id == abilities) {
+		f.card.mu.Lock()
+		status = f.card.registers.Access(id, set, data)
+		f.card.mu.Unlock()
 	}
-	f.card.mu.Lock()
-	defer f.card.mu.Unlock()
-	return byte(f.card.registers.Access(id, set, data))
+	if status != registers.OK {
+		f.card.log.Debug("refused", "function", f.number, "register", registers.Name(id), "status", fmt.Sprintf("%#x", status))
+	}
+	return byte(status)
 }
 
 // Functions are the card's functions: the physical one, as many virtual ones as it can ever have, and then those of the card's
 // own computer if there is one, that at the port first.
 func (c *Card) Functions() []*Function { return c.functions }
 
-// space is the configuration space of a function as the firmware makes it when it starts.
-func (c *Card) space(function *Function) *pci.Space {
+// describe has each function tell from its next reset on what the firmware and the card are now.
+func (c *Card) describe() {
+	for _, f := range c.functions {
+		f.Describe(c.tells(f))
+	}
+}
+
+// tells is what a function's configuration space is made from.
+func (c *Card) tells(function *Function) configspace.Description {
 	const ethernetController, infiniBandController = 0x020000, 0x020700
 	f := c.Common()
-	f.Vendor, f.Device, f.Class, f.Vectors = c.file.PCI.ID.Vendor, c.file.PCI.ID.Device, ethernetController, vectors
+	f.Vendor, f.Device, f.Class, f.Vectors = c.file.PCI.ID.Vendor, c.file.PCI.ID.Device, ethernetController, hca.Vectors
+	f.Table, f.Pending = configspace.Place{Offset: hca.VectorTable}, configspace.Place{Offset: hca.PendingBits}
 	if c.registers.InfiniBand() {
 		f.Class = infiniBandController
 	}
@@ -198,25 +206,24 @@ func (c *Card) space(function *Function) *pci.Space {
 	if !function.physical() {
 		f.Device, size = c.file.PCI.VFID.Device, virtualBAR
 	} else {
-		f.Serial, f.VendorSpecific = uint64(c.file.Unit.GUID), true
-		f.VPD = pci.VPD(c.file.Description, c.vpd())
+		f.Serial = uint64(c.file.Unit.GUID)
+		f.VendorSpecific = &configspace.VendorSpecific{Size: gateway.Size, Registers: ofGateway{c, function.side}}
+		f.VPD = configspace.VPD(c.file.Description, c.vpd())
 		if n := c.registers.VFs(); n > 0 && function.side.is == hca.Server {
-			f.VFs = &pci.VFs{Count: n, Device: c.file.PCI.VFID.Device, BAR: virtualBAR}
+			f.VFs = &configspace.VFs{Count: n, Device: c.file.PCI.VFID.Device, BAR: virtualBAR}
 		}
 	}
-	f.BARs = []pci.BAR{{Size: size, Wide: true, Prefetchable: true}}
-	s := pci.New(f)
-	s.SetLink(function.side.Speed, function.side.Width)
-	return s
+	f.BARs = []configspace.BAR{{Size: size, Wide: true, Prefetchable: true}}
+	return f
 }
 
-func (c *Card) vpd() []pci.Field {
-	fields := []pci.Field{
+func (c *Card) vpd() []configspace.Field {
+	fields := []configspace.Field{
 		{Key: "PN", Value: c.file.PartNumber}, {Key: "EC", Value: c.file.BoardRevision},
 		{Key: "SN", Value: c.file.Unit.SerialNumber},
 	}
 	for _, f := range c.file.VPD {
-		fields = append(fields, pci.Field(f))
+		fields = append(fields, configspace.Field(f))
 	}
 	return fields
 }
@@ -241,10 +248,9 @@ func (c *Card) power(functions []*Function, firmware bool, b Beside) {
 	}
 	for _, f := range functions {
 		if f.physical() {
-			f.side.off.Store(false)
 			f.side.gateway.State = gateway.State{}
 		}
-		f.space = c.space(f)
+		f.PowerCycle()
 	}
 	b.PowerCycle()
 	c.mu.Unlock()
@@ -359,6 +365,7 @@ func (c *Card) identify(asked func() *identity) (_ cardfile.Unit, changed, waits
 	}
 	c.file.PartNumber, c.file.Unit = is.PartNumber, is.Unit // and no more, as the rest is read without the lock
 	c.registers.Identify(uint64(is.Unit.MAC), uint64(is.Unit.GUID))
+	c.describe()
 	return is.Unit, true, false, nil
 }
 
@@ -367,6 +374,7 @@ func (c *Card) restart() {
 	if err := c.registers.Restart(); err != nil {
 		c.log.Error("the firmware starts with the image that it had, as the flash could not be written", "error", err)
 	}
+	c.describe()
 	c.log.Info("firmware started", "version", c.registers.Firmware().Version)
 }
 
@@ -381,32 +389,28 @@ func (c *Card) SetLink(l pcitext.Link) error {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	s := c.server()
-	s.Speed, s.Width = int(l.Speed), l.Width
-	for _, f := range s.functions {
-		f.space.SetLink(s.Speed, s.Width)
+	for _, f := range c.server().functions {
+		f.SetLink(int(l.Speed), l.Width)
 	}
-	c.beside.SetLink(s.Speed, s.Width)
+	c.beside.SetLink(int(l.Speed), l.Width)
 	return nil
 }
 
 // RaiseError has the physical function report an error of PCI Express.
-func (c *Card) RaiseError(name string) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.functions[0].space.Raise(name)
-}
+func (c *Card) RaiseError(name string) error { return c.functions[0].RaiseError(name) }
 
 // FallOff takes the card off the server's bus until its next power cycle: nothing answers there any more.
 func (c *Card) FallOff() {
 	s := c.server()
 	c.mu.Lock()
-	s.off.Store(true)
+	for _, f := range s.functions {
+		f.FallOff()
+	}
 	c.beside.FallOff()
 	c.mu.Unlock()
 	for _, f := range s.functions {
 		f.run.Lock()
-		if s.off.Load() { // a power cycle may have come between, and has it back
+		if f.Off() { // a power cycle may have come between, and has it back
 			f.hca.Quiesce()
 		}
 		f.run.Unlock()
@@ -461,13 +465,14 @@ type Computer struct {
 func (c *Card) Status() Status {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	unit, server := c.file.Unit, c.server()
+	unit, server := c.file.Unit, c.functions[0]
+	speed, width := server.Link()
 	s := Status{
 		Name: c.file.Name, SerialNumber: unit.SerialNumber, MAC: unit.MAC, GUID: unit.GUID, NodeGUID: unit.NodeGUID,
 		Attached: c.functions[0].attached,
 		Firmware: c.registers.Firmware().Version.String(), Settings: len(c.flash.Settings), VFs: c.registers.VFs(),
-		InfiniBand: c.registers.InfiniBand(), OffBus: server.off.Load(),
-		Degraded: pcitext.Link{Speed: pcitext.Speed(server.Speed), Width: server.Width},
+		InfiniBand: c.registers.InfiniBand(), OffBus: server.Off(),
+		Degraded: pcitext.Link{Speed: pcitext.Speed(speed), Width: width},
 	}
 	s.Link = s.Degraded.Or(pcitext.Link(c.file.PCI.MaxLink))
 	if c.file.Computer != nil {

@@ -40,7 +40,8 @@ const (
 	flushed         syndrome = 5
 )
 
-// transmit works on a send queue until it is empty, which it tells. Patient, it stops before that to give others their turn.
+// transmit works on a send queue until it is empty, which it tells. Patient, it stops before that to give others their turn, and
+// else only where a stop leaves no time.
 func (f *Function) transmit(n uint32, q *workQueue, patient bool) bool {
 	if q.State == stateReset {
 		return true
@@ -55,7 +56,7 @@ func (f *Function) transmit(n uint32, q *workQueue, patient bool) bool {
 	q.Posted = posted
 	var room [maxRequest]byte
 	for done := 0; q.Consumed != q.Posted; done++ {
-		if f.off.Load() || patient && (done == batch || f.nic.cable().Busy()) {
+		if f.off.Load() || f.nic.overdue() || patient && (done == batch || f.nic.cable().Busy()) {
 			return false
 		}
 		index := q.Consumed
@@ -164,18 +165,23 @@ func (f *Function) send(q *workQueue, request []byte) syndrome {
 		if most == 0 || size == 0 || size > len(frame) {
 			return wrongLength
 		}
+		began := n.Clock.Now()
 		cut := offload.Segment(frame, size, most, flags&headerSum != 0, flags&dataSum != 0, func(piece []byte) {
+			if n.Clock.Now().Sub(began) >= requestIn {
+				n.port.Counts.Unsent++
+				return
+			}
 			p := steering.Parse(piece)
 			f.leave(&p)
 		})
 		if !cut {
-			n.port.Unfinished++
+			n.port.Counts.Unfinished++
 		}
 		return fine
 	}
 	p := steering.Parse(frame)
 	if !offload.Fill(&p, flags&headerSum != 0, flags&dataSum != 0) {
-		n.port.Unfinished++
+		n.port.Counts.Unfinished++
 	}
 	f.leave(&p)
 	return fine

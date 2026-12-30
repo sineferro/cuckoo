@@ -25,14 +25,14 @@ A pull request is complete: it includes the tests for what it changes, and CI pa
   it does not claim to the driver.
 - **The driver pib** is under the GPL version 2 or the OpenIB.org BSD licence, and so is a change to it. Its files keep
   their headers. After a change run `make pib-changes`.
-- **The program beside QEMU and the one for the guest** share `internal/program`, which is their command line, and
-  `internal/yamlfile`, which reads their files, and nothing else.
+- **The program beside QEMU and the one for the guest** share libhootl's `program`, which is their command line, and
+  its `yamlfile`, which reads their files, and nothing else.
 - **Layers.** `layers_test.go` holds what each package may import, and a package that has no place there fails. Give a new
   one its place first.
 - **Input.** A driver, a peer or a switch may send nonsense or nothing. No input ends the process or takes its memory, and a
   new parser gets a fuzz target, and its line in the `Makefile`. [docs/bounds.md](docs/bounds.md) has each limit.
-- **Time.** Logic never reads the wall clock or uses `math/rand`. Time comes through `internal/clock`. Tests wait on events,
-  never on time.
+- **Time.** Logic never reads the wall clock or uses `math/rand`. Time comes through a clock of libhootl's. Tests wait on
+  events, never on time.
 - **Form.** Plain ASCII, lines of at most 130 columns, and every file of Go, C, shell and Python but those of `third_party/pib`
   starts with `SPDX-License-Identifier: Apache-2.0` in a comment, behind the `#!` of a script. `docs/reference` is written by
   `make reference`, of the code.

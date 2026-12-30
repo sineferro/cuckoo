@@ -16,15 +16,17 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sineferro/libhootl/api/operator"
+	"github.com/sineferro/libhootl/clock"
+	"github.com/sineferro/libhootl/pcie/configspace"
+	"github.com/sineferro/libhootl/pcie/vfiouser"
+	"github.com/sineferro/libhootl/testing/reference"
+
 	"github.com/sineferro/cuckoo/internal/cardfile"
-	"github.com/sineferro/cuckoo/internal/clock"
 	"github.com/sineferro/cuckoo/internal/device"
 	"github.com/sineferro/cuckoo/internal/flash"
 	"github.com/sineferro/cuckoo/internal/hca"
-	"github.com/sineferro/cuckoo/internal/pci"
 	"github.com/sineferro/cuckoo/internal/pcitext"
-	"github.com/sineferro/cuckoo/internal/reference"
-	"github.com/sineferro/cuckoo/internal/vfiouser"
 )
 
 // cable takes all and gives nothing. Somebody may be at its other end.
@@ -54,11 +56,7 @@ func newCard(t *testing.T, example string) (*device.Card, *hca.NIC) {
 	}
 	nic := hca.New(hca.Config{
 		Speed: 100, Lanes: 4, Wire: cable{true}, Fabric: cable{},
-		Clock: clock.Clock{
-			Now:   func() time.Duration { return 0 },
-			Alarm: func(time.Duration) <-chan time.Time { return nil }, // it never rings
-		},
-		Log: quiet,
+		Clock: clock.NewDriven(time.Unix(0, 0)), Log: quiet, // nothing moves that clock
 	})
 	t.Cleanup(func() { nic.Close(); f.Close() })
 	card := device.New(c, family, f, func(p hca.Place) hca.HCA { return nic.Function(p) }, nil, quiet)
@@ -71,7 +69,7 @@ func same(n *hca.NIC) func(func(*hca.NIC)) { return func(do func(*hca.NIC)) { do
 func handlerOf(t *testing.T, example string) http.Handler {
 	t.Helper()
 	card, nic := newCard(t, example)
-	return handler(card, nic, same(nic), nil, quiet)
+	return Handler(card, nic, same(nic), nil, quiet)
 }
 
 const usual = `{"name": "SIM-CX7-1E", "attached": true,
@@ -195,7 +193,7 @@ func TestIdentity(t *testing.T) {
 	var log strings.Builder
 	card, nic := newCard(t, "connectx-7-ethernet")
 	card.Functions()[0].Detach()
-	h := handler(card, nic, same(nic), nil, slog.New(slog.NewTextHandler(&log, nil)))
+	h := Handler(card, nic, same(nic), nil, slog.New(slog.NewTextHandler(&log, nil)))
 	all := is{"attached": "false", "unit.serialNumber": `"SIM0000009"`, "unit.mac": mac, "unit.guid": guid}
 	whole := maps.Clone(all)
 	whole["unit.nodeGuid"] = node
@@ -284,7 +282,7 @@ func TestWordsAreKnown(t *testing.T) {
 			t.Errorf("%s: %d, %s", s, status, answer)
 		}
 	}
-	correctable, uncorrectable := pci.Errors()
+	correctable, uncorrectable := configspace.Errors()
 	for _, e := range slices.Concat(correctable, uncorrectable) {
 		if status, answer := ask(h, "POST", "card/error", `{"error": "`+e+`"}`); status != http.StatusNoContent {
 			t.Errorf("%s: %d, %s", e, status, answer)
@@ -292,12 +290,22 @@ func TestWordsAreKnown(t *testing.T) {
 	}
 }
 
+// at is what a document has at a path, nil for nothing.
+func at(v any, path ...string) any {
+	for _, key := range path {
+		m, _ := v.(map[string]any)
+		v = m[key]
+	}
+	return v
+}
+
 // A refusal changes nothing, and has a word that the document gives for that call and status.
 func TestRefusals(t *testing.T) {
 	done := 0
 	card, nic := newCard(t, "connectx-7-ethernet")
 	all := append(calls(card, nic, same(nic), nil), orderCalls(nil)...)
-	h, document := newAPI(info(), groups, all, func(string, any) { done++ })
+	api := newAPI(info(), groups, all, func(string, any) { done++ })
+	h, document := api.Open(), api.Document()
 	if status, answer := ask(h, "POST", "card/link", `{"speed": "8GT/s"}`); status != 204 {
 		t.Fatal(answer)
 	}
@@ -308,80 +316,81 @@ func TestRefusals(t *testing.T) {
 		status             int
 		word               string
 	}{
-		{"POST", "card/link", ``, 400, badBody},
-		{"POST", "card/link", `{`, 400, badBody},
-		{"POST", "card/link", `{} {}`, 400, badBody},
-		{"POST", "card/link", `[]`, 400, badBody},
-		{"POST", "card/link", `null`, 400, badBody},
-		{"POST", "card/link", `{"width": 0}`, 400, badBody},
-		{"POST", "card/link", `{"width": 3}`, 400, badBody},
-		{"POST", "card/link", `{"width": 32}`, 400, badBody},
-		{"POST", "card/link", `{"width": "8"}`, 400, badBody},
-		{"POST", "card/link", `{"Width": 8}`, 400, badBody},
-		{"POST", "card/link", `{"width": 8, "width": 4}`, 400, badBody},
-		{"POST", "card/link", `{"width": 8, "lanes": 8}`, 400, badBody},
-		{"POST", "card/link", `{"speed": 3}`, 400, badBody},
-		{"POST", "card/link", `{"speed": ""}`, 400, badBody},
-		{"POST", "card/link", `{"speed": "9GT/s"}`, 400, badBody},
+		{"POST", "card/link", ``, 400, operator.BadBody},
+		{"POST", "card/link", `{`, 400, operator.BadBody},
+		{"POST", "card/link", `{} {}`, 400, operator.BadBody},
+		{"POST", "card/link", `[]`, 400, operator.BadBody},
+		{"POST", "card/link", `null`, 400, operator.BadBody},
+		{"POST", "card/link", `{"width": 0}`, 400, operator.BadBody},
+		{"POST", "card/link", `{"width": 3}`, 400, operator.BadBody},
+		{"POST", "card/link", `{"width": 32}`, 400, operator.BadBody},
+		{"POST", "card/link", `{"width": "8"}`, 400, operator.BadBody},
+		{"POST", "card/link", `{"Width": 8}`, 400, operator.BadBody},
+		{"POST", "card/link", `{"width": 8, "width": 4}`, 400, operator.BadBody},
+		{"POST", "card/link", `{"width": 8, "lanes": 8}`, 400, operator.BadBody},
+		{"POST", "card/link", `{"speed": 3}`, 400, operator.BadBody},
+		{"POST", "card/link", `{"speed": ""}`, 400, operator.BadBody},
+		{"POST", "card/link", `{"speed": "9GT/s"}`, 400, operator.BadBody},
 		{"POST", "card/link", `{"speed": "64GT/s", "width": 8}`, 422, unsupported},
-		{"POST", "card/error", `{}`, 400, badBody},
-		{"POST", "card/error", `{"error": "spilt-coffee"}`, 400, badBody},
-		{"POST", "card/fall-off", `{"now": true}`, 400, badBody},
-		{"POST", "card/fall-off", `no`, 400, badBody},
-		{"POST", "flash/fail", `{"bytes": -1}`, 400, badBody},
-		{"POST", "port/errors", `{}`, 400, badBody},
-		{"POST", "port/errors", `{"count": null}`, 400, badBody},
-		{"POST", "port/errors", `{"count": 0}`, 400, badBody},
-		{"POST", "port/errors", `{"count": 1.5}`, 400, badBody},
-		{"POST", "port/errors", `{"count": 1e30}`, 400, badBody},
-		{"POST", "port/lose-frames", `{"count": 1, "skip": -1}`, 400, badBody},
-		{"POST", "port/lose-frames", `{"count": -1}`, 400, badBody},
-		{"POST", "port/lose-frames", `{}`, 400, badBody},
-		{"POST", "port/fail-sends", `{"count": -1}`, 400, badBody},
-		{"POST", "firmware/lose-commands", `{"count": -1}`, 400, badBody},
-		{"POST", "port/delay-frames", `{"delay": ""}`, 400, badBody},
-		{"POST", "port/delay-frames", `{"delay": 5}`, 400, badBody},
-		{"POST", "port/delay-frames", `{"delay": "soon"}`, 400, badBody},
-		{"POST", "port/delay-frames", `{"delay": "-1us"}`, 400, badBody},
-		{"POST", "port/delay-frames", `{"delay": "1001ms"}`, 400, badBody},
-		{"POST", "card/identity", ``, 400, badBody},
-		{"POST", "card/identity", `{"serialNumber": ""}`, 400, badBody},
-		{"POST", "card/identity", `{"serialNumber": "SIM\u00e9"}`, 400, badBody},
-		{"POST", "card/identity", `{"partNumber": ""}`, 400, badBody},
-		{"POST", "card/identity", `{"mac": ""}`, 400, badBody},
-		{"POST", "card/identity", `{"mac": "00:00:00:00:00:00"}`, 400, badBody},
-		{"POST", "card/identity", `{"mac": "ff:ff:ff:ff:ff:ff"}`, 400, badBody},
-		{"POST", "card/identity", `{"mac": "02:00:00:00:71:0A"}`, 400, badBody},
-		{"POST", "card/identity", `{"guid": ""}`, 400, badBody},
-		{"POST", "card/identity", `{"guid": "02:00:00:00:71:01"}`, 400, badBody},
-		{"POST", "card/identity", `{"nodeGuid": ""}`, 400, badBody},
-		{"POST", "card/identity", `{"nodeGuid": "00:00:00:00:00:00:00:00"}`, 400, badBody},
-		{"POST", "card/identity", `{"pciSerialNumber": "02:00:00:03:00:00:71:01"}`, 400, badBody},
+		{"POST", "card/error", `{}`, 400, operator.BadBody},
+		{"POST", "card/error", `{"error": "spilt-coffee"}`, 400, operator.BadBody},
+		{"POST", "card/fall-off", `{"now": true}`, 400, operator.BadBody},
+		{"POST", "card/fall-off", `no`, 400, operator.BadBody},
+		{"POST", "flash/fail", `{"bytes": -1}`, 400, operator.BadBody},
+		{"POST", "port/errors", `{}`, 400, operator.BadBody},
+		{"POST", "port/errors", `{"count": null}`, 400, operator.BadBody},
+		{"POST", "port/errors", `{"count": 0}`, 400, operator.BadBody},
+		{"POST", "port/errors", `{"count": 1.5}`, 400, operator.BadBody},
+		{"POST", "port/errors", `{"count": 1e30}`, 400, operator.BadBody},
+		{"POST", "port/lose-frames", `{"count": 1, "skip": -1}`, 400, operator.BadBody},
+		{"POST", "port/lose-frames", `{"count": -1}`, 400, operator.BadBody},
+		{"POST", "port/lose-frames", `{}`, 400, operator.BadBody},
+		{"POST", "port/fail-sends", `{"count": -1}`, 400, operator.BadBody},
+		{"POST", "firmware/lose-commands", `{"count": -1}`, 400, operator.BadBody},
+		{"POST", "port/delay-frames", `{"delay": ""}`, 400, operator.BadBody},
+		{"POST", "port/delay-frames", `{"delay": 5}`, 400, operator.BadBody},
+		{"POST", "port/delay-frames", `{"delay": "soon"}`, 400, operator.BadBody},
+		{"POST", "port/delay-frames", `{"delay": "-1us"}`, 400, operator.BadBody},
+		{"POST", "port/delay-frames", `{"delay": "1001ms"}`, 400, operator.BadBody},
+		{"POST", "card/identity", ``, 400, operator.BadBody},
+		{"POST", "card/identity", `{"serialNumber": ""}`, 400, operator.BadBody},
+		{"POST", "card/identity", `{"serialNumber": "SIM\u00e9"}`, 400, operator.BadBody},
+		{"POST", "card/identity", `{"partNumber": ""}`, 400, operator.BadBody},
+		{"POST", "card/identity", `{"mac": ""}`, 400, operator.BadBody},
+		{"POST", "card/identity", `{"mac": "00:00:00:00:00:00"}`, 400, operator.BadBody},
+		{"POST", "card/identity", `{"mac": "ff:ff:ff:ff:ff:ff"}`, 400, operator.BadBody},
+		{"POST", "card/identity", `{"mac": "02:00:00:00:71:0A"}`, 400, operator.BadBody},
+		{"POST", "card/identity", `{"guid": ""}`, 400, operator.BadBody},
+		{"POST", "card/identity", `{"guid": "02:00:00:00:71:01"}`, 400, operator.BadBody},
+		{"POST", "card/identity", `{"nodeGuid": ""}`, 400, operator.BadBody},
+		{"POST", "card/identity", `{"nodeGuid": "00:00:00:00:00:00:00:00"}`, 400, operator.BadBody},
+		{"POST", "card/identity", `{"pciSerialNumber": "02:00:00:03:00:00:71:01"}`, 400, operator.BadBody},
 		{"POST", "card/identity", `{"serialNumber": "SIM0000009"}`, 409, attached},
-		{"POST", "card/mode", `{}`, 400, badBody},
+		{"POST", "card/mode", `{}`, 400, operator.BadBody},
 		{"POST", "card/mode", `{"mode": "nic"}`, 422, unsupported},
-		{"POST", "port/down", `{"count": "` + strings.Repeat("1", maxBody) + `"}`, 413, tooLarge},
-		{"GET", "card/power-cycle", ``, 405, noMethod},
-		{"POST", "status", ``, 405, noMethod},
-		{"POST", "computer/orders", ``, 405, noMethod},
-		{"POST", "card/dance", `{}`, 404, noRoute},
-		{"GET", "", ``, 404, noRoute},
+		{"POST", "port/down", `{"count": "` + strings.Repeat("1", maxBody) + `"}`, 413, operator.TooLarge},
+		{"GET", "card/power-cycle", ``, 405, operator.NoMethod},
+		{"POST", "status", ``, 405, operator.NoMethod},
+		{"POST", "computer/orders", ``, 405, operator.NoMethod},
+		{"POST", "card/dance", `{}`, 404, operator.NoRoute},
+		{"GET", "", ``, 404, operator.NoRoute},
 	} {
 		status, answer := ask(h, c.method, c.path, c.body)
-		var said refusal
+		var said operator.Refusal
 		if err := json.Unmarshal([]byte(answer), &said); err != nil || status != c.status || said.Reason != c.word ||
-			(said.Detail != "") != (c.word == badBody || c.word == unsupported || c.word == attached) {
+			(said.Detail != "") != (c.word == operator.BadBody || c.word == unsupported || c.word == attached) {
 			t.Errorf("%s %s %.60s: %d, %s, want %d, %s", c.method, c.path, c.body, status, answer, c.status, c.word)
 		}
 		named[c.word] = true
-		if c.word == noRoute || c.word == noMethod {
-			if !strings.Contains(document.Info.Description, strconv.Itoa(status)+" `"+c.word+"`") {
+		if c.word == operator.NoRoute || c.word == operator.NoMethod {
+			if !strings.Contains(at(document, "info", "description").(string), strconv.Itoa(status)+" `"+c.word+"`") {
 				t.Errorf("the document does not name %s", c.word)
 			}
 			continue
 		}
-		in := document.Paths["/v0/"+c.path].Post.Responses[strconv.Itoa(c.status)]
-		if in == nil || !slices.Contains(in.Content[jsonType].Schema.Properties["reason"].Enum, any(c.word)) {
+		in := at(document, "paths", "/v0/"+c.path, "post", "responses", strconv.Itoa(c.status), "content", "application/json",
+			"schema", "properties", "reason", "enum")
+		if words, _ := in.([]any); !slices.Contains(words, any(c.word)) {
 			t.Errorf("the document does not say that %s can be refused with %d %s", c.path, status, c.word)
 		}
 	}
@@ -391,9 +400,8 @@ func TestRefusals(t *testing.T) {
 	if done != 1 {
 		t.Errorf("%d acts are told of, and one was done", done)
 	}
-	named[tooLate] = true                           // in TestClientsThatHang
-	named[flashFailed] = true                       // in TestMode
-	named[badQuery], named[otherOrder] = true, true // in TestOrders
+	named[flashFailed] = true // in TestMode
+	named[otherOrder] = true  // in TestOrders
 	for word := range refusals {
 		if !named[word] {
 			t.Errorf("no call is refused with %s", word)
@@ -403,14 +411,14 @@ func TestRefusals(t *testing.T) {
 
 // The detail is for a person, and has nothing of what was sent.
 func TestDetails(t *testing.T) {
-	const other = "the body is missing, is no JSON, has a member twice, or has a number that is too large"
+	const other = "expected one JSON object that has no member twice"
 	h := handlerOf(t, "connectx-7-ethernet")
 	for _, c := range [][3]string{
-		{"card/link", ``, other},
+		{"card/link", ``, "the body is missing"},
 		{"card/link", `{"secret`, other},
 		{"card/link", `{"width": 8, "width": 4}`, other},
-		{"port/errors", `{"count": 1e30}`, other},
-		{"card/link", `"secret"`, "expected object"},
+		{"port/errors", `{"count": 1e30}`, "count: expected an integer in digits alone"},
+		{"card/link", `"secret"`, other},
 		{"card/link", `{"secret": 1, "secrets": 2}`, "there is a member that this call does not have"},
 		{"card/link", `{"Width": 8}`, "there is a member that this call does not have"},
 		{"card/link", `{"width": 3, "speed": 7}`,
@@ -418,7 +426,7 @@ func TestDetails(t *testing.T) {
 		{"card/error", `{"error": "secret"}`, "error: expected value to be one of"},
 		{"port/errors", `{}`, "expected required property count to be present"},
 		{"port/errors", `{"count": 0}`, "count: expected number >= 1"},
-		{"port/delay-frames", `{"delay": "secret"}`, "delay: expected a length of time from 0s to 1s, such as 20ms"},
+		{"port/delay-frames", `{"delay": "secret"}`, "delay: expected string to be a length of time, such as 30s"},
 		{"port/delay-frames", `{"delay": "2s"}`, "delay: expected a length of time from 0s to 1s, such as 20ms"},
 		{"card/link", `{"speed": "64GT/s"}`, "32GT/s and 16 lanes at most"},
 		{"card/identity", `{"mac": "secret"}`, "mac: expected six bytes"},
@@ -429,7 +437,7 @@ func TestDetails(t *testing.T) {
 		{"card/identity", `{"serialNumber": "secret"}`, "a machine has the device: take it out first"},
 	} {
 		_, answer := ask(h, "POST", c[0], c[1])
-		var said refusal
+		var said operator.Refusal
 		if err := json.Unmarshal([]byte(answer), &said); err != nil || !strings.Contains(said.Detail, c[2]) ||
 			strings.Contains(said.Detail, "secret") {
 			t.Errorf("%s %s: %s", c[0], c[1], answer)
@@ -441,7 +449,7 @@ func TestDetails(t *testing.T) {
 func TestTheLogHasTheActs(t *testing.T) {
 	var log strings.Builder
 	card, nic := newCard(t, "connectx-7-ethernet")
-	h := handler(card, nic, same(nic), nil, slog.New(slog.NewTextHandler(&log, nil)))
+	h := Handler(card, nic, same(nic), nil, slog.New(slog.NewTextHandler(&log, nil)))
 	for _, c := range [][2]string{{"port/lose-frames", `{"count": 1000}`}, {"port/lose-frames", `{"count": "x"}`},
 		{"card/link", `{"speed": "64GT/s"}`}, {"port/down", ``}} {
 		ask(h, "POST", c[0], c[1])
@@ -463,17 +471,17 @@ func TestAllowNamesTheMethods(t *testing.T) {
 	for _, c := range [][3]string{{"DELETE", "status", "GET, HEAD"}, {"GET", "port/up", "POST"}} {
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, httptest.NewRequest(c[0], "http://cuckoo/v0/"+c[1], nil))
-		if got := w.Header().Get("Allow"); got != c[2] || w.Header().Get("Content-Type") != jsonType {
+		if got := w.Header().Get("Allow"); got != c[2] || w.Header().Get("Content-Type") != "application/json" {
 			t.Errorf("%s allows %q", c[1], got)
 		}
 	}
 }
 
 func TestReference(t *testing.T) {
-	card, _ := newAPI(info(), groups, append(calls(nil, nil, nil, nil), orderCalls(nil)...), nil)
-	document(t, card, "operator-api.json")
-	device, _ := newAPI(listedInfo(), listedGroups, listedCalls(nil), nil)
-	document(t, device, "listed-device-api.json")
+	card := newAPI(info(), groups, append(calls(nil, nil, nil, nil), orderCalls(nil)...), nil)
+	document(t, card.Open(), "operator-api.json")
+	device := newAPI(listedInfo(), listedGroups, listedCalls(nil), nil)
+	document(t, device.Open(), "listed-device-api.json")
 }
 
 func document(t *testing.T, h http.Handler, file string) {
@@ -493,7 +501,7 @@ func document(t *testing.T, h http.Handler, file string) {
 	if err := out.Encode(document); err != nil {
 		t.Fatal(err)
 	}
-	reference.Is(t, file, b.String())
+	reference.Matches(t, file, b.String())
 }
 
 // The guide has every act, and what it shows is so: each call is made in its order, and answered as it says.
@@ -514,7 +522,7 @@ func TestGuide(t *testing.T) {
 	}
 	const unplug = "(qemu) device_del card0"
 	card, nic := newCard(t, "connectx-7-ethernet")
-	h, asked := handler(card, nic, same(nic), nil, quiet), 0
+	h, asked := Handler(card, nic, same(nic), nil, quiet), 0
 	lines := strings.Split(string(text), "\n")
 	for i, line := range lines {
 		if line == unplug {
@@ -560,7 +568,7 @@ func TestGuide(t *testing.T) {
 
 func TestMode(t *testing.T) {
 	card, nic := newCard(t, "bluefield-3-dpu")
-	h := handler(card, nic, same(nic), nil, quiet)
+	h := Handler(card, nic, same(nic), nil, quiet)
 	want := func(when, computer string) {
 		t.Helper()
 		var is struct{ Computer json.RawMessage }
@@ -581,7 +589,7 @@ func TestMode(t *testing.T) {
 	card.Functions()[len(card.Functions())-1].Attach(&vfiouser.Host{})
 	act("card/power-cycle", "", 204, "")
 	want("after a power cycle", `{"mode":"nic","attached":true}`)
-	act("card/mode", `{"mode": "switch"}`, 400, badBody)
+	act("card/mode", `{"mode": "switch"}`, 400, operator.BadBody)
 	act("flash/fail", `{"bytes": 0}`, 204, "")
 	act("card/mode", `{"mode": "dpu"}`, 507, flashFailed)
 	want("refused", `{"mode":"nic","attached":true}`)
@@ -593,7 +601,7 @@ func TestMode(t *testing.T) {
 func TestTwoAdapters(t *testing.T) {
 	card, server := newCard(t, "bluefield-3-dpu")
 	_, port := newCard(t, "bluefield-3-dpu")
-	h := handler(card, server, same(port), nil, quiet)
+	h := Handler(card, server, same(port), nil, quiet)
 	for _, act := range [][2]string{{"port/down", ""}, {"port/lose-frames", `{"count": 2}`}, {"port/fail-sends", `{"count": 3}`},
 		{"firmware/lose-commands", `{"count": 4}`}, {"firmware/hang", ""}} {
 		ask(h, "POST", act[0], act[1])

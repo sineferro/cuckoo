@@ -184,12 +184,17 @@ func (f *Function) checkTIR(c []byte) status {
 	return badParameter
 }
 
+// receiver is as the driver has written it.
+type receiver []byte
+
+func (r receiver) sound() bool { return len(r) == tirSize }
+
 func (f *Function) createTIR(in, out []byte) status {
 	c := in[workContext:][:tirSize]
 	if s := f.checkTIR(c); s != ok {
 		return s
 	}
-	n, s := number(&f.state, f.state.TIRs, 1<<logQueues, slices.Clone(c))
+	n, s := add(&f.state, f.state.TIRs, queuesOfAKind, slices.Clone(c))
 	be.PutUint32(out[8:], n)
 	return s
 }
@@ -256,7 +261,7 @@ func (f *Function) setRQT(create bool, in, out []byte) status {
 		f.state.RQTs[numberIn(in)] = table
 		return ok
 	}
-	n, s := number(&f.state, f.state.RQTs, 1<<logQueues, table)
+	n, s := add(&f.state, f.state.RQTs, queuesOfAKind, table)
 	be.PutUint32(out[8:], n)
 	return s
 }

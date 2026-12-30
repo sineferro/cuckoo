@@ -5,7 +5,6 @@ package control
 import (
 	"bufio"
 	"context"
-	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -16,7 +15,10 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/sineferro/cuckoo/internal/vfiouser"
+	"github.com/sineferro/libhootl/api/operator"
+	"github.com/sineferro/libhootl/net/httpserver"
+	"github.com/sineferro/libhootl/pcie/vfiouser"
+	"github.com/sineferro/libhootl/testing/isolate"
 )
 
 // pipes is a listener whose clients come by Dial, and which a test has in a bubble of its own time.
@@ -41,7 +43,7 @@ func (p *pipes) Accept() (net.Conn, error) {
 	}
 }
 func (p *pipes) Close() error { p.close(); return nil }
-func (*pipes) Addr() net.Addr { return &net.UnixAddr{} }
+func (*pipes) Addr() net.Addr { return &net.UnixAddr{Net: "unix"} }
 
 func (p *pipes) dial() net.Conn {
 	ours, theirs := net.Pipe()
@@ -51,28 +53,30 @@ func (p *pipes) dial() net.Conn {
 
 const look = "GET /v0/status HTTP/1.1\r\nHost: cuckoo\r\n\r\n"
 
-// A client that hangs is cut off, whatever it hangs in, and until then the others are served.
+// A client that hangs is cut off, whatever it hangs in, and does nothing to the card. Until then the others are served.
 func TestClientsThatHang(t *testing.T) {
 	for _, c := range []struct {
 		name, sends string
 		most        time.Duration
 		answer      string
 	}{
-		{"with nothing", "", headerIn, ""},
-		{"in a header", "GET /v0/status HTTP/1.1\r\nHost:", headerIn, ""},
-		{"in a body", "POST /v0/port/down HTTP/1.1\r\nHost: cuckoo\r\nContent-Length: 2\r\n\r\n{", bodyIn, `408 Request Timeout`},
-		{"in a body, which has a word", "POST /v0/port/down HTTP/1.1\r\nHost: cuckoo\r\nContent-Length: 2\r\n\r\n{", bodyIn,
-			`{"reason":"` + tooLate + `"}`},
-		{"in a body that no call takes", "GET /v0/status HTTP/1.1\r\nHost: cuckoo\r\nContent-Length: 2\r\n\r\n", callIn, ""},
-		{"in a body for no call", "POST /v0/card/dance HTTP/1.1\r\nHost: cuckoo\r\nContent-Length: 2\r\n\r\n", callIn, ""},
-		{"after an answer", look, idleFor, `"name"`},
+		{"with nothing", "", 10 * time.Second, ""},
+		{"in a header", "GET /v0/status HTTP/1.1\r\nHost:", 10 * time.Second, ""},
+		{"in a body", "POST /v0/port/down HTTP/1.1\r\nHost: cuckoo\r\nContent-Length: 2\r\n\r\n{", 30 * time.Second,
+			`{"reason":"` + operator.TooLate + `"}`},
+		{"in a body that no call takes", "GET /v0/status HTTP/1.1\r\nHost: cuckoo\r\nContent-Length: 2\r\n\r\n", time.Minute, ""},
+		{"in a body for no call", "POST /v0/card/dance HTTP/1.1\r\nHost: cuckoo\r\nContent-Length: 2\r\n\r\n", time.Minute, ""},
+		{"after an answer", look, 30 * time.Second, `"name"`},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				l := newPipes()
 				ended := make(chan error)
 				card, nic := newCard(t, "connectx-7-ethernet")
-				go func() { ended <- Serve(l, card, nic, same(nic), nil, quiet) }()
+				ctx, end := context.WithCancel(t.Context())
+				go func() {
+					ended <- httpserver.Serve(ctx, l, httpserver.Config{Handler: Handler(card, nic, same(nic), nil, quiet)})
+				}()
 				start, hangs := time.Now(), l.dial()
 				go io.WriteString(hangs, c.sends)
 				other := l.dial()
@@ -91,83 +95,12 @@ func TestClientsThatHang(t *testing.T) {
 				if nic.Faults().Broken {
 					t.Error("half a body was an act")
 				}
-				l.Close()
-				if err := <-ended; !errors.Is(err, net.ErrClosed) {
+				end()
+				if err := <-ended; err != nil {
 					t.Error(err)
 				}
-				synctest.Wait()
 			})
 		})
-	}
-}
-
-func TestAClientThatDoesNotRead(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		l := newPipes()
-		card, nic := newCard(t, "connectx-7-ethernet")
-		ended := make(chan error)
-		go func() { ended <- Serve(l, card, nic, same(nic), nil, quiet) }()
-		client := l.dial()
-		io.WriteString(client, look)
-		time.Sleep(answerIn + time.Second)
-		client.SetWriteDeadline(time.Now().Add(time.Second))
-		if _, err := io.WriteString(client, look); !errors.Is(err, io.ErrClosedPipe) {
-			t.Error("it is still served:", err)
-		}
-		l.Close()
-		<-ended
-		synctest.Wait()
-	})
-}
-
-// One client too many waits until another has gone, and those that do nothing go.
-func TestTooManyClients(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		l := newPipes()
-		card, nic := newCard(t, "connectx-7-ethernet")
-		ended := make(chan error)
-		go func() { ended <- Serve(l, card, nic, same(nic), nil, quiet) }()
-		var idle []net.Conn
-		for range maxClients {
-			idle = append(idle, l.dial())
-		}
-		more := l.dial()
-		answered := make(chan error, 1)
-		go func() {
-			io.WriteString(more, look)
-			_, err := http.ReadResponse(bufio.NewReader(more), nil)
-			answered <- err
-		}()
-		synctest.Wait()
-		select {
-		case <-answered:
-			t.Error("there is no bound")
-		default:
-		}
-		start := time.Now()
-		if err := <-answered; err != nil || time.Since(start) != headerIn {
-			t.Errorf("%v after %s", err, time.Since(start))
-		}
-		for _, c := range append(idle, more) {
-			c.Close()
-		}
-		l.Close()
-		<-ended
-		synctest.Wait()
-	})
-}
-
-func TestAHeaderThatIsTooLong(t *testing.T) {
-	client := dialed(t)
-	r, _ := http.NewRequest("GET", "http://cuckoo/v0/status", nil)
-	r.Header.Set("Long", strings.Repeat("x", 2*maxHeader))
-	a, err := client.Do(r)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer a.Body.Close()
-	if a.StatusCode != http.StatusRequestHeaderFieldsTooLarge {
-		t.Error(a.Status)
 	}
 }
 
@@ -176,7 +109,7 @@ func TestManyClients(t *testing.T) {
 	client := dialed(t)
 	acts := calls(nil, nil, nil, nil)
 	var all sync.WaitGroup
-	for n := range 2 * maxClients {
+	for n := range 128 {
 		all.Go(func() {
 			for i := range acts {
 				c := acts[(n+i)%len(acts)]
@@ -205,7 +138,7 @@ func TestManyClients(t *testing.T) {
 func TestAMachineBesideTheActs(t *testing.T) {
 	const rounds, bar, command = 200, 0, 4
 	card, nic := newCard(t, "connectx-7-ethernet")
-	h, function := handler(card, nic, same(nic), nil, quiet), card.Functions()[0]
+	h, function := Handler(card, nic, same(nic), nil, quiet), card.Functions()[0]
 	var both sync.WaitGroup
 	both.Go(func() {
 		b := make([]byte, 4)
@@ -218,15 +151,15 @@ func TestAMachineBesideTheActs(t *testing.T) {
 			case 0:
 				function.Reset()
 			case 1:
-				function.Quiesce()
-				saved, err := function.Save()
+				function.Stop()
+				saved, err := function.Snapshot()
 				if err == nil {
-					err = function.Load(saved)
+					err = function.Restore(saved)
 				}
 				if err != nil {
 					t.Error(err)
 				}
-				function.Resume()
+				function.Continue()
 			case 2:
 				function.Detach()
 				function.Attach(&vfiouser.Host{})
@@ -267,17 +200,20 @@ func TestAMachineBesideTheActs(t *testing.T) {
 }
 
 func dialed(t *testing.T) *http.Client {
-	path := filepath.Join(t.TempDir(), "s")
+	path := filepath.Join(isolate.SocketDir(t), "s")
 	l, err := net.Listen("unix", path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	ended := make(chan struct{})
 	card, nic := newCard(t, "connectx-7-ethernet")
-	go func() { defer close(ended); Serve(l, card, nic, same(nic), nil, quiet) }()
+	ctx, end := context.WithCancel(context.Background())
+	ended := make(chan error)
+	go func() {
+		ended <- httpserver.Serve(ctx, l, httpserver.Config{Handler: Handler(card, nic, same(nic), nil, quiet)})
+	}()
 	client := &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 		return new(net.Dialer).DialContext(ctx, "unix", path)
 	}}}
-	t.Cleanup(func() { client.CloseIdleConnections(); l.Close(); <-ended })
+	t.Cleanup(func() { client.CloseIdleConnections(); end(); <-ended })
 	return client
 }

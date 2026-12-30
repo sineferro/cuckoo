@@ -7,19 +7,18 @@ import (
 	"context"
 	"io"
 	"log/slog"
-	"net"
 	"os"
 	"strings"
 
+	"github.com/sineferro/libhootl/cli/program"
+	"github.com/sineferro/libhootl/cli/yamlfile"
+	"github.com/sineferro/libhootl/pcie/vfiouser"
 	"github.com/spf13/cobra"
 	"go.yaml.in/yaml/v3"
 
 	"github.com/sineferro/cuckoo/internal/control"
 	"github.com/sineferro/cuckoo/internal/listed"
 	"github.com/sineferro/cuckoo/internal/listedfile"
-	"github.com/sineferro/cuckoo/internal/program"
-	"github.com/sineferro/cuckoo/internal/vfiouser"
-	"github.com/sineferro/cuckoo/internal/yamlfile"
 )
 
 // description is the file that --card names. It is read once, as it may be a pipe.
@@ -77,6 +76,6 @@ func serveListed(ctx context.Context, o options, log *slog.Logger, tell func(rea
 		return err
 	}
 	d := listed.New(f)
-	return attend(ctx, o, f.Name, ready{Functions: []string{o.socket}}, []vfiouser.Device{d},
-		func(l net.Listener) error { return control.ServeListed(l, d, log) }, log, tell)
+	return attend(ctx, o, f.Name, ready{Functions: []string{o.socket}}, []*vfiouser.Function{d.Function},
+		control.ListedHandler(d, log), log, tell)
 }

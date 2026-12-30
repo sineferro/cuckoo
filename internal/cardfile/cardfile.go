@@ -17,12 +17,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sineferro/libhootl/cli/yamlfile"
 	"go.yaml.in/yaml/v3"
 
 	"github.com/sineferro/cuckoo/internal/hca"
 	"github.com/sineferro/cuckoo/internal/image"
 	"github.com/sineferro/cuckoo/internal/pcitext"
-	"github.com/sineferro/cuckoo/internal/yamlfile"
 )
 
 // The head of every card file.
@@ -184,7 +184,7 @@ func (d *date) UnmarshalYAML(n *yaml.Node) (err error) {
 	return nil
 }
 
-// What a card has as other PCI devices do. The names are for the reference, which reads this file.
+// What a card has as other PCI devices do.
 type (
 	id       = pcitext.ID
 	revision = pcitext.Revision
@@ -286,7 +286,8 @@ func (c *Card) check(f Family) (errs pcitext.Mistakes) {
 	total := 0
 	for i, v := range c.VPD {
 		errs.Field(fmt.Sprintf("/vpd/%d", i), v.Key, v.Value)
-		total += len(v.Value)
+		need(v.Key != "RV", "/vpd/%d/key: RV is made here", i) // It has the checksum.
+		total += pcitext.FieldHead + len(v.Value)
 	}
 	errs.Fields("/vpd", total)
 	need(c.PCI.ID.Vendor != 0 && c.PCI.ID.Device != 0, "/pci/id: wants a vendor and a device")
