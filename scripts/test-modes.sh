@@ -9,12 +9,12 @@ cd "$(dirname "$0")/.."
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 umask 002
-mkdir -p "$work/internal/guest" "$work/pib/source" "$work/third_party"
+mkdir -p "$work/internal/guest" "$work/pib/source" "$work/third-party"
 cp -r packaging "$work"
 cp -r internal/guest/testdata "$work/internal/guest"
-cp -r third_party/pib "$work/third_party"
+cp -r third-party/pib "$work/third-party"
 cp packaging/pib/* "$work/pib"
-cp third_party/pib/*.[ch] "$work/pib/source"
+cp third-party/pib/*.[ch] "$work/pib/source"
 echo program > "$work/cuckoo-pib"
 echo licences > "$work/cuckoo-pib.licenses"
 sed -i 's|PIB_DIR|pib|' "$work/packaging/cuckoo-pib.yaml"

@@ -19,13 +19,15 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
+	"github.com/sineferro/libhootl/cli/exitcode"
 	"github.com/sineferro/libhootl/cli/program"
 	"github.com/sineferro/libhootl/testing/isolate"
 
 	"github.com/sineferro/cuckoo/internal/cardfile"
 	"github.com/sineferro/cuckoo/internal/hca"
-	"github.com/sineferro/cuckoo/internal/infiniband"
+	"github.com/sineferro/libhootl/net/iblink"
 )
 
 const asCuckoo = "CUCKOO_TEST_ARGUMENTS"
@@ -46,7 +48,7 @@ type served struct {
 	dir   string
 	log   *bufio.Reader
 	stop  func()
-	ended chan program.Code
+	ended chan exitcode.Code
 
 	machines []net.Conn
 }
@@ -60,7 +62,7 @@ func serveBeside(t *testing.T, args string) *served {
 func serveIn(t *testing.T, dir, args string) *served {
 	t.Helper()
 	ctx, stop := context.WithCancel(t.Context())
-	s := &served{t: t, dir: dir, stop: stop, ended: make(chan program.Code, 1)}
+	s := &served{t: t, dir: dir, stop: stop, ended: make(chan exitcode.Code, 1)}
 	out, stdout := io.Pipe()
 	log, stderr, err := os.Pipe() // whose room is for what no test waits for
 	if err != nil {
@@ -99,7 +101,7 @@ func (s *served) ends() {
 	for _, c := range s.machines { // as the end waits for them
 		c.Close()
 	}
-	if <-s.ended != program.Done {
+	if <-s.ended != exitcode.Done {
 		s.t.Error("it does not end well")
 	}
 }
@@ -228,34 +230,34 @@ func TestAnInfiniBandCable(t *testing.T) {
 	s := serveBeside(t, infiniBand+" --switch "+far.LocalAddr().String())
 	s.attach()
 	const guid = 0x0200000300008101
-	heard := func() (infiniband.Command, *net.UDPAddr) {
+	heard := func() (iblink.Command, *net.UDPAddr) {
 		t.Helper()
 		b := make([]byte, 1<<12)
 		n, from, err := far.ReadFromUDP(b)
 		if err != nil {
 			t.Fatal(err)
 		}
-		p, _ := infiniband.Parse(b[:n])
+		p, _ := iblink.Parse(b[:n])
 		if !strings.HasSuffix(string(b[:n]), string(binary.BigEndian.AppendUint64(nil, guid))) {
 			t.Errorf("a datagram of another: % x", b[:n])
 		}
 		return p.Command, from
 	}
 	command, card := heard()
-	if command != infiniband.Connect {
+	if command != iblink.Connect {
 		t.Error("the first word is", command)
 	}
-	if _, err := far.WriteToUDP(infiniband.Link(infiniband.Connected, 1), card); err != nil {
+	if _, err := far.WriteToUDP(iblink.Link(iblink.ConnectAck, 1), card); err != nil {
 		t.Fatal(err)
 	}
 	for !s.port().Connected {
 		runtime.Gosched()
 	}
 	s.ends()
-	for command == infiniband.Connect || command == infiniband.Waits {
+	for command == iblink.Connect || command == iblink.Waits {
 		command, _ = heard()
 	}
-	if command != infiniband.Disconnect {
+	if command != iblink.Disconnect {
 		t.Error("the last word is", command)
 	}
 }
@@ -269,7 +271,7 @@ func TestASwapOnAFabric(t *testing.T) {
 	}
 	defer far.Close()
 	s := serveBeside(t, infiniBand+" --switch "+far.LocalAddr().String())
-	hears := func(want infiniband.Command, guid uint64) {
+	hears := func(want iblink.Command, guid uint64) {
 		t.Helper()
 		b := make([]byte, 1<<12)
 		for {
@@ -277,18 +279,18 @@ func TestASwapOnAFabric(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			p, _ := infiniband.Parse(b[:n])
+			p, _ := iblink.Parse(b[:n])
 			from := binary.BigEndian.Uint64(b[n-8:])
 			if p.Command == want && from == guid {
 				return
 			}
-			if p.Command != infiniband.Connect || want == infiniband.Connect { // which it repeats without an answer
+			if p.Command != iblink.Connect || want == iblink.Connect { // which it repeats without an answer
 				t.Fatalf("command %d of %x", p.Command, from)
 			}
 		}
 	}
 	machine := s.attach()
-	hears(infiniband.Connect, 0x0200000300008101)
+	hears(iblink.Connect, 0x0200000300008101)
 	machine.Close()
 	for status := 0; status != http.StatusNoContent; {
 		is := strings.NewReader(`{"guid": "02:00:00:03:00:00:81:09"}`)
@@ -301,9 +303,37 @@ func TestASwapOnAFabric(t *testing.T) {
 			t.Fatal(a.Status)
 		}
 	}
-	hears(infiniband.Disconnect, 0x0200000300008101)
+	hears(iblink.Disconnect, 0x0200000300008101)
 	s.attach()
-	hears(infiniband.Connect, 0x0200000300008109)
+	hears(iblink.Connect, 0x0200000300008109)
+	s.ends()
+}
+
+// The port at a live fabric, whose subnet manager has it active. CUCKOO_SWITCH is the switch, which knows the example's GUID, and
+// CUCKOO_CABLE the command that pulls the cable when it is given out, and puts it back with in: scripts/check-flightpath.sh.
+func TestCardAtAFabric(t *testing.T) {
+	at, cable := os.Getenv("CUCKOO_SWITCH"), os.Getenv("CUCKOO_CABLE")
+	if at == "" || cable == "" {
+		t.Skip("CUCKOO_SWITCH and CUCKOO_CABLE name no fabric")
+	}
+	s := serveBeside(t, infiniBand+" --switch "+at)
+	isUp := func(want bool) {
+		t.Helper()
+		for end := time.Now().Add(time.Minute); s.port().Up != want; time.Sleep(50 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatalf("the port is never up: %t. It is %+v", want, s.port())
+			}
+		}
+	}
+	isUp(false)
+	s.attach() // without a machine the card has no power, and does not look for its switch
+	isUp(true)
+	for i, word := range []string{"out", "in"} {
+		if said, err := exec.Command(cable, word).CombinedOutput(); err != nil {
+			t.Fatalf("%s %s: %v: %s", cable, word, err, said)
+		}
+		isUp(i == 1)
+	}
 	s.ends()
 }
 
@@ -332,10 +362,10 @@ func TestAdapter(t *testing.T) {
 }
 
 func TestCoded(t *testing.T) {
-	for want, err := range map[program.Code]error{
-		program.Internal: fmt.Errorf("%w: %w", errServing, net.ErrClosed), program.Usage: os.ErrNotExist, program.Done: nil,
+	for want, err := range map[exitcode.Code]error{
+		exitcode.Internal: fmt.Errorf("%w: %w", errServing, net.ErrClosed), exitcode.Usage: os.ErrNotExist, exitcode.Done: nil,
 	} {
-		if got := program.CodeOf(coded(err)); got != want {
+		if got := exitcode.Of(coded(err)); got != want {
 			t.Errorf("%v: %d, want %d", err, got, want)
 		}
 	}
@@ -366,7 +396,7 @@ func TestTheEndWaitsForTheMachines(t *testing.T) {
 	s := serveBeside(t, ethernet)
 	s.attach() // which stays
 	s.stop()
-	if code := <-s.ended; code != program.Done || !s.says("client gone") {
+	if code := <-s.ended; code != exitcode.Done || !s.says("client gone") {
 		t.Error("the program ended with a machine at its socket, and with", code)
 	}
 }

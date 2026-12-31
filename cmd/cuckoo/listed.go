@@ -10,8 +10,8 @@ import (
 	"os"
 	"strings"
 
-	"github.com/sineferro/libhootl/cli/program"
-	"github.com/sineferro/libhootl/cli/yamlfile"
+	"github.com/sineferro/libhootl/cli/exitcode"
+	"github.com/sineferro/libhootl/files/yamlfile"
 	"github.com/sineferro/libhootl/pcie/vfiouser"
 	"github.com/spf13/cobra"
 	"go.yaml.in/yaml/v3"
@@ -60,7 +60,7 @@ func (d *description) takes(cmd *cobra.Command) error {
 	}
 	for _, name := range not {
 		if cmd.Flags().Changed(name) {
-			return program.Usagef("--%s is for a file of the kind %s, and this one is of %s", name, of, d.kind)
+			return exitcode.Usagef("--%s is for a file of the kind %s, and this one is of %s", name, of, d.kind)
 		}
 	}
 	return nil

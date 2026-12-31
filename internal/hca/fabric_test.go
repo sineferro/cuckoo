@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sineferro/cuckoo/internal/infiniband"
 	"github.com/sineferro/cuckoo/internal/transport"
+	"github.com/sineferro/libhootl/net/iblink"
 )
 
 const (
@@ -19,7 +19,7 @@ const (
 	ownGUID = 0x0200000300000001
 )
 
-var firstGID = infiniband.Address{0: 0xfe, 1: 0x80, 8: 2, 11: 3, 15: 1}
+var firstGID = iblink.GID{0: 0xfe, 1: 0x80, 8: 2, 11: 3, 15: 1}
 
 // infiniband gives a driver whose port is of the InfiniBand kind, and has no switch yet.
 func (l *lab) infiniband(t testing.TB) *driver {
@@ -48,14 +48,14 @@ func (d *driver) comes(b []byte) {
 }
 
 // left gives what has left the card since the last time. How much it says that it has sent goes to told.
-func (d *driver) left() (all []infiniband.Packet) {
+func (d *driver) left() (all []iblink.Packet) {
 	d.t.Helper()
 	for len(d.lab.fabric.out) > 0 {
-		p, known := infiniband.Parse(<-d.lab.fabric.out)
-		if !known {
+		p, err := iblink.Parse(<-d.lab.fabric.out)
+		if err != nil {
 			d.t.Error("what leaves is no packet")
 		}
-		if p.Command == infiniband.Waits {
+		if p.Command == iblink.Waits {
 			d.told = append(d.told, p.Total)
 			continue
 		}
@@ -64,7 +64,7 @@ func (d *driver) left() (all []infiniband.Packet) {
 	return all
 }
 
-func command(c infiniband.Command) []byte { return infiniband.Link(c, ownGUID) }
+func command(c iblink.Command) []byte { return iblink.Link(c, ownGUID) }
 
 // news are the events of the port since some event.
 func (d *driver) news(from int) (kinds []byte) {
@@ -92,7 +92,7 @@ func TestJoining(t *testing.T) {
 		d.tick(seconds)
 		got := d.left()
 		words += len(got)
-		if (len(got) == 1 && got[0].Command == infiniband.Connect) != want || !want && len(got) > 0 {
+		if (len(got) == 1 && got[0].Command == iblink.Connect) != want || !want && len(got) > 0 {
 			t.Errorf("%+v", got)
 		}
 	}
@@ -102,32 +102,32 @@ func TestJoining(t *testing.T) {
 	if d.word(initializing)>>31 != 0 {
 		t.Error("the firmware is still starting")
 	}
-	d.comes(command(infiniband.Connected))
+	d.comes(command(iblink.ConnectAck))
 	d.wantNews(0, saysInit)
 	asks(9, false) // the switch has only answered, so it may be one that does not repeat itself
-	d.comes(command(infiniband.Connected))
-	d.comes(command(infiniband.Connected))
+	d.comes(command(iblink.ConnectAck))
+	d.comes(command(iblink.ConnectAck))
 	asks(2.9, false)
 	asks(0.2, true)
 	asks(1.1, true)
-	d.comes(command(infiniband.Connected))
+	d.comes(command(iblink.ConnectAck))
 	asks(1.1, false)
 	d.wantNews(1)
-	d.comes(command(infiniband.Shutdown))
+	d.comes(command(iblink.Shutdown))
 	d.wantNews(1, saysDown)
 	asks(0.5, false)
 	asks(0.6, true)
-	d.comes(command(infiniband.Connected))
+	d.comes(command(iblink.ConnectAck))
 	d.wantNews(2, saysInit)
 	d.lab.nic.BreakPort(true)
 	d.wantNews(3, saysDown)
-	d.comes(command(infiniband.Connected))
+	d.comes(command(iblink.ConnectAck))
 	asks(5, false)
 	d.lab.nic.BreakPort(false)
 	asks(0, true)
-	d.comes(command(infiniband.Connected))
+	d.comes(command(iblink.ConnectAck))
 	d.f.Detach()
-	if got := d.left(); len(got) != 1 || got[0].Command != infiniband.Disconnect {
+	if got := d.left(); len(got) != 1 || got[0].Command != iblink.Disconnect {
 		t.Errorf("at the end: %+v", got)
 	}
 	asks(5, false)
@@ -143,7 +143,7 @@ func TestAnotherVersion(t *testing.T) {
 	l.nic.Log = slog.New(slog.NewTextHandler(&log, nil))
 	d := l.infiniband(t)
 	for _, version := range []byte{1, 1, 8, 1} {
-		b := command(infiniband.Connected)
+		b := command(iblink.ConnectAck)
 		b[2] |= version
 		d.comes(b)
 	}
@@ -187,28 +187,33 @@ func (d *driver) info() []byte {
 func (d *driver) managed(m []byte) []byte {
 	d.t.Helper()
 	m[6], m[7] = 1, 1
-	d.comes(around(infiniband.Route{To: infiniband.Permissive, From: infiniband.Permissive, Managed: true},
+	d.comes(around(iblink.Local{To: iblink.Permissive, From: iblink.Permissive, Managed: true},
 		transport.Header{Opcode: transport.Datagram, Partition: everyone}, m))
 	got := d.left()
 	if len(got) != 1 {
 		d.t.Fatalf("%d answers", len(got))
 	}
-	h, answer, known := transport.Parse(got[0].Payload)
-	if !known || h.Pair != 0 || h.Source != 0 || got[0].To != infiniband.Permissive || got[0].From != infiniband.Permissive ||
+	h, answer, known := transport.Parse(got[0].Body)
+	if !known || h.Pair != 0 || h.Source != 0 || got[0].To != iblink.Permissive || got[0].From != iblink.Permissive ||
 		!got[0].Managed {
-		d.t.Errorf("%+v in %+v", h, got[0].Route)
+		d.t.Errorf("%+v in %+v", h, got[0].Local)
 	}
 	return answer
 }
 
 // around makes a datagram.
-func around(r infiniband.Route, h transport.Header, payload []byte) []byte {
-	b := make([]byte, infiniband.Room, infiniband.Room+transport.MaxHeaders+len(payload)+infiniband.Behind+4)
+func around(l iblink.Local, h transport.Header, payload []byte) []byte {
+	return addressed(nil, l, h, payload)
+}
+
+// addressed makes one with a global header, unless that is nil.
+func addressed(g *iblink.Global, l iblink.Local, h transport.Header, payload []byte) []byte {
+	b := make([]byte, iblink.Room, iblink.Room+transport.MaxHeaders+len(payload)+iblink.Behind+4)
 	b = append(h.Append(b, len(payload)), payload...)
 	for len(b)%4 != 0 {
 		b = append(b, 0)
 	}
-	return r.Wrap(b, 5)
+	return iblink.Wrap(b, l, g, 5)
 }
 
 // settings are what a manager wants of the port.
@@ -223,7 +228,7 @@ func (d *driver) settings(state byte) []byte {
 // active brings the port up.
 func (d *driver) active() *driver {
 	d.t.Helper()
-	d.comes(command(infiniband.Connected))
+	d.comes(command(iblink.ConnectAck))
 	for _, state := range []byte{linkArmed, linkActive} {
 		d.managed(mad(classDirected, methodSet, 0x15, 1, d.settings(state)...))
 	}
@@ -243,7 +248,7 @@ func TestStates(t *testing.T) {
 	}
 	set := func(b []byte) []byte { return d.managed(mad(classDirected, methodSet, 0x15, 1, b...)) }
 	is(linkDown, 2)
-	d.comes(command(infiniband.Connected))
+	d.comes(command(iblink.ConnectAck))
 	is(linkInit, 5)
 	set(d.settings(linkActive))
 	is(linkInit, 5) // not without Armed
@@ -291,7 +296,7 @@ func TestPortInfo(t *testing.T) {
 		be.Uint16(b[60:]) != 1<<10 || be.Uint32(b[20:])&(1<<14|1<<15) != 1<<14|1<<15 {
 		t.Errorf("% x", b)
 	}
-	d.comes(command(infiniband.Connected))
+	d.comes(command(iblink.ConnectAck))
 	want := bytes.Clone(b)
 	set := bytes.Repeat([]byte{0xff}, attributeSize) // what cannot be set has to stay
 	set[infoLID], set[infoState], set[infoMTU], set[infoAgain] = 0, 0, 4<<4|3, 0x12
@@ -385,7 +390,7 @@ func TestManagersKey(t *testing.T) {
 	b := d.settings(0)
 	b[7], b[infoLMC] = 5, 2<<6
 	d.managed(mad(classDirected, methodSet, 0x15, 1, b...))
-	r := infiniband.Route{To: ownLID, From: peerLID, Managed: true}
+	r := iblink.Local{To: ownLID, From: peerLID, Managed: true}
 	h := transport.Header{Opcode: transport.Datagram, Partition: everyone}
 	for _, method := range []byte{methodGet, methodSet} {
 		m := mad(classSubnet, method, 0x15, 1, b...)
@@ -415,15 +420,15 @@ func TestHowFarTheKeyProtects(t *testing.T) {
 		b := d.settings(0)
 		b[key], b[infoLMC] = 5, byte(level)<<6
 		d.managed(mad(classDirected, methodSet, 0x15, 1, b...))
-		ask := func(method, with byte) []infiniband.Packet {
+		ask := func(method, with byte) []iblink.Packet {
 			m := mad(classSubnet, method, 0x15, 1, b...)
 			m[31] = with
-			d.comes(around(infiniband.Route{To: ownLID, From: peerLID, Managed: true},
+			d.comes(around(iblink.Local{To: ownLID, From: peerLID, Managed: true},
 				transport.Header{Opcode: transport.Datagram, Partition: everyone}, m))
 			return d.left()
 		}
-		shown := func(p infiniband.Packet) byte {
-			_, answer, _ := transport.Parse(p.Payload)
+		shown := func(p iblink.Packet) byte {
+			_, answer, _ := transport.Parse(p.Body)
 			return answer[attributeAt+key]
 		}
 		got := ask(methodGet, 0)
@@ -453,7 +458,7 @@ func TestHowFarTheKeyProtects(t *testing.T) {
 // Queue pair 0 has datagrams only.
 func TestRequestThatIsNoDatagram(t *testing.T) {
 	d := newLab(t).infiniband(t).active()
-	r := infiniband.Route{To: ownLID, From: peerLID, Managed: true}
+	r := iblink.Local{To: ownLID, From: peerLID, Managed: true}
 	d.comes(around(r, transport.Header{Opcode: 4, Partition: everyone}, mad(classSubnet, methodGet, 0x15, 1)))
 	if got := d.left(); len(got) != 0 {
 		t.Errorf("it is answered: %+v", got)
@@ -461,7 +466,7 @@ func TestRequestThatIsNoDatagram(t *testing.T) {
 }
 
 // onFabric is where a datagram on InfiniBand is to go.
-func onFabric(key, pair uint32, lid uint16, to *infiniband.Address) []byte {
+func onFabric(key, pair uint32, lid uint16, to *iblink.GID) []byte {
 	b := make([]byte, 48)
 	with(b, 0, key)
 	with(b, 8, 1<<31|pair)
@@ -534,17 +539,17 @@ func TestConnectionsOnTheFabric(t *testing.T) {
 	c.ask(opSend, 0, d.segment(from, 5))
 	d.wait(func() bool { return len(d.lab.fabric.out) > 0 })
 	p := d.left()[0]
-	h, payload, known := transport.Parse(p.Payload)
+	h, payload, known := transport.Parse(p.Body)
 	if !known || h.Pair != 0x4242 || h.Partition != everyone || string(payload) != "01234" || p.To != peerLID ||
 		p.From != ownLID ||
-		p.Level != 2 || p.Managed || *p.Global != (infiniband.Global{From: firstGID, To: firstGID,
+		p.Level != 2 || p.Managed || *p.Global() != (iblink.Global{From: firstGID, To: firstGID,
 		Class: 0x81, Hops: 9, Flow: 0xabc}) {
-		t.Errorf("%+v %+v %q in %+v", h, p.Route, payload, p.Global)
+		t.Errorf("%+v %+v %q in %+v", h, p.Local, payload, p.Global())
 	}
 	ack := transport.Header{Opcode: 0x11, Pair: c.number, PSN: 100, Partition: 0x7fff, Syndrome: 0x1f}
-	d.comes(around(infiniband.Route{To: ownLID + 1, From: peerLID}, ack, nil)) // for another port
+	d.comes(around(iblink.Local{To: ownLID + 1, From: peerLID}, ack, nil)) // for another port
 	ack.Partition = 0x8001
-	d.comes(around(infiniband.Route{To: ownLID, From: peerLID}, ack, nil)) // of another partition
+	d.comes(around(iblink.Local{To: ownLID, From: peerLID}, ack, nil)) // of another partition
 	d.settle()
 	if n := len(d.ends(2)); n != 2 {
 		t.Error("it was taken")
@@ -553,12 +558,12 @@ func TestConnectionsOnTheFabric(t *testing.T) {
 		t.Errorf("%d errors of partitions", got)
 	}
 	d.look(func(*state) { d.lab.nic.port.Link.PartitionErrors = 0xffff })
-	d.comes(around(infiniband.Route{To: ownLID, From: peerLID}, ack, nil))
+	d.comes(around(iblink.Local{To: ownLID, From: peerLID}, ack, nil))
 	if got := be.Uint16(d.info()[infoPartitionErrors:]); got != 0xffff {
 		t.Errorf("%d errors of partitions, though they do not go round", got)
 	}
 	ack.Partition = 0x7fff
-	d.comes(around(infiniband.Route{To: ownLID, From: peerLID}, ack, nil))
+	d.comes(around(iblink.Local{To: ownLID, From: peerLID}, ack, nil))
 	d.ends(3)
 }
 
@@ -583,9 +588,9 @@ func TestDatagramsOnTheFabric(t *testing.T) {
 	_ = d.m.WriteMemory(from, []byte("a datagram"))
 	first, other := b.take(100), special.take(100)
 	b.take(100)
-	d.comes(around(infiniband.Route{To: ownLID, From: peerLID}, transport.Header{Opcode: transport.Datagram, Partition: 0x7fff,
+	d.comes(around(iblink.Local{To: ownLID, From: peerLID}, transport.Header{Opcode: transport.Datagram, Partition: 0x7fff,
 		Pair: b.number, QKey: 0x1234, Source: 5}, []byte("two limited ones")))
-	d.comes(around(infiniband.Route{To: ownLID, From: peerLID, Level: 4, Global: &infiniband.Global{From: firstGID}},
+	d.comes(addressed(&iblink.Global{From: firstGID}, iblink.Local{To: ownLID, From: peerLID, Level: 4},
 		transport.Header{Opcode: transport.Datagram, Partition: everyone, Pair: b.number, QKey: 0x1234, Source: 5},
 		[]byte("full")))
 	named.ask(opSend, 0, onFabric(1<<31, management, ownLID, nil), d.segment(from, 10))
@@ -610,18 +615,18 @@ func TestDatagramsOnTheFabric(t *testing.T) {
 	at := subnet.take(400)
 	reply := mad(classDirected, methodAnswer, 0x15, 1, 1, 2, 3)
 	h := transport.Header{Opcode: transport.Datagram, Partition: everyone}
-	d.comes(around(infiniband.Route{To: infiniband.Permissive, From: infiniband.Permissive, Managed: true}, h, reply))
+	d.comes(around(iblink.Local{To: iblink.Permissive, From: iblink.Permissive, Managed: true}, h, reply))
 	_ = d.m.WriteMemory(from, reply)
-	subnet.ask(opSend, 0, onFabric(0, 0, infiniband.Permissive, nil), d.segment(from, madSize))
+	subnet.ask(opSend, 0, onFabric(0, 0, iblink.Permissive, nil), d.segment(from, madSize))
 	d.ends(6)
 	if got := d.m.get(at+networkRoom, madSize); !bytes.Equal(got, reply) {
 		t.Errorf("% x", got[:80])
 	}
 	out := d.left()
-	if len(out) != 1 || !out[0].Managed || out[0].To != infiniband.Permissive || out[0].From != infiniband.Permissive {
+	if len(out) != 1 || !out[0].Managed || out[0].To != iblink.Permissive || out[0].From != iblink.Permissive {
 		t.Fatalf("%+v", out)
 	}
-	if h, payload, _ := transport.Parse(out[0].Payload); h.Pair != 0 || h.Source != 0 || h.QKey != 0 || h.Partition != everyone ||
+	if h, payload, _ := transport.Parse(out[0].Body); h.Pair != 0 || h.Source != 0 || h.QKey != 0 || h.Partition != everyone ||
 		!bytes.Equal(payload, reply) {
 		t.Errorf("%+v", h)
 	}
@@ -629,7 +634,7 @@ func TestDatagramsOnTheFabric(t *testing.T) {
 
 func TestGroupsOnTheFabric(t *testing.T) {
 	d := newLab(t).infiniband(t).active()
-	group := infiniband.Address{0: 0xff, 15: 9}
+	group := iblink.GID{0: 0xff, 15: 9}
 	var pairs []*testPair
 	for range 2 {
 		q := d.pair(kindDatagram).over(0)
@@ -642,12 +647,12 @@ func TestGroupsOnTheFabric(t *testing.T) {
 	pairs[0].ask(opSend, 0, onFabric(0x1234, indexMask, 0xc003, &group), d.segment(d.m.page(), 1))
 	d.wantEnds(end{pairs[0].number, 0, completeSend, 0, 0, 0}, end{pairs[1].number, 0, completeReceive, 41, everyone, 0})
 	out := d.left()
-	if len(out) != 1 || out[0].To != 0xc003 || out[0].Global == nil || out[0].Global.To != group {
+	if len(out) != 1 || out[0].To != 0xc003 || out[0].Header == nil || out[0].Global().To != group {
 		t.Errorf("%+v", out)
 	}
 	h := transport.Header{Opcode: transport.Datagram, Partition: everyone, Pair: indexMask, QKey: 0x1234, Source: pairs[0].number}
-	d.comes(around(infiniband.Route{To: 0xc003, From: peerLID, Global: &infiniband.Global{To: group}}, h, []byte{1}))
-	d.comes(around(infiniband.Route{To: 0xc003, From: peerLID}, h, []byte{1})) // says of no group
+	d.comes(addressed(&iblink.Global{To: group}, iblink.Local{To: 0xc003, From: peerLID}, h, []byte{1}))
+	d.comes(around(iblink.Local{To: 0xc003, From: peerLID}, h, []byte{1})) // says of no group
 	d.ends(3)
 	b := d.ask(message(0x770, 16), 512)
 	for i, want := range []uint64{2, 2, 2, 1} { // to one, which the manager did, and to many, received and sent
@@ -667,7 +672,7 @@ func TestPartitionOfAPair(t *testing.T) {
 		d.left() // some may have been sent again
 		q.ask(opSend, 0, d.segment(d.m.page(), 5))
 		d.wait(func() bool { return len(d.lab.fabric.out) > 0 })
-		if h, _, _ := transport.Parse(d.left()[0].Payload); h.Partition != want {
+		if h, _, _ := transport.Parse(d.left()[0].Body); h.Partition != want {
 			t.Errorf("partition %#x", h.Partition)
 		}
 	}
@@ -705,7 +710,7 @@ func TestCountersOfTheFabric(t *testing.T) {
 	q := d.pair(kindDatagram).over(0)
 	q.ask(opSend, 0, onFabric(0x1234, 5, peerLID, nil), d.segment(d.m.page(), 8))
 	d.ends(1)
-	d.comes(command(infiniband.Shutdown))
+	d.comes(command(iblink.Shutdown))
 	q.ask(opSend, 0, onFabric(0x1234, 5, peerLID, nil), d.segment(d.m.page(), 8))
 	d.ends(2)
 	counted := func() [4]uint64 {
@@ -748,15 +753,15 @@ func TestAskingForCounters(t *testing.T) {
 	h := transport.Header{Opcode: transport.Datagram, Partition: 0x7fff, Pair: management, QKey: managementQKey, Source: 5}
 	ask := func(kind uint16) []byte {
 		t.Helper()
-		d.comes(around(infiniband.Route{To: ownLID, From: peerLID, Level: 3}, h, mad(classPerformance, methodGet, kind, 0, 0, 1)))
+		d.comes(around(iblink.Local{To: ownLID, From: peerLID, Level: 3}, h, mad(classPerformance, methodGet, kind, 0, 0, 1)))
 		out := d.left()
 		if len(out) != 1 {
 			t.Fatalf("%d answers", len(out))
 		}
-		a, answer, _ := transport.Parse(out[0].Payload)
+		a, answer, _ := transport.Parse(out[0].Body)
 		if out[0].To != peerLID || out[0].Level != 3 || out[0].Managed || a.Pair != 5 || a.Source != management ||
 			a.QKey != managementQKey || a.Partition != everyone || answer[3] != methodAnswer || be.Uint16(answer[4:]) != 0 {
-			t.Errorf("%+v in %+v: % x", a, out[0].Route, answer[:8])
+			t.Errorf("%+v in %+v: % x", a, out[0].Local, answer[:8])
 		}
 		return answer[attributeAt:]
 	}
@@ -772,15 +777,15 @@ func TestAskingForCounters(t *testing.T) {
 		}
 	}
 	h.Partition = 5 // of others
-	d.comes(around(infiniband.Route{To: ownLID, From: peerLID}, h, mad(classPerformance, methodGet, 0x12, 0, 0, 1)))
+	d.comes(around(iblink.Local{To: ownLID, From: peerLID}, h, mad(classPerformance, methodGet, 0x12, 0, 0, 1)))
 	h.Partition, h.QKey = everyone, 1
-	d.comes(around(infiniband.Route{To: ownLID, From: peerLID}, h, mad(classPerformance, methodGet, 0x12, 0, 0, 1)))
+	d.comes(around(iblink.Local{To: ownLID, From: peerLID}, h, mad(classPerformance, methodGet, 0x12, 0, 0, 1)))
 	taken := peek(d, func(s *state) uint16 { return s.Pairs[special.number].Taken })
 	if got := len(d.left()); got != 0 || taken != 0 {
 		t.Errorf("%d answers to those who may not ask", got)
 	}
 	h.QKey = managementQKey
-	d.comes(around(infiniband.Route{To: ownLID, From: peerLID}, h, mad(classPerformance, methodAnswer, 0x12, 0)))
+	d.comes(around(iblink.Local{To: ownLID, From: peerLID}, h, mad(classPerformance, methodAnswer, 0x12, 0)))
 	d.wantEnds(end{special.number, 0, completeReceive, networkRoom + madSize, everyone, 0})
 }
 
@@ -838,7 +843,7 @@ func TestLIDsOfAPort(t *testing.T) {
 	other.take(100)
 	h := transport.Header{Opcode: transport.Datagram, Partition: everyone, Pair: other.number, QKey: 0x1234, Source: 5}
 	for _, lid := range []uint16{base - 1, last + 1} {
-		d.comes(around(infiniband.Route{To: lid, From: outside}, h, []byte("of others")))
+		d.comes(around(iblink.Local{To: lid, From: outside}, h, []byte("of others")))
 	}
 	a.ask(opSend, 0, onFabric(0x1234, other.number, last, nil), d.segment(d.m.page(), 3))
 	d.wantEnds(end{a.number, 0, completeSend, 0, 0, 0}, end{other.number, 0, completeReceive, networkRoom + 3, everyone, 0})
@@ -852,7 +857,7 @@ func TestLIDsOfAPort(t *testing.T) {
 	}
 
 	h.Pair, h.QKey = management, managementQKey
-	d.comes(around(infiniband.Route{To: base + 2, From: outside}, h, mad(classPerformance, methodGet, 0x12, 0, 0, 1)))
+	d.comes(around(iblink.Local{To: base + 2, From: outside}, h, mad(classPerformance, methodGet, 0x12, 0, 0, 1)))
 	if got := d.left(); len(got) != 1 || got[0].From != base+2 { // by which who asked knows the answer
 		t.Errorf("asked at %d, the answer is %+v", base+2, got)
 	}
@@ -918,7 +923,7 @@ func TestSavingAFabricPort(t *testing.T) {
 	other := d.moves(newLab(t))
 	other.f.Resume()
 	other.tick(0)
-	if got := other.left(); len(got) != 1 || got[0].Command != infiniband.Connect {
+	if got := other.left(); len(got) != 1 || got[0].Command != iblink.Connect {
 		t.Errorf("%+v", got)
 	}
 	if got := other.f.nic.port.Link; got.State != linkActive || got.lid() != ownLID {

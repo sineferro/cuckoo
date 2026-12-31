@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sineferro/cuckoo/internal/infiniband"
 	"github.com/sineferro/cuckoo/internal/steering"
 	"github.com/sineferro/cuckoo/internal/transport"
+	"github.com/sineferro/libhootl/net/iblink"
 )
 
 func TestBoundsOfWhatWaits(t *testing.T) {
@@ -234,11 +234,11 @@ func TestCloseFlushesTheFabric(t *testing.T) {
 
 func TestDataBeforeThePortIsActive(t *testing.T) {
 	d := newLab(t).infiniband(t)
-	d.comes(command(infiniband.Connected))
+	d.comes(command(iblink.ConnectAck))
 	d.managed(mad(classDirected, methodSet, 0x15, 1, d.settings(linkArmed)...))
 	b := d.pair(kindDatagram).over(0)
 	b.take(100)
-	d.comes(around(infiniband.Route{To: ownLID, From: peerLID}, transport.Header{Opcode: transport.Datagram, Partition: everyone,
+	d.comes(around(iblink.Local{To: ownLID, From: peerLID}, transport.Header{Opcode: transport.Datagram, Partition: everyone,
 		Pair: b.number, QKey: 0x1234, Source: 5}, []byte("early")))
 	d.look(func(s *state) {
 		if s.Vport.Dropped != 1 || s.CQs[d.cq].Produced != 0 {

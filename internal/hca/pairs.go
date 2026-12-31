@@ -6,9 +6,9 @@ import (
 	"slices"
 
 	"github.com/sineferro/cuckoo/internal/bits"
-	"github.com/sineferro/cuckoo/internal/infiniband"
 	"github.com/sineferro/cuckoo/internal/roce"
 	"github.com/sineferro/cuckoo/internal/transport"
+	"github.com/sineferro/libhootl/net/iblink"
 )
 
 // pair is a queue pair.
@@ -318,8 +318,8 @@ func connectionPath(c []byte) path {
 		Address: byte(pathAddress.Get(c)),
 	}
 	if pathGlobal.Get(c) != 0 {
-		w.Global = &infiniband.Global{
-			To: infiniband.Address(c[pathTo:]), Class: byte(pathClass.Get(c)), Hops: byte(pathHops.Get(c)),
+		w.Global = &iblink.Global{
+			To: iblink.GID(c[pathTo:]), Class: byte(pathClass.Get(c)), Hops: byte(pathHops.Get(c)),
 			Flow: uint32(pathFlow.Get(c)),
 		}
 	}

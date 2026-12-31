@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/sineferro/libhootl/cli/exitcode"
 	"github.com/sineferro/libhootl/cli/program"
 	"github.com/spf13/cobra"
 
@@ -24,17 +25,17 @@ func commands() *cobra.Command {
 		`Cuckoo-pib tells the kernel's module pib, which is in the same package, which InfiniBand cards to make in this virtual
 machine. The unit cuckoo-pib runs it.`,
 		program.Exits(optionsCommand(),
-			program.Exit{Code: program.Usage,
+			program.Exit{Code: exitcode.Usage,
 				Text: "usage error: a bad flag, or a file that is not there, is broken or names no switch"},
-			program.Exit{Code: program.Refused, Text: "refused: the kernel has a device by the name of a card"}))
+			program.Exit{Code: exitcode.Refused, Text: "refused: the kernel has a device by the name of a card"}))
 }
 
 // ended gives an error of a file its code.
 func ended(err error) error {
 	if errors.Is(err, guest.ErrTaken) {
-		return program.Refused.Of(err)
+		return exitcode.Refused.Of(err)
 	}
-	return program.Usage.Of(err)
+	return exitcode.Usage.Of(err)
 }
 
 func optionsCommand() *cobra.Command {

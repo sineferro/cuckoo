@@ -1,18 +1,27 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
 #
-# Has a card of this cuckoo at the other end of a cable of the flightpath at DIR, by the Unix sockets that both have: the card has
-# a link, has none while the cable is out, and has it again. The datagrams of an InfiniBand port have to be the same on both
-# sides, and each side's own tests hold it to its file. It needs no virtual machine, and no driver looks at the card.
-# Usage: scripts/check-flightpath.sh DIR. It needs curl and jq.
+# Has cards of this cuckoo at the other end of cables of the flightpath at DIR. A card has a link, has none while its cable is
+# out, and has it again: an Ethernet card by the Unix sockets that both have, and an InfiniBand card at a fabric, by UDP, where
+# its port is active only once the subnet manager has brought it up. It needs no virtual machine, and no driver looks at the cards.
+# Usage: scripts/check-flightpath.sh DIR. It needs curl and jq. The fabric needs the programs that FLIGHTPATH_IBSIM,
+# FLIGHTPATH_UMAD2SIM and FLIGHTPATH_OPENSM name: flightpath's scripts/build-ibsim.sh builds the first two. Where none of them is
+# named, the InfiniBand card is NOT RUN, and the script says so and ends well.
 set -euo pipefail
 [[ $# == 1 ]] || { echo "usage: check-flightpath.sh DIR" >&2; exit 2; }
 cuckoo=$(cd "$(dirname "$0")/.." && pwd -P)
 flightpath=$(cd "$1" && pwd -P)
 [[ $(cd "$flightpath" && GOWORK=off go list -m) == github.com/sineferro/flightpath ]] ||
   { echo "check-flightpath.sh: $1 is no flightpath" >&2; exit 2; }
-diff "$flightpath/internal/infiniband/wire/testdata/datagrams.txt" "$cuckoo/internal/infiniband/testdata/datagrams.txt"
-echo "the datagrams of an InfiniBand port are the same on both sides"
+fabric=("${FLIGHTPATH_IBSIM:-}" "${FLIGHTPATH_UMAD2SIM:-}" "${FLIGHTPATH_OPENSM:-}")
+if [[ -n ${fabric[0]}${fabric[1]}${fabric[2]} ]]; then
+  for program in "${fabric[@]}"; do
+    [[ $program == /* && -x $program ]] ||
+      { echo "check-flightpath.sh: FLIGHTPATH_IBSIM, _UMAD2SIM and _OPENSM have to be whole paths of programs" >&2; exit 2; }
+  done
+else
+  fabric=()
+fi
 
 work=$(mktemp -d)
 pids=()
@@ -25,20 +34,26 @@ trap finish EXIT
 (cd "$flightpath" && go build -o "$work/flightpath" .)
 (cd "$cuckoo" && go build -o "$work/cuckoo" ./cmd/cuckoo)
 cd "$work"
-./flightpath make net --hosts 2 --technology "Ethernet 25" > net.yaml
 mkfifo ready
-./flightpath ethernet net.yaml --dir run --listen "unix:$work/api" --sockets "host-1/eth0=$work/cable" > ready &
-pids+=($!)
+# Pulls the cable of host-2, or puts it back, as the operator does.
+cat > operator <<END
+#!/bin/sh
+case \$1 in out) out=true ;; in) out=false ;; esac
+curl -sSf -o /dev/null --unix-socket "$work/api" -H "Authorization: Bearer \$(cat "$work/run/token")" \\
+  http://flightpath/v0/facts/path -d "{\"path\": \"host-2/\$(cat "$work/port")\", \"out\": \$out}"
+END
+chmod +x operator
+
+./flightpath make net --hosts 2 --technology "Ethernet 25" > net.yaml
+echo eth0 > port
+./flightpath ethernet net.yaml --dir run --listen "unix:$work/api" --sockets "host-2/eth0=$work/cable" > ready &
+switch=$!
+pids+=("$switch")
 read -r -t 60 _ < ready
 ./cuckoo serve --card "$cuckoo/examples/connectx-7-ethernet.yaml" --flash flash --socket card --listen "unix:$work/control" \
   --wire cable.vm --peer cable.sw > ready &
 pids+=($!)
 read -r -t 60 _ < ready
-
-cable() { # cable OUT
-  curl -sSf -o /dev/null --unix-socket api -H "Authorization: Bearer $(cat run/token)" http://flightpath/v0/facts/path \
-    -d '{"path": "host-1/eth0", "out": '"$1"'}'
-}
 link_is() { # link_is CONNECTED
   local status
   for _ in {1..100}; do
@@ -50,8 +65,27 @@ link_is() { # link_is CONNECTED
   return 1
 }
 link_is true
-cable true
+./operator out
 link_is false
-cable false
+./operator in
 link_is true
-echo "a card has a link while its cable is in, and none while it is out"
+echo "an Ethernet card has a link while its cable is in, and none while it is out"
+
+if [[ ${#fabric[@]} == 0 ]]; then
+  echo "NOT RUN: an InfiniBand card at a fabric, as FLIGHTPATH_IBSIM, FLIGHTPATH_UMAD2SIM and FLIGHTPATH_OPENSM name no programs"
+  exit
+fi
+kill "$switch"
+wait "$switch" || true
+rm -rf run api
+./flightpath make compute --hosts 2 --radix 4 > fabric.yaml
+echo hca0 > port
+at=127.$((RANDOM % 254 + 1)).$((RANDOM % 254 + 1)).1:8432 # an address of its own, so that no other run has the port
+# The GUID is that of the card's file. OpenSM is at host-1.
+./flightpath infiniband fabric.yaml --dir run --listen "unix:$work/api" --manager host-1/hca0 \
+  --ibsim "${fabric[0]}" --umad2sim "${fabric[1]}" --opensm "${fabric[2]}" \
+  --data-port host-2/hca0=02:00:00:03:00:00:81:01 --data-listen "$at" > ready &
+pids+=($!)
+read -r -t 120 _ < ready
+(cd "$cuckoo" && CUCKOO_SWITCH=$at CUCKOO_CABLE=$work/operator go test -count=1 -run '^TestCardAtAFabric$' ./cmd/cuckoo)
+echo "an InfiniBand card has an active port while its cable is in, and none while it is out"

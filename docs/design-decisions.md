@@ -114,7 +114,7 @@ driver package is fetched, run or shipped.
 the guest in [their guide](guides/guest.md), so that nobody takes it for known.
 
 **The card names no program at its other end.** What goes over a cable is all that a switch and the card share, so another
-switch can be written from [that](../third_party/pib/WIRE.md).
+switch can be written from [that](../third-party/pib/WIRE.md).
 
 **A card with a computer has three adapters, joined by cables.** The server's function and the computer's two are of machines that
 start, stop and reset apart, so each has an adapter with its own port and lock. What joins them is a cable inside the program, and
@@ -162,9 +162,9 @@ of cuckoo's would be bound to one version of rdma-core, by an interface that is 
 **The driver as source, by DKMS.** One package is then for all kernels that it supports, and for a new one it is built again.
 
 **What is not of a card is in libhootl.** The command line, the reading of files, the clock, the making of Unix sockets, the
-frame of the operator API, the configuration space, the vfio-user server and the test of the reference are of use to other
-projects too, so they are in one library, and are mended in one place. What only looks alike stays here: the lock of the flash's
-directory refuses at once, and its files wait for no disk.
+frame of the operator API, the configuration space, the vfio-user server, the format of InfiniBand's cable and the test of the
+reference are of use to other projects too, so they are in one library, and are mended in one place. What only looks alike stays
+here: the lock of the flash's directory refuses at once, and its files wait for no disk.
 
 ## The repository
 

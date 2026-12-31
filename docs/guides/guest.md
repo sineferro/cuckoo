@@ -5,7 +5,7 @@ cards that no PCI device is behind. [Concepts](../concepts.md#which-one) says wh
 
 The package `cuckoo-pib` is for a virtual machine that has no real card. It has a kernel module, `pib`, that gives it InfiniBand
 cards with verbs: programs send, write and read by them, MPI runs over them, and IP over InfiniBand too. The driver is
-[pib](https://github.com/nminoru/pib) by Minoru NAKAMURA, [ported and repaired](../../third_party/pib/README.md).
+[pib](https://github.com/nminoru/pib) by Minoru NAKAMURA, [ported and repaired](../../third-party/pib/README.md).
 
 | `cuckoo-pib` holds | |
 | --- | --- |
@@ -29,9 +29,9 @@ pulled. The speed that a card shows is what the file says, and nothing keeps to 
 long a real card takes, or that one does the same in each case.
 
 **Its switch is another program**: [flightpath](https://github.com/sineferro/flightpath) with `--data-listen`, and `--data-port`
-for each card, which runs OpenSM too. `third_party/pib/test/pibnetd` is the one of the tests, and is in no package. With that a
+for each card, which runs OpenSM too. `third-party/pib/test/pibnetd` is the one of the tests, and is in no package. With that a
 subnet manager has to run on one of the machines, as `opensm`. What goes between a card and its switch is [written
-down](../../third_party/pib/WIRE.md).
+down](../../third-party/pib/WIRE.md).
 
 ## Installing it
 
@@ -106,7 +106,7 @@ later gets the next name that is free.
 - **UDP from each machine to the switch**, at port 8432 or another, and back from there. The machines need no way to each other.
   Address translation on the way is no hindrance while it keeps its mapping, as the switch answers to where a card's datagrams
   come from. Where that changes, a card is reached again some 3 to 4 seconds later, if its switch is one that [says again and
-  again that it is there](../../third_party/pib/WIRE.md#the-link), and else when the card sends.
+  again that it is there](../../third-party/pib/WIRE.md#the-link), and else when the card sends.
 - **The switch answers from the address and port that the file gives.** A card drops what comes from another, so its link
   stays down. A switch on a machine with several addresses has to listen on that one, and not on all. What is dropped is
   counted in `port_rcv_errors`.
@@ -125,7 +125,7 @@ On Debian 13 (Linux 6.12), Ubuntu 24.04 (6.8) and AlmaLinux 9 (5.14), two virtua
 `perftest`, a test of the verbs that compares the data, IP over InfiniBand, and Open MPI over UCX, with a cable pulled for
 three seconds and for good, two partitions, programs that are killed, and the module taken away while in use: that is refused
 while a program has a card open, and done while only IP uses it. That was before the last repairs, which [the driver's
-page](../../third_party/pib/README.md#the-changes) names. With them, machines with Linux 6.12, 6.8 and 7.3 at one switch ran
+page](../../third-party/pib/README.md#the-changes) names. With them, machines with Linux 6.12, 6.8 and 7.3 at one switch ran
 `perftest`, the test of the verbs, IP in a partition and Open MPI, and unloaded the module. Pulled cables and killed programs
 were tried on 6.12 alone. For Debian 12 (6.1), Ubuntu 22.04 (5.15) and AlmaLinux 9 the driver was then built, and not loaded.
 On arm64 it was not tried, nor were NCCL, storage over RDMA, and containers.
@@ -149,7 +149,7 @@ this for a card of Mellanox's: there is no `mlx5` provider for it, and no `mlx5d
 - **UCX has to be told**: `UCX_TLS=rc_verbs,ud_verbs,self` and `UCX_NET_DEVICES=mlx5_0:1`, or it may take TCP. In `perftest`,
   `-F`.
 - **A switch that is started anew** does not get its cards back, unless it is one that [says again and again that it is
-  there](../../third_party/pib/WIRE.md#the-link): they keep what they last knew. `systemctl restart cuckoo-pib`.
+  there](../../third-party/pib/WIRE.md#the-link): they keep what they last knew. `systemctl restart cuckoo-pib`.
 - **`iblinkinfo` says "Duplicate Port"** of the machine's own port. That is so for any card with one port: rdma-core's library
   asks twice for the port that it starts from.
 - **A short timeout can run out** where the computer is loaded and drops packets: `ib_write_bw -b`, which gives up after half a

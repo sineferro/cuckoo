@@ -2,10 +2,12 @@
 
 <img src="docs/cuckoo.svg" alt="" width="150" align="right">
 
-[![unit tests][tests badge]][tests] [![release][release badge]][releases]
+[![ci][ci badge]][ci] [![integration][integration badge]][integration] [![release][release badge]][releases]
 
-[tests badge]: https://github.com/sineferro/cuckoo/actions/workflows/unit.yml/badge.svg?branch=main
-[tests]: https://github.com/sineferro/cuckoo/actions/workflows/unit.yml?query=branch%3Amain
+[ci badge]: https://github.com/sineferro/cuckoo/actions/workflows/ci.yml/badge.svg?branch=main
+[ci]: https://github.com/sineferro/cuckoo/actions/workflows/ci.yml?query=branch%3Amain
+[integration badge]: https://github.com/sineferro/cuckoo/actions/workflows/integration.yml/badge.svg?branch=main
+[integration]: https://github.com/sineferro/cuckoo/actions/workflows/integration.yml?query=branch%3Amain
 [release badge]: https://img.shields.io/github/v/release/sineferro/cuckoo
 [releases]: https://github.com/sineferro/cuckoo/releases
 
@@ -101,7 +103,7 @@ make help                               # all targets
 
 ## License
 
-Apache-2.0, see [LICENSE](LICENSE) and [NOTICE](NOTICE), but for `third_party/pib`: GPL version 2 or the OpenIB.org BSD licence
-(`GPL-2.0-only OR BSD-2-Clause`), as [its own text](third_party/pib/LICENSE) says. The package `cuckoo-pib` has that driver, and
+Apache-2.0, see [LICENSE](LICENSE) and [NOTICE](NOTICE), but for `third-party/pib`: GPL version 2 or the OpenIB.org BSD licence
+(`GPL-2.0-only OR BSD-2-Clause`), as [its own text](third-party/pib/LICENSE) says. The package `cuckoo-pib` has that driver, and
 a unit, scripts and an example that are under Apache-2.0. The names of cards, tools and drivers belong to their makers, who have
 no part in this.

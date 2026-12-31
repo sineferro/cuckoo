@@ -6,8 +6,8 @@ import (
 	"cmp"
 	"slices"
 
-	"github.com/sineferro/cuckoo/internal/infiniband"
 	"github.com/sineferro/cuckoo/internal/transport"
+	"github.com/sineferro/libhootl/net/iblink"
 )
 
 const (
@@ -143,7 +143,7 @@ func (n *NIC) info() (b [attributeSize]byte) {
 func (n *NIC) setInfo(b []byte) uint16 {
 	l := &n.port.Link
 	lid, state, mtu := be.Uint16(b[infoLID:]), b[infoState]&0xf, b[infoMTU]>>4
-	if lid >= infiniband.Multicast || state > linkActive || mtu < 1 || mtu > 5 {
+	if lid >= iblink.Multicast || state > linkActive || mtu < 1 || mtu > 5 {
 		return madInvalid
 	}
 	before := l.Info
@@ -415,7 +415,7 @@ func (f *Function) managementCommand(in, out []byte) status {
 
 // managed answers a packet for queue pair 0 or 1, if it is a request to one of the card's own agents. mlx5_ib leaves the one for
 // counters to the card: to such a request it gives an answer without a header.
-func (n *NIC) managed(a *infiniband.Packet, h *transport.Header, mad []byte) bool {
+func (n *NIC) managed(a *iblink.Packet, h *transport.Header, mad []byte) bool {
 	if len(mad) != madSize || mad[3] != methodGet && mad[3] != methodSet {
 		return false
 	}

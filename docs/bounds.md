@@ -173,4 +173,4 @@ many. Those of connections and of time are of httpserver and operator in libhoot
 | The file of the cards | 1 MiB | `guest.maxBytes` | The file is refused |
 | Cards in the file | 32 | `guest.maxCards` | The file is refused |
 
-The kernel module has bounds of its own: [its page](../third_party/pib/README.md) has them.
+The kernel module has bounds of its own: [its page](../third-party/pib/README.md) has them.

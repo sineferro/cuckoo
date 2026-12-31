@@ -33,14 +33,14 @@ A pull request is complete: it includes the tests for what it changes, and CI pa
   new parser gets a fuzz target, and its line in the `Makefile`. [docs/bounds.md](docs/bounds.md) has each limit.
 - **Time.** Logic never reads the wall clock or uses `math/rand`. Time comes through a clock of libhootl's. Tests wait on
   events, never on time.
-- **Form.** Plain ASCII, lines of at most 130 columns, and every file of Go, C, shell and Python but those of `third_party/pib`
+- **Form.** Plain ASCII, lines of at most 130 columns, and every file of Go, C, shell and Python but those of `third-party/pib`
   starts with `SPDX-License-Identifier: Apache-2.0` in a comment, behind the `#!` of a script. `docs/reference` is written by
   `make reference`, of the code.
 
 ## Checks
 
 ```
-make check              # build, lint, licence headers, other systems, scripts, tests, race, what of the driver needs no kernel
+make check              # all that CI runs but the next three and the checks with other projects, which it names at its end
 make test-image         # after a change to the Dockerfile, with docker or nerdctl
 make test-packages      # after a change to packaging, the same way
 make test-pib-package   # after a change to the driver or its package, the same way

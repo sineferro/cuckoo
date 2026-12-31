@@ -52,7 +52,7 @@ comes from [libhootl](https://github.com/sineferro/libhootl), which other projec
   checksums and cuts long frames. `internal/bits` reads and writes fields.
 - **RDMA.** `internal/transport` is InfiniBand's transport: headers from the base header on, and a reliable connection. It asks
   for memory, queues and time through `Host`, which `pairhost.go` is. `internal/roce` is what goes around its packets on
-  Ethernet, with the invariant CRC, and `internal/infiniband` what goes around them between a port and its switch. None of the
+  Ethernet, with the invariant CRC, and libhootl's `iblink` what goes around them between a port and its switch. None of the
   three knows another.
 - **Underneath.** `internal/wire` is the cable, and libhootl's `clock` gives the card its time.
 
@@ -75,7 +75,7 @@ comes from [libhootl](https://github.com/sineferro/libhootl), which other projec
 
 ## In the guest
 
-The cards in the guest are apart from all this. `third_party/pib` is the kernel module, `cmd/cuckoo-pib` makes its options of the
+The cards in the guest are apart from all this. `third-party/pib` is the kernel module, `cmd/cuckoo-pib` makes its options of the
 cards' file, which `internal/guest` reads, and `packaging` has the package of both.
 
 ## Rules that shape it

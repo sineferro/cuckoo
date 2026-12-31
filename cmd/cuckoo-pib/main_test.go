@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sineferro/libhootl/cli/exitcode"
 	"github.com/sineferro/libhootl/cli/program"
 	"github.com/sineferro/libhootl/testing/reference"
 
@@ -25,14 +26,14 @@ func TestOptions(t *testing.T) {
 	os.WriteFile(bare, []byte("apiVersion: cuckoo/v0\nkind: GuestCards\ncards: []\n"), 0o600)
 	for _, c := range []struct {
 		args string
-		code program.Code
+		code exitcode.Code
 		says string
 	}{
-		{"options", program.Usage, `"cards" not set`},
-		{"options --cards " + file, program.Done, "addr=192.0.2.1 name=none_0,none_1 guid=02abcdfffe000100,02abcdfffe000200 "},
-		{"options --cards /nowhere/cards.yaml", program.Usage, "/nowhere/cards.yaml"},
-		{"options --cards " + bare, program.Usage, "names no switch"},
-		{"fly", program.Usage, "unknown command"},
+		{"options", exitcode.Usage, `"cards" not set`},
+		{"options --cards " + file, exitcode.Done, "addr=192.0.2.1 name=none_0,none_1 guid=02abcdfffe000100,02abcdfffe000200 "},
+		{"options --cards /nowhere/cards.yaml", exitcode.Usage, "/nowhere/cards.yaml"},
+		{"options --cards " + bare, exitcode.Usage, "names no switch"},
+		{"fly", exitcode.Usage, "unknown command"},
 	} {
 		var out bytes.Buffer
 		code := program.Run(t.Context(), commands(), strings.Fields(c.args), &out, &out)
@@ -43,8 +44,8 @@ func TestOptions(t *testing.T) {
 }
 
 func TestEnded(t *testing.T) {
-	for err, want := range map[error]program.Code{guest.ErrTaken: program.Refused, errors.New("else"): program.Usage} {
-		if got := program.CodeOf(ended(fmt.Errorf("cards.yaml: %w", err))); got != want {
+	for err, want := range map[error]exitcode.Code{guest.ErrTaken: exitcode.Refused, errors.New("else"): exitcode.Usage} {
+		if got := exitcode.Of(ended(fmt.Errorf("cards.yaml: %w", err))); got != want {
 			t.Errorf("%v: %d, want %d", err, got, want)
 		}
 	}

@@ -13,7 +13,7 @@ import (
 	"slices"
 	"strconv"
 
-	"github.com/sineferro/libhootl/cli/yamlfile"
+	"github.com/sineferro/libhootl/files/yamlfile"
 	"go.yaml.in/yaml/v3"
 
 	"github.com/sineferro/cuckoo/internal/pcitext"

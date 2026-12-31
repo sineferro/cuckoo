@@ -14,63 +14,66 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/sineferro/libhootl/pcie/pci"
 	"go.yaml.in/yaml/v3"
 )
 
 var (
-	idForm      = regexp.MustCompile(`^([0-9a-f]{4}):([0-9a-f]{4})$`)
-	byteForm    = regexp.MustCompile(`^[0-9a-f]{2}$`)
 	addressForm = regexp.MustCompile(`^[0-9a-f]{2}(:[0-9a-f]{2})*$`)
 	keyForm     = regexp.MustCompile(`^[A-Z][A-Z0-9]$`)
 )
 
 // ID is a vendor with a number of its own: a device's, or a board's.
-type ID struct{ Vendor, Device uint16 }
+type ID pci.ID
 
 // UnmarshalYAML reads it from a file.
 func (i *ID) UnmarshalYAML(n *yaml.Node) error {
-	m := idForm.FindStringSubmatch(n.Value)
-	if m == nil {
+	if (*pci.ID)(i).UnmarshalText([]byte(n.Value)) != nil {
 		return fmt.Errorf("line %d: %q is not a vendor and a number in small letters, such as 15b3:1021", n.Line, n.Value)
 	}
-	part := func(i int) uint16 { p, _ := strconv.ParseUint(m[i], 16, 16); return uint16(p) }
-	*i = ID{part(1), part(2)}
 	return nil
 }
 
 // Revision is that of a chip.
-type Revision uint8
+type Revision pci.Byte
 
 // UnmarshalYAML reads it from a file.
 func (r *Revision) UnmarshalYAML(n *yaml.Node) error {
-	if !byteForm.MatchString(n.Value) {
+	if (*pci.Byte)(r).UnmarshalText([]byte(n.Value)) != nil {
 		return fmt.Errorf("line %d: %q is not two hexadecimal digits in small letters, such as 00", n.Line, n.Value)
 	}
-	v, err := strconv.ParseUint(n.Value, 16, 8)
-	*r = Revision(v)
-	return err
+	return nil
 }
 
 // Speed is a generation of PCI Express, which is written as its transfer rate.
 type Speed int
 
-var speeds = []string{"", "2.5GT/s", "5GT/s", "8GT/s", "16GT/s", "32GT/s", "64GT/s"}
-
-// Fastest is the last of them.
+// Fastest is the last of them that a device here has.
 const Fastest Speed = 6
 
 // Speeds are all of them as they are written, the slowest first.
-func Speeds() []string { return slices.Clone(speeds[1:]) }
+func Speeds() []string {
+	all := make([]string, Fastest)
+	for i := range all {
+		all[i] = Speed(i + 1).String()
+	}
+	return all
+}
 
 // ParseSpeed is the speed that is written so, or 0.
-func ParseSpeed(s string) Speed { return Speed(max(slices.Index(speeds, s), 0)) }
+func ParseSpeed(s string) Speed {
+	if v := Speed(pci.Speed(s).Generation()); v <= Fastest {
+		return v
+	}
+	return 0
+}
 
-func (s Speed) String() string { return speeds[s] }
+func (s Speed) String() string { return string(pci.SpeedOf(int(s))) }
 
 // UnmarshalYAML reads it from a file.
 func (s *Speed) UnmarshalYAML(n *yaml.Node) error {
 	if *s = ParseSpeed(n.Value); *s == 0 {
-		return fmt.Errorf("line %d: %q is none of %s", n.Line, n.Value, strings.Join(speeds[1:], ", "))
+		return fmt.Errorf("line %d: %q is none of %s", n.Line, n.Value, strings.Join(Speeds(), ", "))
 	}
 	return nil
 }

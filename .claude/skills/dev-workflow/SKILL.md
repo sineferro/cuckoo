@@ -26,15 +26,15 @@ description: Use when changing cuckoo's Go code, its tests, its generated refere
   missing there. A command or a register: its name in `docs/names.md`.
 - A limit: `docs/bounds.md`.
 - Whatever is saved for a snapshot: `version` in `internal/hca/state.go`, or `stateVersion` in `internal/device/function.go`.
-- What goes to an InfiniBand switch: `third_party/pib/WIRE.md` and `internal/infiniband/testdata/datagrams.txt`, which other
-  programs have too. Say in the report what they have to change.
+- What goes to an InfiniBand switch: `third-party/pib/WIRE.md`, and the package `net/iblink` of libhootl, which other programs
+  have too. Say in the report what they have to change.
 - The command line, the reading of files, the clock, the configuration space and the vfio-user server: libhootl, which is a module
   of its own.
 - A dependency: the list of its program in `scripts`, and the licence in `packaging/cuckoo-pib.yaml` if it is the guest's.
 - A parser: a fuzz target, and its line in the `Makefile`, with the name anchored as in the others. A test fails without it.
 - The `Dockerfile`, or `scripts/build-release.sh`, which it runs: `make test-image`, with docker or nerdctl.
 - `packaging`: `make test-packages`. The lists of files in `packaging/test` are compared with what a package holds.
-- `third_party/pib`: `make test-pib`, `make pib-changes` before the commit, and `make test-pib-package`.
+- `third-party/pib`: `make test-pib`, `make pib-changes` before the commit, and `make test-pib-package`.
 
 ## Traps
 

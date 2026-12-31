@@ -17,7 +17,7 @@ import (
 	"github.com/sineferro/libhootl/testing/repocheck"
 )
 
-const pib = "third_party/pib/"
+const pib = "third-party/pib/"
 
 // pibChange has a file of changes.patch, and git's names of what it was and is.
 var pibChange = regexp.MustCompile(`(?m)^diff --git a/(\S+) b/\S+\nindex ([0-9a-f]{40})\.\.([0-9a-f]{40}) `)

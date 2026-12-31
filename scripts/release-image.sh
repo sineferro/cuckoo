@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
 #
-# Builds the image of a release and checks it: its programs are those of the release, byte by byte, and it starts. Only then, and
-# only if it is given REPOSITORY, it pushes it as REPOSITORY:VERSION, and prints the digest.
+# Builds the image of a release from the release's own programs. Without REPOSITORY it checks it: its programs are those, byte by
+# byte, and it starts. With REPOSITORY it pushes it, as REPOSITORY:VERSION, and prints the digest. release.yml has checked it by
+# then, and nothing in it is from elsewhere, so it is not tried again.
 # Usage: scripts/release-image.sh VERSION PROGRAMS [REPOSITORY], as v0.1.0 local/dist ghcr.io/sineferro/cuckoo, where PROGRAMS
-# has the programs of the release.
-# It needs docker with a buildx builder that can build for two architectures at once, and to push a login to the registry.
+# has the programs and LICENSES.txt of the release.
+# It needs Linux on amd64, and docker with a buildx builder that can build for two architectures at once, and to push a login to
+# the registry.
 set -euo pipefail
 shopt -s inherit_errexit
 version=$1 programs=$(realpath "$2") repository=${3:-}
@@ -15,7 +17,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
 build() { # build ARGUMENTS...: each time the same image, from the builder's cache after the first
-  docker buildx build --provenance=false \
+  docker buildx build --provenance=false --build-context "programs=$programs" \
     --label "org.opencontainers.image.title=cuckoo" \
     --label "org.opencontainers.image.source=$url" \
     --label "org.opencontainers.image.version=$version" \
@@ -26,14 +28,20 @@ build() { # build ARGUMENTS...: each time the same image, from the builder's cac
 }
 both=(--platform "linux/amd64,linux/arm64")
 
+# Not by version.sh: that would say -dirty here too, were the source so.
+want=$version-$(git rev-parse HEAD | cut -c1-7)
+# A tag that was moved after the release has another source than the programs.
+chmod +x "$programs/cuckoo-linux-amd64"
+said=$("$programs/cuckoo-linux-amd64" version)
+[[ $said == "$want" ]] || { echo "release-image.sh: the programs say that they are $said, and not $want" >&2; exit 1; }
+
+if [[ -n $repository ]]; then
+  build "${both[@]}" --tag "$repository:$version" --push --metadata-file "$work/pushed.json"
+  jq -er '."containerimage.digest"' "$work/pushed.json"
+  exit
+fi
 build "${both[@]}" --output "type=local,dest=$work/image"
 for arch in amd64 arm64; do cmp "$work/image/linux_$arch/usr/bin/cuckoo" "$programs/cuckoo-linux-$arch" >&2; done
 build --load --tag "cuckoo:$version"
 said=$(docker run --rm "cuckoo:$version" version)
-# Not by version.sh: that would say -dirty here too, were the source so.
-[[ $said == "$version-$(git rev-parse HEAD | cut -c1-7)" ]] ||
-  { echo "release-image.sh: the image says that it is $said" >&2; exit 1; }
-if [[ -n $repository ]]; then
-  build "${both[@]}" --tag "$repository:$version" --push --metadata-file "$work/pushed.json"
-  jq -er '."containerimage.digest"' "$work/pushed.json"
-fi
+[[ $said == "$want" ]] || { echo "release-image.sh: the image says that it is $said" >&2; exit 1; }

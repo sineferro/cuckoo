@@ -22,7 +22,7 @@ What is not done yet, and what is known to be too small. What the card has and d
 ## What the cards in the guest have not
 
 - A check that runs the driver. `make test-pib` tries the reading of packets, and `make test-pib-package` builds the module for
-  some kernels and installs it, but neither loads it. That, and [its own test](../third_party/pib/README.md#its-tests), is done by
+  some kernels and installs it, but neither loads it. That, and [its own test](../third-party/pib/README.md#its-tests), is done by
   hand alone. So a fault in the driver may be in a release though all checks have passed.
 - Multicast of programs that leaves the machine: [what they are not](guides/guest.md#what-they-are-not).
 - An unloading that is safe at any moment: a switch that pulls the cable while the card is taken away may have the driver raise an

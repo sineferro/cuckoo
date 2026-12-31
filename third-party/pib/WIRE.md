@@ -6,30 +6,18 @@ This is for whoever writes another switch. It says what this directory's driver 
 ## Datagrams
 
 Each packet is one UDP datagram over IPv4. The switch listens on a port, 8432 by default, and the module's `addr` and `port` say
-where. Each port of a card has a UDP socket of its own, at a port that the kernel picks. All numbers are big-endian.
+where. Each port of a card has a UDP socket of its own, at a port that the kernel picks.
 
-| Bytes | What |
-| --- | --- |
-| 8 | LRH |
-| 40 | GRH, only with LNH 3 |
-| 12 | BTH, and after it the headers of its opcode, the payload, and 0 to 3 bytes of padding |
-| 4 | the ICRC's place. A card sends 0 and does not look at it |
-| 8 | the footer: the sending port's GUID, in the place of the VCRC |
+The format is that of libhootl's package iblink, whose
+[comment](https://github.com/sineferro/libhootl/blob/main/net/iblink/doc.go) has the bytes of each header and
+the numbers of the commands. cuckoo's card beside QEMU has the same one, and the tests of both read its
+[examples](https://github.com/sineferro/libhootl/blob/main/net/iblink/testdata/datagrams.txt). Of this driver:
 
-The headers are those of the InfiniBand specification, volume 1, but for the order of the LRH's fields. There it begins
-with the byte of the VL and that of the SL, and DLID, length and SLID follow. Here it is another:
-
-- **LRH**: DLID (2 bytes); VL (4 bits) and link version (4 bits, 0); SL (4 bits), 2 bits reserved and LNH (2 bits); SLID (2
-  bytes); 5 bits reserved and the length (11 bits). The length is in words of 4 bytes, from the LRH to the ICRC's place, and
-  without the footer. So a datagram has 4 x length + 8 bytes, and a card drops one of another size. The most is 8196.
-- **LNH**: 2 is BTH, 3 is GRH and BTH, and 0 is a command of the link, below. A card drops 1.
-- **GRH**: its payload length and next header are 0. A switch has no need of them.
+- It sends 0 in the ICRC's place, and does not look at it.
+- It drops a datagram whose size is not what its LRH says, and one with an LNH of 1.
+- It drops one of another version, whatever else is in it, and says so once in the kernel's log.
 - **BTH**: opcode; solicited (1 bit), migration (1), padding (2) and version (4); P_Key (2 bytes); a reserved byte and the QP
   (3); the acknowledge bit and 7 reserved (1 byte) and the PSN (3).
-
-The link version is that of this format, and is 0. It goes up when an older reader would take something for what it is not. A card
-drops a datagram of another version, whatever else is in it, and says so once in the kernel's log. cuckoo's card beside QEMU
-has the same format. [datagrams.txt](../../internal/infiniband/testdata/datagrams.txt) has examples, which the tests of both read.
 
 A datagram of a payload of 4096 is above 4 KiB, so on a network with an MTU of 1500 IP cuts it into fragments. Whoever loses one
 loses the packet.
@@ -39,8 +27,7 @@ only if it is from the address and port that `addr` and `port` name, so a switch
 
 ## The link
 
-A command has LNH 0, both LIDs 0xFFFF, a length of 3, and 4 bytes after the LRH. It has no BTH and no ICRC. With the footer it
-is 20 bytes. The last two below have a length of 5, a total of 8 bytes more, and 28 bytes with the footer.
+What each command of the link does:
 
 | Command | From | What it does |
 | --- | --- | --- |

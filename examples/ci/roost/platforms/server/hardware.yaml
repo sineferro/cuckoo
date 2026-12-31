@@ -4,6 +4,8 @@ kind: Hardware
 sku: example-server
 computers:
   host: {}
+components:
+  nic: {kind: nic}
 power:
   sources: {feed: {external: true}}
   graph: {feed: []}
@@ -14,6 +16,8 @@ statechart:
     regions: [power, boot-progress]
     parentEvents: {ac-loss: propagate, ac-restore: propagate, standby: propagate, host-reset: propagate,
       dc-cycle: propagate, ac-cycle: propagate}
+  nic: {parent: host, regions: [power], parentEvents: {ac-loss: propagate, ac-restore: propagate, standby: propagate,
+    power-on: propagate, power-off: propagate, host-reset: perst, dc-cycle: propagate, ac-cycle: propagate}}
 hosts:
   host:
     post: [{state: OSBootStarted, for: 1s}]

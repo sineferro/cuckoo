@@ -12,6 +12,7 @@ out=$1
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 version=$(scripts/version.sh)
+release=$("$go" tool -n release)
 mkdir -p "$out"
 rm -f "$out"/cuckoo-pib[_-]*.{deb,rpm}
 
@@ -23,10 +24,10 @@ for ARCH in amd64 arm64; do
   # Without cgo, so that one build does for every distribution.
   CGO_ENABLED=0 GOOS=linux GOARCH=$ARCH "$go" build -trimpath -o "$BUILT/cuckoo-pib" \
     -ldflags "-X main.stamped=$version" ./cmd/cuckoo-pib
-  scripts/check-release-binary.sh "$BUILT/cuckoo-pib" "$version"
+  "$release" check --modules scripts/release-modules-cuckoo-pib.txt "$BUILT/cuckoo-pib" "$version"
   {
-    printf '==== The driver pib: LICENSE\n\n%s\n\n' "$(< third_party/pib/LICENSE)"
-    GOOS=linux GOARCH=$ARCH scripts/licenses.sh ./cmd/cuckoo-pib
+    printf '==== The driver pib: LICENSE\n\n%s\n\n' "$(< third-party/pib/LICENSE)"
+    GOOS=linux GOARCH=$ARCH "$release" licenses ./cmd/cuckoo-pib
   } > "$BUILT/cuckoo-pib.licenses"
   if [[ -z ${VERSION:-} ]]; then
     VERSION=$("$go" version -m "$BUILT/cuckoo-pib" | awk '$1 == "mod" { print $3 }')
@@ -40,7 +41,7 @@ done
 # The driver is source, and one for all. nFPM sets no variable in the names of scripts.
 export PIB=$work/pib PIB_VERSION=${VERSION#v}
 mkdir -p "$PIB/source"
-cp third_party/pib/*.[ch] third_party/pib/{Makefile,LICENSE} "$PIB/source"
+cp third-party/pib/*.[ch] third-party/pib/{Makefile,LICENSE} "$PIB/source"
 for file in dkms.conf postinstall.sh preremove.sh postremove.sh cuckoo-pib.service; do
   sed "s/@VERSION@/$PIB_VERSION/" "packaging/pib/$file" > "$PIB/$file"
 done

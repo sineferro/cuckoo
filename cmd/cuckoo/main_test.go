@@ -18,6 +18,7 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/sineferro/libhootl/cli/exitcode"
 	"github.com/sineferro/libhootl/cli/program"
 	"github.com/sineferro/libhootl/net/unixsocket"
 	"github.com/sineferro/libhootl/testing/isolate"
@@ -33,7 +34,7 @@ const (
 )
 
 // run does a command line that a signal ends as soon as it serves.
-func run(t *testing.T, args string, stdout, stderr io.Writer) program.Code {
+func run(t *testing.T, args string, stdout, stderr io.Writer) exitcode.Code {
 	stopped, stop := context.WithCancel(t.Context())
 	stop()
 	return program.Run(stopped, commands(), strings.Fields(args), stdout, stderr)
@@ -48,58 +49,59 @@ func TestServe(t *testing.T) {
 	const noAddress = "this API has no tokens, so its address is unix:/path"
 	for _, c := range []struct {
 		args   string
-		code   program.Code
+		code   exitcode.Code
 		stderr string
 	}{
-		{"serve", program.Usage, `required flag(s) "card", "flash", "socket" not set`},
-		{"serve --crad x", program.Usage, "unknown flag: --crad\nsee cuckoo serve --help\n"},
-		{"serve" + ethernet + at + " more", program.Usage, `unknown command "more"`},
-		{"serve" + ethernet + at + " --wire x", program.Usage, "[wire peer] are set they must all be set"},
-		{"serve --card /nowhere/card.yaml" + at, program.Usage, "cuckoo serve: open /nowhere/card.yaml"},
-		{"serve" + ethernet + " --flash " + dir + "/file --socket " + dir + "/socket", program.Usage, "file"},
-		{"serve" + ethernet + " --flash " + dir + "/state --socket /nowhere/socket", program.Usage, "/nowhere/socket"},
-		{"serve" + ethernet + at + " --mac 03", program.Usage, `"03" is not six bytes`},
-		{"serve" + ethernet + at + " --mac 03:00:00:00:00:01", program.Usage, "/unit/mac: a multicast address"},
-		{"serve" + ethernet + at + " --switch 127.0.0.1:8432", program.Usage, "--switch is for an InfiniBand port"},
-		{"serve" + infiniBand + at + " --wire x --peer y", program.Usage, "--wire is for an Ethernet port"},
-		{"serve" + infiniBand + at + " --switch nowhere", program.Usage, "nowhere"},
-		{"serve" + ethernet + at + " --mac 00:00:00:00:00:00", program.Usage, "all zeros"},
-		{"serve" + ethernet + at + " --serial-number=", program.Usage, "--serial-number is given and empty"},
-		{"serve" + ethernet + at + " --listen=", program.Usage, "--listen is given and empty"},
-		{"serve" + ethernet + at + " --listen " + dir + "/api", program.Usage, noAddress},
-		{"serve" + ethernet + at + " --listen 127.0.0.1:80", program.Usage, noAddress},
-		{"serve" + ethernet + at + " --listen tcp:/path", program.Usage, noAddress},
-		{"serve" + ethernet + at + " --listen unix:", program.Usage, `the operator API: "unix:"`},
-		{"serve" + ethernet + at + " --wire= --peer=", program.Usage, "--peer is given and empty"},
-		{"serve" + ethernet + at + " --switch=", program.Usage, "--switch is given and empty"},
-		{"serve" + ethernet + at + " --wire x --peer ./x", program.Usage, "./x is the path of two sockets"},
-		{"serve" + ethernet + at + " --listen unix:" + dir + "/socket", program.Usage, "is the path of two sockets"},
-		{"serve" + ethernet + at + " --listen unix:" + dir + "/socket.vf8", program.Usage, "is the path of two sockets"},
-		{"serve" + ethernet + at + " --listen unix:" + dir + "/socket.vf9", program.Done,
+		{"serve", exitcode.Usage, `required flag(s) "card", "flash", "socket" not set`},
+		{"serve --crad x", exitcode.Usage, "unknown flag: --crad\nsee cuckoo serve --help\n"},
+		{"serve" + ethernet + at + " more", exitcode.Usage, `unknown command "more"`},
+		{"serve" + ethernet + at + " --wire x", exitcode.Usage, "[wire peer] are set they must all be set"},
+		{"serve --card /nowhere/card.yaml" + at, exitcode.Usage, "cuckoo serve: open /nowhere/card.yaml"},
+		{"serve" + ethernet + " --flash " + dir + "/file --socket " + dir + "/socket", exitcode.Usage, "file"},
+		{"serve" + ethernet + " --flash " + dir + "/state --socket /nowhere/socket", exitcode.Usage, "/nowhere/socket"},
+		{"serve" + ethernet + at + " --mac 03", exitcode.Usage, `"03" is not six bytes`},
+		{"serve" + ethernet + at + " --mac 03:00:00:00:00:01", exitcode.Usage, "/unit/mac: a multicast address"},
+		{"serve" + ethernet + at + " --switch 127.0.0.1:8432", exitcode.Usage, "--switch is for an InfiniBand port"},
+		{"serve" + infiniBand + at + " --wire x --peer y", exitcode.Usage, "--wire is for an Ethernet port"},
+		{"serve" + infiniBand + at + " --switch nowhere", exitcode.Usage, "nowhere"},
+		{"serve" + ethernet + at + " --mac 00:00:00:00:00:00", exitcode.Usage, "all zeros"},
+		{"serve" + ethernet + at + " --serial-number=", exitcode.Usage, "--serial-number is given and empty"},
+		{"serve" + ethernet + at + " --listen=", exitcode.Usage, "--listen is given and empty"},
+		{"serve" + ethernet + at + " --listen " + dir + "/api", exitcode.Usage, noAddress},
+		{"serve" + ethernet + at + " --listen 127.0.0.1:80", exitcode.Usage, noAddress},
+		{"serve" + ethernet + at + " --listen tcp:/path", exitcode.Usage, noAddress},
+		{"serve" + ethernet + at + " --listen unix:", exitcode.Usage, `the operator API: "unix:"`},
+		{"serve" + ethernet + at + " --wire= --peer=", exitcode.Usage, "--peer is given and empty"},
+		{"serve" + ethernet + at + " --switch=", exitcode.Usage, "--switch is given and empty"},
+		{"serve" + ethernet + at + " --wire x --peer ./x", exitcode.Usage, "./x is the path of two sockets"},
+		{"serve" + ethernet + at + " --listen unix:" + dir + "/socket", exitcode.Usage, "is the path of two sockets"},
+		{"serve" + ethernet + at + " --listen unix:" + dir + "/socket.vf8", exitcode.Usage, "is the path of two sockets"},
+		{"serve" + ethernet + at + " --listen unix:" + dir + "/socket.vf9", exitcode.Done,
 			`msg="the card is served" name=SIM-CX7-1E version=`},
-		{"serve" + infiniBand + at, program.Done, "the card is served"},
-		{"serve" + bluefield + at, program.Done, "the card is served"},
-		{"serve" + bluefield + at + " --listen unix:" + dir + "/socket.port", program.Usage, "is the path of two sockets"},
-		{"serve" + ethernet + " --socket " + dir + "/socket", program.Usage, `required flag(s) "flash" not set`},
-		{"serve" + ethernet + at + " --pci-serial-number 02:00:00:00:00:00:00:01", program.Usage,
+		{"serve" + infiniBand + at, exitcode.Done, "the card is served"},
+		{"serve" + bluefield + at, exitcode.Done, "the card is served"},
+		{"serve" + bluefield + at + " --listen unix:" + dir + "/socket.port", exitcode.Usage, "is the path of two sockets"},
+		{"serve" + ethernet + " --socket " + dir + "/socket", exitcode.Usage, `required flag(s) "flash" not set`},
+		{"serve" + ethernet + at + " --pci-serial-number 02:00:00:00:00:00:00:01", exitcode.Usage,
 			"--pci-serial-number is for a file of the kind ListedDevice"},
-		{"serve --card " + dir + "/file" + at, program.Usage, dir + "/file holds no document"},
-		{"serve --card " + dir + "/other" + at, program.Usage, `/kind: "Gpu", expected Card or ListedDevice`},
+		{"serve --card " + dir + "/file" + at, exitcode.Usage, dir + "/file holds no document"},
+		{"serve --card " + dir + "/other" + at, exitcode.Usage, `/kind: "Gpu", expected Card or ListedDevice`},
 
-		{"serve" + listedGPU, program.Usage, `required flag(s) "socket" not set`},
-		{"serve" + listedGPU + at, program.Usage, "--flash is for a file of the kind Card, and this one is of ListedDevice"},
-		{"serve" + listedGPU + alone + " --wire x --peer y", program.Usage, "--wire is for a file of the kind Card"},
-		{"serve" + listedGPU + alone + " --switch x", program.Usage, "--switch is for a file of the kind Card"},
-		{"serve" + listedGPU + alone + " --mac 02:00:00:00:00:01", program.Usage, "--mac is for a file of the kind Card"},
-		{"serve" + listedGPU + alone + " --guid 02:00:00:00:00:00:00:01", program.Usage, "--guid is for a file of the kind Card"},
-		{"serve" + listedGPU + alone + " --serial-number \u00e9", program.Usage, "listed-gpu.yaml: /unit/serialNumber: wants"},
-		{"serve" + listedGPU + alone + " --listen unix:" + dir + "/socket", program.Usage, "is the path of two sockets"},
-		{"serve" + listedGPU + alone, program.Done, `msg="the card is served" name=SIM-GPU version=`},
+		{"serve" + listedGPU, exitcode.Usage, `required flag(s) "socket" not set`},
+		{"serve" + listedGPU + at, exitcode.Usage, "--flash is for a file of the kind Card, and this one is of ListedDevice"},
+		{"serve" + listedGPU + alone + " --wire x --peer y", exitcode.Usage, "--wire is for a file of the kind Card"},
+		{"serve" + listedGPU + alone + " --switch x", exitcode.Usage, "--switch is for a file of the kind Card"},
+		{"serve" + listedGPU + alone + " --mac 02:00:00:00:00:01", exitcode.Usage, "--mac is for a file of the kind Card"},
+		{"serve" + listedGPU + alone + " --guid 02:00:00:00:00:00:00:01", exitcode.Usage,
+			"--guid is for a file of the kind Card"},
+		{"serve" + listedGPU + alone + " --serial-number \u00e9", exitcode.Usage, "listed-gpu.yaml: /unit/serialNumber: wants"},
+		{"serve" + listedGPU + alone + " --listen unix:" + dir + "/socket", exitcode.Usage, "is the path of two sockets"},
+		{"serve" + listedGPU + alone, exitcode.Done, `msg="the card is served" name=SIM-GPU version=`},
 	} {
 		var stdout, stderr bytes.Buffer
 		code := run(t, c.args, &stdout, &stderr)
 		if code != c.code || !strings.Contains(stderr.String(), c.stderr) ||
-			(code == program.Done) != (stdout.Len() > 0) {
+			(code == exitcode.Done) != (stdout.Len() > 0) {
 			t.Errorf("%q: %d, %q, %q", c.args, code, &stdout, &stderr)
 		}
 	}
@@ -118,7 +120,7 @@ func TestAFileThatIsNoCards(t *testing.T) {
 		for _, more := range []string{"", " --pci-serial-number 02:00:00:00:00:00:00:01"} {
 			var stderr bytes.Buffer
 			code := run(t, "serve --card "+path+" --socket "+path+".socket"+more, io.Discard, &stderr)
-			if code != program.Usage || !strings.Contains(stderr.String(), says) {
+			if code != exitcode.Usage || !strings.Contains(stderr.String(), says) {
 				t.Errorf("%q%s: %d, %s", text, more, code, &stderr)
 			}
 		}
@@ -129,7 +131,7 @@ func TestAFileThatIsNoCards(t *testing.T) {
 		"serve --socket x":                           `required flag(s) "card", "flash" not set`,
 	} {
 		var stderr bytes.Buffer
-		if code := run(t, args, io.Discard, &stderr); code != program.Usage || !strings.Contains(stderr.String(), says) {
+		if code := run(t, args, io.Discard, &stderr); code != exitcode.Usage || !strings.Contains(stderr.String(), says) {
 			t.Errorf("%s: %d, %s", args, code, &stderr)
 		}
 	}
@@ -150,12 +152,12 @@ func TestPortBySetting(t *testing.T) {
 	args := "serve" + ethernet + " --flash " + dir + "/state --socket " + dir + "/socket"
 	for _, c := range []struct {
 		more, says string
-		code       program.Code
+		code       exitcode.Code
 	}{
-		{"--switch 127.0.0.1:8432", "", program.Done},
+		{"--switch 127.0.0.1:8432", "", exitcode.Done},
 		{"--wire " + dir + "/wire --peer " + dir + "/peer",
 			"this card's is InfiniBand, by the setting LINK_TYPE_P1 that is kept in " + dir + "/state: it wants --switch",
-			program.Usage},
+			exitcode.Usage},
 	} {
 		var stderr bytes.Buffer
 		if code := run(t, args+" "+c.more, io.Discard, &stderr); code != c.code || !strings.Contains(stderr.String(), c.says) {
@@ -170,7 +172,7 @@ func TestReady(t *testing.T) {
 	ctx, stop := context.WithCancel(t.Context())
 	defer stop()
 	out, in := io.Pipe()
-	ended := make(chan program.Code)
+	ended := make(chan exitcode.Code)
 	go func() {
 		ended <- program.Run(ctx, commands(), strings.Fields("serve"+bluefield+" --flash "+dir+"/state --socket "+socket+
 			" --listen unix:"+dir+"/api --wire "+dir+"/wire --peer "+dir+"/peer"), in, io.Discard)
@@ -211,7 +213,7 @@ func TestReady(t *testing.T) {
 		t.Errorf("%s, %+v", a.Status, status)
 	}
 	stop()
-	if code := <-ended; code != program.Done {
+	if code := <-ended; code != exitcode.Done {
 		t.Error("it ends with", code)
 	}
 	var more any
@@ -231,7 +233,7 @@ func TestReadyOfAListedDevice(t *testing.T) {
 		t.Fatal(err)
 	}
 	go os.WriteFile(dir+"/pipe", text, 0)
-	s := &served{t: t, dir: dir, ended: make(chan program.Code, 1)}
+	s := &served{t: t, dir: dir, ended: make(chan exitcode.Code, 1)}
 	ctx, stop := context.WithCancel(t.Context())
 	defer stop()
 	s.stop = stop
@@ -286,7 +288,7 @@ func TestReadyOfARelativePath(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	code := run(t, "serve --card "+card+" --flash state --socket socket --listen unix:api", &stdout, &stderr)
 	var said struct{ API string }
-	if err := json.Unmarshal(stdout.Bytes(), &said); err != nil || code != program.Done || said.API != "unix:"+dir+"/api" {
+	if err := json.Unmarshal(stdout.Bytes(), &said); err != nil || code != exitcode.Done || said.API != "unix:"+dir+"/api" {
 		t.Errorf("%v, %d, %s, %s", err, code, &stdout, &stderr)
 	}
 }
@@ -306,7 +308,7 @@ func TestASocketInUse(t *testing.T) {
 	} {
 		var stderr bytes.Buffer
 		code := run(t, args+c, io.Discard, &stderr)
-		if code != program.Usage ||
+		if code != exitcode.Usage ||
 			!strings.Contains(stderr.String(), path+": "+unixsocket.ErrHeld.Error()) {
 			t.Errorf("%s: %d, %s", c, code, &stderr)
 		}
@@ -327,7 +329,7 @@ func TestASocketInUse(t *testing.T) {
 		t.Fatal(err)
 	}
 	var stderr bytes.Buffer
-	if code := run(t, args+" --wire "+dir+"/wire --socket "+dir+"/other", io.Discard, &stderr); code != program.Usage ||
+	if code := run(t, args+" --wire "+dir+"/wire --socket "+dir+"/other", io.Discard, &stderr); code != exitcode.Usage ||
 		!strings.Contains(stderr.String(), "another process has the directory") {
 		t.Errorf("a directory in use: %d, %s", code, &stderr)
 	}

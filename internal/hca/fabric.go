@@ -3,11 +3,12 @@
 package hca
 
 import (
+	"errors"
 	"time"
 
-	"github.com/sineferro/cuckoo/internal/infiniband"
 	"github.com/sineferro/cuckoo/internal/roce"
 	"github.com/sineferro/cuckoo/internal/transport"
+	"github.com/sineferro/libhootl/net/iblink"
 )
 
 // link is a port of the InfiniBand kind, as its switch and the manager of its subnet have set it.
@@ -68,7 +69,7 @@ func (l *link) ownsLID(lid uint16) bool {
 }
 
 // address gives one of the port's GIDs.
-func (l *link) address(i byte) (a infiniband.Address) {
+func (l *link) address(i byte) (a iblink.GID) {
 	copy(a[:], l.Info[infoPrefix:][:8])
 	be.PutUint64(a[8:], l.GUIDs[i%maxGUIDs])
 	return a
@@ -83,7 +84,7 @@ func (n *NIC) join() {
 	}
 	if (l.State == linkDown || l.Asked || l.Repeats && now-l.Heard >= silence) && now >= l.Next {
 		l.Asked, l.Next, n.known = true, now+again, true
-		n.cable().Signal(infiniband.Link(infiniband.Connect, n.GUID))
+		n.cable().Signal(iblink.Link(iblink.Connect, n.GUID))
 	}
 }
 
@@ -97,22 +98,22 @@ func (n *NIC) disconnect() {
 
 func (n *NIC) leave() {
 	n.known = false
-	n.Fabric.Signal(infiniband.Link(infiniband.Disconnect, n.GUID))
+	n.Fabric.Signal(iblink.Link(iblink.Disconnect, n.GUID))
 }
 
 // linkCommand takes a command of the switch.
-func (n *NIC) linkCommand(c infiniband.Command, total uint64) {
+func (n *NIC) linkCommand(c iblink.Command, total uint64) {
 	l := &n.port.Link
 	switch c {
-	case infiniband.Connected:
+	case iblink.ConnectAck:
 		l.Repeats, l.Asked, l.Heard = !l.Asked, false, n.timer()
 		if l.State == linkDown {
 			l.State = linkInit
 		}
 		n.tellSent()
-	case infiniband.Credit:
+	case iblink.Credit:
 		l.Credits.take(total)
-	case infiniband.Shutdown, infiniband.Disconnected:
+	case iblink.Shutdown, iblink.DisconnectAck:
 		if l.State != linkDown {
 			l.fall()
 			l.Next = n.timer() + uint64(time.Second)
@@ -126,34 +127,34 @@ type path struct {
 	To, Bits uint16 // the LID, and what to add to the port's own
 	Level    byte
 	Address  byte // which of the port's own, if there is a global header
-	Global   *infiniband.Global
+	Global   *iblink.Global
 }
 
 // launch sends the packet of so many bytes that is in the adapter's buffer.
 func (f *Function) launch(r *path, managed bool, size int) {
 	n := f.nic
 	p, l := &n.port, &n.port.Link
-	route := infiniband.Route{To: r.To, From: infiniband.Permissive, Level: r.Level, Managed: managed}
-	if r.To != infiniband.Permissive {
-		route.From = l.lid() | r.Bits
+	local, global := iblink.Local{To: r.To, From: iblink.Permissive, Level: r.Level, Managed: managed}, r.Global
+	if r.To != iblink.Permissive {
+		local.From = l.lid() | r.Bits
 	}
-	if g := r.Global; g != nil {
-		with := *g
-		with.From, route.Global = l.address(r.Address), &with
+	if global != nil {
+		with := *global
+		with.From, global = l.address(r.Address), &with
 	}
-	frame := route.Wrap(n.frame[roce.Room-infiniband.Room:][:infiniband.Room+size], n.GUID)
+	frame := iblink.Wrap(n.frame[roce.Room-iblink.Room:][:iblink.Room+size], local, global, n.GUID)
 	if !managed && l.State != linkActive || l.State == linkDown || p.Cable.Broken {
 		p.Counts.Unsent++
 		return
 	}
-	group := infiniband.IsGroup(r.To)
+	group := iblink.IsGroup(r.To)
 	f.state.Vport.SentRDMA[index(group)].add(frame)
 	own := l.ownsLID(r.To)
 	if own || group {
 		f.hold(frame) // no switch gives it back
 	}
 	if !own {
-		l.Credits.Sent += infiniband.Counted(frame)
+		l.Credits.Sent += iblink.Counted(frame)
 		n.put(frame)
 	}
 }
@@ -169,26 +170,26 @@ func index(is bool) int {
 func (f *Function) hear(frame []byte) {
 	n := f.nic
 	l, v := &n.port.Link, &f.state.Vport
-	a, known := infiniband.Parse(frame)
+	a, err := iblink.Parse(frame)
 	switch {
-	case !known:
+	case err != nil:
 		n.port.Counts.Errors++
-		if a.Version != infiniband.Version { // the cable has one sender, the switch
-			n.complain("a datagram is dropped, as the switch has another version of the format", uint32(a.Version))
+		if other, is := errors.AsType[iblink.VersionError](err); is { // the cable has one sender, the switch
+			n.complain("a datagram is dropped, as the switch has another version of the format", uint32(other))
 		}
 		return
 	case a.Command != 0:
 		n.linkCommand(a.Command, a.Total)
 		return
 	}
-	h, payload, known := transport.Parse(a.Payload)
-	group := infiniband.IsGroup(a.To)
+	h, payload, known := transport.Parse(a.Body)
+	group := iblink.IsGroup(a.To)
 	if !known || l.State == linkDown || h.Pair != 0 && l.State != linkActive || !group && !l.ownsLID(a.To) &&
-		(h.Pair != 0 || a.To != infiniband.Permissive) {
+		(h.Pair != 0 || a.To != iblink.Permissive) {
 		v.Dropped++
 		return
 	}
-	if group && a.Global == nil {
+	if group && a.Header == nil {
 		v.Dropped++
 		return
 	}
@@ -204,7 +205,7 @@ func (f *Function) hear(frame []byte) {
 }
 
 // arrived gives a packet to the pairs that it is for.
-func (f *Function) arrived(h *transport.Header, payload []byte, group bool, a *infiniband.Packet) {
+func (f *Function) arrived(h *transport.Header, payload []byte, group bool, a *iblink.Packet) {
 	about := func(e *completion, room []byte) {
 		const global = 1 << 28
 		bits := uint16(1)<<(f.nic.port.Link.Info[infoLMC]&7) - 1
@@ -221,7 +222,7 @@ func (f *Function) arrived(h *transport.Header, payload []byte, group bool, a *i
 		f.give(h, payload, nil, about)
 		return
 	}
-	for _, n := range f.state.Groups[a.Global.To] {
+	for _, n := range f.state.Groups[a.Global().To] {
 		if q := f.state.Pairs[n]; q != nil && (n != h.Source || !f.nic.port.Link.ownsLID(a.From)) {
 			f.receiveDatagram(q, h, payload, about)
 		}

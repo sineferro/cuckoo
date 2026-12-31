@@ -42,9 +42,9 @@ contents:
     dst: /usr/share/cuckoo-pib/cards.example.yaml
   - dst: /usr/share/doc/cuckoo-pib
     type: dir
-  - src: third_party/pib/README.md
+  - src: third-party/pib/README.md
     dst: /usr/share/doc/cuckoo-pib/README.md
-  - src: third_party/pib/WIRE.md
+  - src: third-party/pib/WIRE.md
     dst: /usr/share/doc/cuckoo-pib/WIRE.md
   - src: ${BUILT}/cuckoo-pib.licenses
     expand: true
