@@ -71,7 +71,7 @@ For both `complete` then writes the completion. A packet of RDMA leaves a queue 
 
 A queue pair sends and receives by `internal/transport`. On Ethernet its packets are in UDP, with the headers of
 `internal/roce`, and go through the switch between functions like any frame. On InfiniBand they have those of
-`internal/infiniband`, and go to the switch at the other end of the cable. What is for one of the port's own addresses, or for
+libhootl's `iblink`, and go to the switch at the other end of the cable. What is for one of the port's own addresses, or for
 a group, the card gives itself, as no switch gives it back.
 
 On Ethernet, who takes a packet only notes what it owes, and the worker sends that when the pair has its turn. So a packet may

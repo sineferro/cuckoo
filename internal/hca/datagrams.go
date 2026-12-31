@@ -6,10 +6,10 @@ import (
 	"slices"
 
 	"github.com/sineferro/cuckoo/internal/bits"
-	"github.com/sineferro/cuckoo/internal/infiniband"
 	"github.com/sineferro/cuckoo/internal/roce"
 	"github.com/sineferro/cuckoo/internal/steering"
 	"github.com/sineferro/cuckoo/internal/transport"
+	"github.com/sineferro/libhootl/net/iblink"
 )
 
 // address is one of a function's own, as its driver has set it.
@@ -205,7 +205,7 @@ func datagramPath(x []byte) path {
 	word := be.Uint32(x[28:])
 	w := path{To: be.Uint16(x[14:]), Bits: uint16(x[13] & 0x7f), Level: x[12] & 0xf, Address: byte(word >> 20)}
 	if word&global != 0 {
-		w.Global = &infiniband.Global{To: infiniband.Address(x[32:]), Class: x[26], Hops: x[27], Flow: word & (1<<20 - 1)}
+		w.Global = &iblink.Global{To: iblink.GID(x[32:]), Class: x[26], Hops: x[27], Flow: word & (1<<20 - 1)}
 	}
 	return w
 }

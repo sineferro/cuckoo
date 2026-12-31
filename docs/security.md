@@ -40,7 +40,7 @@ vulnerability, and what is one.
 - **What is real is never hidden.** A card with the name of a device of the kernel's is refused.
 - **Nothing happens where nothing is meant to.** Without the file no module is loaded.
 - **Other users of the machine** can open the cards, as they can real ones. The driver is of 2013. It was
-  [audited](../third_party/pib/README.md#its-audit) in December 2026, by an AI model and with random calls and datagrams, and
+  [audited](../third-party/pib/README.md#its-audit) in December 2026, by an AI model and with random calls and datagrams, and
   what was found is mended. No way was found from there to the kernel's memory or to another program's. One user can still
   take what a card has for all: the numbers of its objects, and the places in a multicast group.
 - **A card listens to its switch only**: a datagram from another address or port is dropped, and counted. No program without
@@ -52,7 +52,7 @@ vulnerability, and what is one.
 
 ## What is built
 
-- **Only listed modules are linked.** A program that links another is not released: `scripts/check-release-binary.sh` holds
+- **Only listed modules are linked.** A program that links another is not released: `go tool release check` holds
   each to its own list.
 - **A release refuses** a commit that is not on `main` or has not passed every workflow there. It is built from the sources alone,
   without a cache. Each build of `cuckoo` has an SBOM, and all files are in one list of checksums. They are attested where the

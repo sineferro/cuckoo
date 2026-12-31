@@ -2,7 +2,7 @@
 
 Cuckoo simulates PCI Express cards for virtual machines: network cards of the ConnectX family, a BlueField-3 whose own computer
 is a second machine, which the server resets and starts by the function rshim, and devices that are only listed.
-`cmd/cuckoo` is such a card for QEMU, over vfio-user, and runs beside it. The kernel module `third_party/pib` runs in a guest,
+`cmd/cuckoo` is such a card for QEMU, over vfio-user, and runs beside it. The kernel module `third-party/pib` runs in a guest,
 and gives it InfiniBand cards that no PCI device is behind; `cmd/cuckoo-pib` tells it which. Module
 `github.com/sineferro/cuckoo`, Go 1.27. The card is for Linux and the BSDs, and was run on Linux only; what is for the guest is
 for Linux. Windows is not supported.
@@ -18,7 +18,7 @@ Read `docs/concepts.md` first, then `docs/architecture.md` and the package comme
   lacks it does not claim to the driver.
 - Facts can be found in public sources: the headers of Linux and its `rdma_rxe`, rdma-core, mstflint, pib, the driver rshim,
   bfscripts, the specifications of PCI Express and vfio-user (`docs/names.md` names the files). No code is copied from them.
-  `third_party/pib` is a driver of others under a licence of its own: its headers, licence and notes of origin stay. Its README
+  `third-party/pib` is a driver of others under a licence of its own: its headers, licence and notes of origin stay. Its README
   says what was changed, and `changes.patch` has it line by line: `make pib-changes` after each change. No vendor's binary,
   firmware or driver package is fetched, run or shipped.
 - What a real card does and nobody has shown is listed in `docs/stand-ins.md`, and for the cards in the guest in
@@ -32,8 +32,8 @@ Read `docs/concepts.md` first, then `docs/architecture.md` and the package comme
 
 Judge every check by its exit code, and never search its output for "PASS" or "ok".
 
-- `make check` is all that needs no container and no virtual machine. It needs a C compiler, python3 and a clone, as it asks git
-  for the files. `make test PKG=./internal/hca` is one package.
+- `make check` is all that CI runs but what needs a container or another project, which it names at its end. It needs a C
+  compiler, python3 and a clone, as it asks git for the files. `make test PKG=./internal/hca` is one package.
 - For what a driver sees: the scripts of `e2e`, in virtual machines.
 - After a change to `internal/bootstream`: `TestTool` with `MKBFB`, which `CONTRIBUTING.md` explains. Else it is skipped.
 - After a change to the `Dockerfile`: `make test-image`.
@@ -59,7 +59,7 @@ Judge every check by its exit code, and never search its output for "PASS" or "o
 - What other projects need too is in the module `github.com/sineferro/libhootl`, and is mended there. No copy of it is made here:
   `docs/design-decisions.md` says what only looks alike.
 - Comments are rare and say why, never how. Plain ASCII, lines of at most 130 columns, an SPDX line first in every file of Go, C,
-  shell and Python but those of `third_party/pib`, or second behind a script's `#!`: `TestSources` holds them to it.
+  shell and Python but those of `third-party/pib`, or second behind a script's `#!`: `TestSources` holds them to it.
 
 ## Docs
 

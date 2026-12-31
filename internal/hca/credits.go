@@ -5,7 +5,7 @@ package hca
 import (
 	"time"
 
-	"github.com/sineferro/cuckoo/internal/infiniband"
+	"github.com/sineferro/libhootl/net/iblink"
 )
 
 // credits are how an InfiniBand port keeps to what its switch has room for. Both sides count all bytes since some moment, and not
@@ -25,7 +25,7 @@ func (c *credits) free() { c.Limited, c.held = false, false }
 
 func (c *credits) take(total uint64) {
 	if c.told {
-		c.Limited, c.May, c.held = total != infiniband.NoLimit, total, false
+		c.Limited, c.May, c.held = total != iblink.NoLimit, total, false
 	}
 }
 
@@ -45,7 +45,7 @@ func (n *NIC) fits(r *path, size int) bool {
 		return false
 	}
 	//nolint:gosec // it is less than 0 after a credit that is lower than the last
-	if left := int64(c.May - c.Sent); left >= int64(infiniband.Size(r.Global != nil, size)) {
+	if left := int64(c.May - c.Sent); left >= int64(iblink.Size(r.Global != nil, size)) {
 		return true
 	}
 	now := n.timer()
@@ -59,10 +59,10 @@ func (n *NIC) tellSent() {
 	c := &n.port.Link.Credits
 	total := c.Sent
 	for _, frame := range n.port.Late {
-		total -= infiniband.Counted(frame.Frame)
+		total -= iblink.Counted(frame.Frame)
 	}
 	c.told = true
-	n.cable().Signal(infiniband.Total(infiniband.Waits, total, n.GUID))
+	n.cable().Signal(iblink.Total(iblink.Waits, total, n.GUID))
 }
 
 // askAgain asks for credits while something waits for them, as one may have been lost.

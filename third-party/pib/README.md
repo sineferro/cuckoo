@@ -6,7 +6,7 @@ is licensed as [LICENSE](LICENSE) has it, under the GPL version 2 or the OpenIB.
 `GPL-2.0-only OR BSD-2-Clause`). The rest of cuckoo has another licence.
 
 cuckoo's `docs/guides/guest.md` says how it is installed and what it needs. [WIRE.md](WIRE.md) has what is on the wire. The
-package has only these two pages. What they link is in the repository, github.com/sineferro/cuckoo, in `third_party/pib`.
+package has only these two pages. What they link is in the repository, github.com/sineferro/cuckoo, in `third-party/pib`.
 
 ## What is here
 

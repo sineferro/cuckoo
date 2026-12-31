@@ -1,0 +1,90 @@
+name: integration
+# This card in the latest releases of tyto, which puts it into a slot of a virtual machine, and of flightpath, which can be the
+# switch at the other end of its cable.
+# It runs on every pull request, and once a day on main, as the others release without a change here. A change may need another
+# release of theirs on purpose, so branch protection does not require it and no release waits for it.
+on:
+  pull_request:
+  schedule:
+    - cron: '23 4 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: integration-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  integration:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    env:
+      # What tyto runs its own tests on. The runner's QEMU is older than the oldest that tyto takes.
+      QEMU_RELEASE: https://github.com/sineferro/qemu-build/releases/download/11.2.0-sineferro-5
+      QEMU_ARCHIVE: qemu-build-11.2.0-a525ab0a6254-linux-x86_64.tar.xz
+      QEMU_SHA256: b7f8ee1be27d0082170a98fd6c3f14cec7a6bd15e43403c3eb2af169bbc668dd
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: their latest releases
+        id: latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for of in tyto flightpath; do
+            tag=$(gh release view -R "sineferro/$of" --json tagName --jq .tagName)
+            echo "$of $tag"
+            echo "$of=$tag" >> "$GITHUB_OUTPUT"
+          done
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: sineferro/tyto
+          ref: refs/tags/${{ steps.latest.outputs.tyto }}
+          path: tyto
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: sineferro/flightpath
+          ref: refs/tags/${{ steps.latest.outputs.flightpath }}
+          path: flightpath
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            tyto/go.sum
+            flightpath/go.sum
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/qemu-archive
+          key: qemu-${{ env.QEMU_SHA256 }}
+      - name: QEMU
+        run: |
+          got="$RUNNER_TEMP/qemu-archive/$QEMU_ARCHIVE"
+          mkdir -p "$RUNNER_TEMP/qemu-archive" "$RUNNER_TEMP/qemu"
+          [ -f "$got" ] || curl -fsSL --retry 3 -o "$got" "$QEMU_RELEASE/$QEMU_ARCHIVE"
+          echo "$QEMU_SHA256  $got" | sha256sum -c -
+          tar -xJf "$got" -C "$RUNNER_TEMP/qemu" --strip-components=1
+          "$RUNNER_TEMP/qemu/bin/qemu-system-x86_64" -version
+          echo "QEMU=$RUNNER_TEMP/qemu/bin/qemu-system-x86_64" >> "$GITHUB_ENV"
+      # Where the runner offers the host's virtualisation, the machine runs on it, and else it is emulated.
+      - name: allow KVM
+        run: if [ -e /dev/kvm ]; then sudo chmod a+rw /dev/kvm; fi
+      - name: this card in a slot of tyto's machine
+        run: scripts/check-tyto.sh tyto
+      # What an InfiniBand card needs, as flightpath's own tests do.
+      - name: OpenSM and ibsim
+        if: ${{ !cancelled() }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libibmad-dev libibumad-dev opensm
+          flightpath/scripts/build-ibsim.sh "$RUNNER_TEMP/ibsim"
+          {
+            echo "FLIGHTPATH_IBSIM=$RUNNER_TEMP/ibsim/ibsim"
+            echo "FLIGHTPATH_UMAD2SIM=$RUNNER_TEMP/ibsim/libumad2sim.so"
+            echo "FLIGHTPATH_OPENSM=/usr/sbin/opensm"
+          } >> "$GITHUB_ENV"
+      - name: this card at a cable of flightpath
+        if: ${{ !cancelled() }}
+        run: scripts/check-flightpath.sh flightpath

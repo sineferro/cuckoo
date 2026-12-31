@@ -1,0 +1,111 @@
+name: ci
+# All checks: on every pull request, on every push to main and by hand. Nothing is kept: release.yml builds its own. No kernel
+# module is loaded.
+# The job "ci" at the end is the one that branch protection requires: it passes only if every other job did.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  # A push to a pull request ends the run before it. A run of main is ended by none, as a release asks for that of its commit.
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+# The name of a job begins with its group: lint runs no program of the project, unit has the Go tests, and functional runs what
+# is built.
+jobs:
+  lint:
+    name: lint
+    runs-on: ubuntu-26.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          # A key is saved once, by the first job to end that has it, so each job has its own.
+          cache-dependency-path: |
+            go.sum
+            .golangci.yml
+      - if: ${{ !cancelled() }}
+        run: make lint
+      - if: ${{ !cancelled() }}
+        run: make syntax
+      - name: the script that says where latest goes
+        if: ${{ !cancelled() }}
+        run: make test-image-names
+      - if: ${{ !cancelled() }}
+        run: make cross
+  unit:
+    name: unit
+    runs-on: ubuntu-26.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      # Uncached, as the setup restores Go's test results too.
+      - if: ${{ !cancelled() }}
+        run: make test COUNT=1
+      - if: ${{ !cancelled() }}
+        run: make test-pib
+      - if: ${{ !cancelled() }}
+        run: make test-modes
+      - if: ${{ !cancelled() }}
+        run: make race COUNT=1
+  release:
+    name: functional / release (amd64)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the version of the packages is from the tags
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            Makefile
+      - if: ${{ !cancelled() }}
+        run: make test-image
+      # Together, as both need the packages, which are built once then.
+      - if: ${{ !cancelled() }}
+        run: make test-packages test-pib-package
+  # The image is for this processor too. The programs do not depend on it, and are here to keep the job of amd64 short.
+  arm64:
+    name: functional / release (arm64)
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: the program for each system, with only allowlisted modules and the right version
+        if: ${{ !cancelled() }}
+        run: make dist
+      - if: ${{ !cancelled() }}
+        run: make test-image
+  ci:
+    needs: [lint, unit, release, arm64]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: make verdict

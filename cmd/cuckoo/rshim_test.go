@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sineferro/libhootl/cli/exitcode"
 	"github.com/sineferro/libhootl/cli/program"
 	"github.com/sineferro/libhootl/testing/isolate"
 )
@@ -28,7 +29,7 @@ func TestReadyOfARshim(t *testing.T) {
 	ctx, stop := context.WithCancel(t.Context())
 	defer stop()
 	out, in := io.Pipe()
-	ended := make(chan program.Code)
+	ended := make(chan exitcode.Code)
 	go func() {
 		args := strings.Fields("serve" + withRshim + " --flash " + dir + "/flash --socket " + at)
 		ended <- program.Run(ctx, commands(), args, in, io.Discard)
@@ -46,7 +47,7 @@ func TestReadyOfARshim(t *testing.T) {
 		t.Errorf("%v", said.Rshim)
 	}
 	stop()
-	if code := <-ended; code != program.Done {
+	if code := <-ended; code != exitcode.Done {
 		t.Error("it ends with", code)
 	}
 	for _, path := range want {
@@ -62,12 +63,12 @@ func TestSocketsOfARshimAreApart(t *testing.T) {
 		var stderr bytes.Buffer
 		args := "serve" + withRshim + " --flash " + dir + "/flash --socket " + dir + "/s --listen unix:" + dir + "/s." + name
 		code := run(t, args, io.Discard, &stderr)
-		if code != program.Usage || !strings.Contains(stderr.String(), "is the path of two sockets") {
+		if code != exitcode.Usage || !strings.Contains(stderr.String(), "is the path of two sockets") {
 			t.Errorf("%s: %d, %s", name, code, &stderr)
 		}
 	}
 	if code := run(t, "serve"+bluefield+" --flash "+dir+"/flash --socket "+dir+"/s --listen unix:"+dir+"/s.console",
-		io.Discard, io.Discard); code != program.Done {
+		io.Discard, io.Discard); code != exitcode.Done {
 		t.Error("a card without the function has its sockets:", code)
 	}
 }

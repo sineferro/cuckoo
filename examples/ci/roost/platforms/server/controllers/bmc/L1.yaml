@@ -5,3 +5,4 @@ capabilities:
   reset: {acts: {"On": on, ForceOff: off, GracefulShutdown: shutdown}}
 stated:
   - {at: "/redfish/v1/Systems/1#/PowerState", source: host.power}
+  - {at: "/redfish/v1/Chassis/1/NetworkAdapters/1#/SerialNumber", source: "q:nic.serial"}

@@ -11,6 +11,8 @@ shift
 systems=("$@")
 [[ $# != 0 ]] || systems=(linux/amd64 linux/arm64 freebsd/amd64 openbsd/amd64 netbsd/amd64)
 version=$(scripts/version.sh)
+# Found before the environment of the build is set, which is not that of this tool.
+release=$("$go" tool -n release)
 mkdir -p "$out"
 rm -f "$out"/cuckoo-{linux,freebsd,openbsd,netbsd}-* "$out/LICENSES.txt"
 # What the environment of whoever builds would change else.
@@ -19,7 +21,7 @@ for system in "${systems[@]}"; do
   file=$out/cuckoo-${system/\//-}
   GOOS=${system%/*} GOARCH=${system#*/} "$go" build -trimpath \
     -ldflags "-X main.stamped=$version" -o "$file" ./cmd/cuckoo
-  scripts/check-release-binary.sh "$file" "$version"
+  "$release" check --modules scripts/release-modules-cuckoo.txt "$file" "$version"
 done
 # They are the same for each system.
-scripts/licenses.sh ./cmd/cuckoo > "$out/LICENSES.txt"
+"$release" licenses ./cmd/cuckoo > "$out/LICENSES.txt"

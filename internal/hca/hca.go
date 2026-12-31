@@ -16,9 +16,9 @@ import (
 	"github.com/sineferro/libhootl/clock"
 
 	"github.com/sineferro/cuckoo/internal/image"
-	"github.com/sineferro/cuckoo/internal/infiniband"
 	"github.com/sineferro/cuckoo/internal/roce"
 	"github.com/sineferro/cuckoo/internal/transport"
+	"github.com/sineferro/libhootl/net/iblink"
 )
 
 // Host is the machine: memory that may be read and written, and interrupts. Its methods are called from any goroutine, with the
@@ -145,7 +145,7 @@ type NIC struct {
 	packet  []byte             // room for one that is being gathered
 	next    uint64             // time at which some pair wants to be looked at, or 0
 	stop    time.Time          // by when a function that is to stand still has to, or zero
-	frame   [roce.Room + transport.MaxHeaders + transport.MaxMTU + max(roce.Behind, infiniband.Behind)]byte
+	frame   [roce.Room + transport.MaxHeaders + transport.MaxMTU + max(roce.Behind, iblink.Behind)]byte
 }
 
 // New makes one, which works until Close.

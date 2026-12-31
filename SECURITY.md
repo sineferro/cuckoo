@@ -30,6 +30,6 @@ These are not:
 
 The driver is [pib](https://github.com/nminoru/pib) of 2013, with changes. It runs in the guest's kernel. In December 2026 it
 was read for faults of security, by an AI model and not by an independent firm, and tried with random calls and hostile
-datagrams on a kernel that checks itself. What was found is mended. [Its page](third_party/pib/README.md#its-audit) says what
+datagrams on a kernel that checks itself. What was found is mended. [Its page](third-party/pib/README.md#its-audit) says what
 was done, what was found and what stays. It is a stand-in for tests all the same: have it in machines that are there for
 tests. Reports about it are welcome.

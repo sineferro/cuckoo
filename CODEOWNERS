@@ -1,6 +1,6 @@
 # The work of others, its licence and what is said of it, the datagrams that other programs are tested with, and what decides
 # about a release, need a code owner's review.
-/third_party/ @cammoraton
+/third-party/ @cammoraton
 /NOTICE @cammoraton
 /internal/infiniband/testdata/ @cammoraton
 /.github/ @cammoraton

@@ -1,4 +1,5 @@
-# Local targets that mirror CI (.github/workflows). `make check` runs those that need nothing else, and `make help` lists all.
+# What CI runs (.github/workflows), and more. `make check` runs all that CI does but what needs a container, and `make help` lists
+# all targets.
 
 SHELL    := bash
 GO       ?= go
@@ -13,7 +14,7 @@ PKG      ?= ./...
 STAMP     = $(shell scripts/version.sh 2>/dev/null)
 
 .PHONY: build test race test-pib fuzz fmt lint cross syntax reference check bin e2e dist packages test-packages \
-	test-pib-package test-image test-modes pib-changes clean help
+	test-pib-package test-image test-image-names test-modes pib-changes verdict clean help
 
 ## build: every package. make bin makes the programs
 build:
@@ -31,13 +32,14 @@ race:
 test-pib:
 	mkdir -p local
 	$(CC) -std=gnu11 -g -O1 -Wall -Wextra -Werror -Wno-pointer-arith -fsanitize=address,undefined \
-		-fno-sanitize-recover -o local/wire_test third_party/pib/test/wire_test.c
-	local/wire_test internal/infiniband/testdata/datagrams.txt
+		-fno-sanitize-recover -o local/wire_test third-party/pib/test/wire_test.c
+	examples=$$($(GO) list -f '{{.Dir}}' github.com/sineferro/libhootl/net/iblink) && \
+		local/wire_test "$$examples/testdata/datagrams.txt"
 	if echo '#include <infiniband/verbs.h>' | $(CC) -E - > /dev/null 2>&1; then \
-		$(CC) -std=gnu11 -O2 -Wall -Wextra -Werror -o local/verbs_test third_party/pib/test/verbs_test.c -libverbs; \
+		$(CC) -std=gnu11 -O2 -Wall -Wextra -Werror -o local/verbs_test third-party/pib/test/verbs_test.c -libverbs; \
 	else echo "no headers of libibverbs: verbs_test is not compiled"; fi
 
-## pib-changes: third_party/pib/changes.patch, after a change to the driver. A test fails where it is not what this writes
+## pib-changes: third-party/pib/changes.patch, after a change to the driver. A test fails where it is not what this writes
 pib-changes:
 	scripts/pib-changes.sh
 
@@ -56,7 +58,6 @@ fuzz:
 	$(GO) test -run '^$$' -fuzz '^FuzzFile$$' -fuzztime $(FUZZTIME) ./internal/listedfile
 	$(GO) test -run '^$$' -fuzz '^FuzzPairs$$' -fuzztime $(FUZZTIME) -fuzzminimizetime 20x ./internal/hca
 	$(GO) test -run '^$$' -fuzz '^FuzzFabric$$' -fuzztime $(FUZZTIME) -fuzzminimizetime 20x ./internal/hca
-	$(GO) test -run '^$$' -fuzz '^FuzzParse$$' -fuzztime $(FUZZTIME) ./internal/infiniband
 	$(GO) test -run '^$$' -fuzz '^FuzzParse$$' -fuzztime $(FUZZTIME) ./internal/transport
 	$(GO) test -run '^$$' -fuzz '^FuzzConnection$$' -fuzztime $(FUZZTIME) -fuzzminimizetime 20x ./internal/transport
 	$(GO) test -run '^$$' -fuzz '^FuzzUnwrap$$' -fuzztime $(FUZZTIME) ./internal/roce
@@ -92,8 +93,15 @@ reference:
 	$(GO) test -count=1 -run '^TestReference$$' ./cmd/cuckoo ./cmd/cuckoo-pib ./internal/cardfile ./internal/control \
 		./internal/guest ./internal/hca ./internal/listedfile ./internal/registers -update
 
-## check: the checks that need no container and no virtual machine. With COUNT=1 the tests run again, as they do in CI
-check: build lint cross syntax test race test-pib test-modes dist
+## check: all that CI runs but what needs a container, with no test result from the cache
+check: COUNT := 1
+check: build lint cross syntax test-image-names test race test-pib test-modes dist
+	@echo 'check: passed. CI also runs, and this did not:'
+	@echo '  make test-image        needs docker or nerdctl. CI runs it on arm64 too'
+	@echo '  make test-packages     needs docker or nerdctl'
+	@echo '  make test-pib-package  needs docker or nerdctl'
+	@echo '  integration.yml        needs checkouts of tyto and flightpath, and a virtual machine: scripts/check-tyto.sh,'
+	@echo '                         scripts/check-flightpath.sh'
 
 ## bin: the card's program and what e2e needs, into bin
 bin:
@@ -148,6 +156,15 @@ test-modes:
 ## test-image: build the image and have it serve each example. It needs BuildKit, by docker or nerdctl
 test-image:
 	scripts/test-image.sh
+
+## test-image-names: the script that says which release the image tag latest is of
+test-image-names:
+	scripts/test-image-names.sh
+
+## verdict: fail unless each word of RESULTS is success. The job "ci" judges the other jobs so
+verdict:
+	@[ -n "$$RESULTS" ] || { echo 'verdict: RESULTS is empty'; exit 1; }
+	@for r in $$RESULTS; do [ "$$r" = success ] || { echo "a run ended $$r"; exit 1; }; done
 
 ## clean: remove what was built, bin and local, and the test cache
 clean:

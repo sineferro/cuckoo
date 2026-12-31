@@ -7,9 +7,10 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 containers=${CONTAINERS:-$(command -v docker || command -v nerdctl)}
 image=${1:-cuckoo:test}
+version=$(scripts/version.sh)
 "$containers" build --tag "$image" .
 said=$("$containers" run --rm --network none "$image" version)
-[[ $said == "$(scripts/version.sh)" ]] || { echo "the image says that it is $said" >&2; exit 1; }
+[[ $said == "$version" ]] || { echo "the image says that it is $said" >&2; exit 1; }
 user=$("$containers" image inspect --format '{{.Config.User}}' "$image")
 [[ $user == 1000:1000 ]] || { echo "the image runs as '$user'" >&2; exit 1; }
 name=cuckoo-image-test-$$ work=$(mktemp -d)

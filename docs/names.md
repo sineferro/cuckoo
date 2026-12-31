@@ -55,7 +55,7 @@ What goes over the cable can be found in these files of Linux, but for the last 
 | The invariant CRC (`internal/roce`) | `drivers/infiniband/sw/rxe/rxe_icrc.c` |
 | Management of the subnet and of performance | `include/rdma/ib_mad.h`, `ib_smi.h`, `ib_pma.h` |
 | The rest of PortInfo: more abilities, faster lanes | `libibmad/fields.c` of rdma-core |
-| The commands of a link in software (`internal/infiniband`) | `third_party/pib/pib.h` here (`enum pib_link_cmd`) |
+| The commands of a link in software (libhootl's `net/iblink`) | `third-party/pib/pib.h` here (`enum pib_link_cmd`) |
 
 The settings, and the chips' numbers, in `internal/registers` and `internal/cardfile`:
 

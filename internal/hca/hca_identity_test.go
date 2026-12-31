@@ -7,8 +7,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/sineferro/cuckoo/internal/infiniband"
 	"github.com/sineferro/cuckoo/internal/transport"
+	"github.com/sineferro/libhootl/net/iblink"
 )
 
 const (
@@ -29,7 +29,7 @@ func (d *driver) comesBack(infiniBand bool) *driver {
 }
 
 type signed struct {
-	command infiniband.Command
+	command iblink.Command
 	guid    uint64
 }
 
@@ -38,8 +38,8 @@ func (d *driver) words() (all []signed) {
 	d.t.Helper()
 	for len(d.lab.fabric.out) > 0 {
 		b := <-d.lab.fabric.out
-		p, known := infiniband.Parse(b)
-		if !known {
+		p, err := iblink.Parse(b)
+		if err != nil {
 			d.t.Error("what leaves is no packet")
 		}
 		all = append(all, signed{p.Command, be.Uint64(b[len(b)-8:])})
@@ -81,22 +81,22 @@ func TestIdentityOnAFabric(t *testing.T) {
 	}{
 		"never on it": {func(*driver) {}, nil},
 		"without an answer": {func(d *driver) { d.tick(0) },
-			[]signed{{infiniband.Connect, own}, {infiniband.Disconnect, own}}},
-		"joined": {func(d *driver) { d.tick(0); d.comes(command(infiniband.Connected)) },
-			[]signed{{infiniband.Connect, own}, {infiniband.Waits, own}, {infiniband.Disconnect, own}}},
+			[]signed{{iblink.Connect, own}, {iblink.Disconnect, own}}},
+		"joined": {func(d *driver) { d.tick(0); d.comes(command(iblink.ConnectAck)) },
+			[]signed{{iblink.Connect, own}, {iblink.Waits, own}, {iblink.Disconnect, own}}},
 		"held down": {func(d *driver) {
 			d.tick(0)
-			d.comes(command(infiniband.Connected))
+			d.comes(command(iblink.ConnectAck))
 			d.lab.nic.BreakPort(true)
-		}, []signed{{infiniband.Connect, own}, {infiniband.Waits, own}, {infiniband.Disconnect, own}}},
+		}, []signed{{iblink.Connect, own}, {iblink.Waits, own}, {iblink.Disconnect, own}}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			d := newLab(t).infiniband(t)
 			c.before(d)
 			d.f.Quiesce()
 			d.f.Detach()
-			d.lab.round()                                    // after which the worker takes nothing off the cable
-			d.lab.fabric.in <- command(infiniband.Connected) // for the old one
+			d.lab.round()                                 // after which the worker takes nothing off the cable
+			d.lab.fabric.in <- command(iblink.ConnectAck) // for the old one
 			d.f.Identify(newMAC, other, 0)
 			if len(d.lab.fabric.in) != 0 {
 				t.Error("the new one gets what was for the old one")
@@ -104,14 +104,14 @@ func TestIdentityOnAFabric(t *testing.T) {
 			d.f.Identify(newMAC+1, other, 0)
 			d.lab.nic.BreakPort(false)
 			d.comesBack(true).tick(0) // or the worker did it, and then this asks for nothing
-			if got, want := d.words(), slices.Concat(c.want, []signed{{infiniband.Connect, other}}); !slices.Equal(got, want) {
+			if got, want := d.words(), slices.Concat(c.want, []signed{{iblink.Connect, other}}); !slices.Equal(got, want) {
 				t.Errorf("%x, not %x", got, want)
 			}
-			d.comes(command(infiniband.Connected))
+			d.comes(command(iblink.ConnectAck))
 			d.words()
 			d.f.Quiesce()
 			d.f.Detach()
-			if got, want := d.words(), []signed{{infiniband.Disconnect, other}}; !slices.Equal(got, want) {
+			if got, want := d.words(), []signed{{iblink.Disconnect, other}}; !slices.Equal(got, want) {
 				t.Errorf("at the end %x", got)
 			}
 		})
@@ -141,10 +141,10 @@ func fabricIsTold(t *testing.T, told, node uint64) {
 	if got := d.ask(message(0x762, inline), inline+108)[inline+40:][:24]; !bytes.Equal(got, three(node, newGUID, node)) {
 		t.Errorf("the driver hears %x", got)
 	}
-	d.comes(command(infiniband.Connected))
+	d.comes(command(iblink.ConnectAck))
 	d.words()
 	m := mad(classSubnet, methodGet, 0x11, 0)
-	d.comes(around(infiniband.Route{To: infiniband.Permissive, From: infiniband.Permissive, Managed: true},
+	d.comes(around(iblink.Local{To: iblink.Permissive, From: iblink.Permissive, Managed: true},
 		transport.Header{Opcode: transport.Datagram, Partition: everyone}, m))
 	if got := d.words(); len(got) != 1 || got[0].guid != newGUID {
 		t.Errorf("a packet has %x", got)

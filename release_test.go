@@ -12,8 +12,8 @@ import (
 	"testing"
 )
 
-// scripts/check-release-binary.sh holds a program that is built to its list. This holds the list to the program, so that none
-// allows more than is linked.
+// go tool release check holds a program that is built to its list. This does so for each system without a build, so that a change
+// of go.mod that needs another list fails in the tests.
 func TestReleaseModules(t *testing.T) {
 	for _, program := range []string{"cuckoo", "cuckoo-pib"} {
 		text, err := os.ReadFile("scripts/release-modules-" + program + ".txt")
@@ -44,9 +44,17 @@ func TestReleaseModules(t *testing.T) {
 func TestVersion(t *testing.T) {
 	root := t.TempDir()
 	// Nothing else of the environment: the repository of whoever runs this may be in it.
-	env := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + root, "GIT_CONFIG_NOSYSTEM=1",
+	env := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir(), "GIT_CONFIG_NOSYSTEM=1",
 		"GIT_AUTHOR_NAME=a", "GIT_AUTHOR_EMAIL=a@a", "GIT_COMMITTER_NAME=a", "GIT_COMMITTER_EMAIL=a@a",
 		"GIT_AUTHOR_DATE=1700000000 +0000", "GIT_COMMITTER_DATE=1700000000 +0000"}
+	// The script is in the module that this one takes, and Go is not to fetch it again.
+	for _, name := range []string{"GOCACHE", "GOFLAGS", "GOMODCACHE", "GOPROXY", "GOSUMDB", "GOTOOLCHAIN", "GOWORK"} {
+		value, err := exec.CommandContext(t.Context(), "go", "env", name).Output()
+		if err != nil {
+			t.Fatal(name, err)
+		}
+		env = append(env, name+"="+strings.TrimSpace(string(value)))
+	}
 	in := func(dir string, command ...string) string {
 		t.Helper()
 		cmd := exec.CommandContext(t.Context(), command[0], command[1:]...)
@@ -72,7 +80,8 @@ func TestVersion(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(root, "scripts"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"scripts/version.sh", "scripts/archived.txt", ".gitattributes", ".gitignore", "go.mod"} {
+	for _, name := range []string{"scripts/version.sh", "scripts/archived.txt", ".gitattributes", ".gitignore", "go.mod",
+		"go.sum"} {
 		text, err := os.ReadFile(name)
 		if err != nil {
 			t.Fatal(err)
@@ -109,7 +118,7 @@ func TestVersion(t *testing.T) {
 	if err := os.Remove(filepath.Join(root, "new")); err != nil {
 		t.Fatal(err)
 	}
-	write("go.mod", "module other\n")
+	write(".gitignore", "")
 	says(root, "v1.2.0-"+commit+"-dirty")
 }
 

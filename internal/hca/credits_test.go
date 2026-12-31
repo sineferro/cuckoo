@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sineferro/cuckoo/internal/infiniband"
 	"github.com/sineferro/cuckoo/internal/transport"
+	"github.com/sineferro/libhootl/net/iblink"
 )
 
 const (
@@ -20,10 +20,10 @@ const (
 )
 
 // may has the switch say how much the port may have sent.
-func (d *driver) may(total uint64) { d.comes(infiniband.Total(infiniband.Credit, total, ownGUID)) }
+func (d *driver) may(total uint64) { d.comes(iblink.Total(iblink.Credit, total, ownGUID)) }
 
 // works has the adapter do all that it can do now, and gives the packets that have left.
-func (d *driver) works() []infiniband.Packet {
+func (d *driver) works() []iblink.Packet {
 	d.t.Helper()
 	for range 1 << 12 {
 		if !d.lab.nic.turn() {
@@ -39,7 +39,7 @@ func (d *driver) wantSent(packets int, total uint64) {
 	all := d.works()
 	bytes := uint64(0)
 	for _, p := range all {
-		bytes += infiniband.Size(p.Global != nil, len(p.Payload))
+		bytes += iblink.Size(p.Header != nil, len(p.Body))
 	}
 	if len(all) != packets || bytes != total {
 		d.t.Errorf("%d packets of %d bytes have left, not %d of %d", len(all), bytes, packets, total)
@@ -88,7 +88,7 @@ func TestSaysWhatItHasSent(t *testing.T) {
 	d.wantTold()
 	d.active()
 	d.wantTold(0)
-	d.comes(command(infiniband.Connected))
+	d.comes(command(iblink.ConnectAck))
 	d.wantTold(0)
 	q := d.pair(kindReliable).over(0x4242, lidOption(peerLID))
 	datagrams := d.pair(kindDatagram).over(0)
@@ -97,7 +97,7 @@ func TestSaysWhatItHasSent(t *testing.T) {
 	datagrams.datagram(management, 100)
 	datagrams.ask(opSend, 0, onFabric(0x1234, 5, ownLID, nil), d.segment(0, 100)) // which does not leave
 	d.wantSent(4, whole+68+76+132)
-	d.comes(command(infiniband.Connected))
+	d.comes(command(iblink.ConnectAck))
 	d.wantTold(whole + 68 + 76)
 }
 
@@ -122,7 +122,7 @@ func TestHoldsBackWhatDoesNotFit(t *testing.T) {
 	d.wantSent(7, 6*whole+36)
 	d.wantEnds(end{datagrams.number, 0, completeSend, 0, 0, 0})
 	q.sends(100)
-	d.may(infiniband.NoLimit)
+	d.may(iblink.NoLimit)
 	d.wantSent(100, 100*whole)
 }
 
@@ -138,7 +138,7 @@ func TestOrderOfWhatWaited(t *testing.T) {
 	for total := range uint64(20) {
 		d.may(total * whole)
 		for _, p := range d.works() {
-			h, _, _ := transport.Parse(p.Payload)
+			h, _, _ := transport.Parse(p.Body)
 			if h.PSN != next[h.Pair] {
 				t.Errorf("packet %d for %#x, not %d", h.PSN, h.Pair, next[h.Pair])
 			}
@@ -171,7 +171,7 @@ func TestGoesWithoutCredits(t *testing.T) {
 	}
 	// The answer to one who asks by a pair that is no manager's counts, and cannot wait.
 	h := transport.Header{Opcode: transport.Datagram, Partition: everyone, Pair: management, QKey: managementQKey, Source: 5}
-	ask := around(infiniband.Route{To: ownLID, From: peerLID}, h, mad(classPerformance, methodGet, 0x12, 0, 0, 1))
+	ask := around(iblink.Local{To: ownLID, From: peerLID}, h, mad(classPerformance, methodGet, 0x12, 0, 0, 1))
 	before := d.dropped()
 	d.comes(ask)
 	d.wantSent(0, 0)
@@ -254,8 +254,8 @@ func TestCreditsThatEnd(t *testing.T) {
 // With the link goes the limit, and what waited is lost as all is on a link that is down.
 func TestLimitGoesWithTheLink(t *testing.T) {
 	for name, falls := range map[string]func(d *driver){
-		"shutdown":     func(d *driver) { d.comes(command(infiniband.Shutdown)) },
-		"disconnected": func(d *driver) { d.comes(command(infiniband.Disconnected)) },
+		"shutdown":     func(d *driver) { d.comes(command(iblink.Shutdown)) },
+		"disconnected": func(d *driver) { d.comes(command(iblink.DisconnectAck)) },
 		"broken":       func(d *driver) { d.lab.nic.BreakPort(true); d.lab.nic.BreakPort(false) },
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -325,7 +325,7 @@ func TestShareOfTheCredits(t *testing.T) {
 	}
 	answers := func(d *driver, to uint32) func() {
 		q := d.pair(kindReliable).over(to, lidOption(peerLID))
-		d.comes(around(infiniband.Route{To: ownLID, From: peerLID}, transport.Header{Opcode: 0xc, Partition: everyone,
+		d.comes(around(iblink.Local{To: ownLID, From: peerLID}, transport.Header{Opcode: 0xc, Partition: everyone,
 			Pair: q.number, PSN: 100, Key: d.key, Size: packets * 256}, nil))
 		return func() {}
 	}
@@ -353,7 +353,7 @@ func TestShareOfTheCredits(t *testing.T) {
 				for i := uint64(1); i*each <= 48; i++ {
 					d.may(i * each * 284)
 					for _, p := range d.works() {
-						h, _, _ := transport.Parse(p.Payload)
+						h, _, _ := transport.Parse(p.Body)
 						sent[h.Pair-to]++
 					}
 					if apart := sent[0] - sent[1]; apart > burst || apart < -burst {
@@ -382,7 +382,7 @@ func TestEndOfAPairThatWaits(t *testing.T) {
 			d.wantSent(0, 0)
 			d.must(with(message(ends, 16), 8, q.number))
 			d.may(whole)
-			if all := d.works(); len(all) != 1 || be.Uint32(all[0].Payload[4:]) != 0x4343 {
+			if all := d.works(); len(all) != 1 || be.Uint32(all[0].Body[4:]) != 0x4343 {
 				t.Errorf("%+v", all)
 			}
 			d.after(10 * ms)
@@ -408,7 +408,7 @@ func TestSnapshotWhileItWaits(t *testing.T) {
 		d.after(10 * ms)
 		d.wantTold(2 * whole)
 		d.may(3 * whole)
-		if all := d.works(); len(all) != 1 || be.Uint32(all[0].Payload[8:])&indexMask != 102 {
+		if all := d.works(); len(all) != 1 || be.Uint32(all[0].Body[8:])&indexMask != 102 {
 			t.Errorf("%s: %+v", name, all)
 		}
 	}
@@ -422,10 +422,10 @@ func TestCreditsOfLateFrames(t *testing.T) {
 	}
 	q.sends(5)
 	d.wantSent(0, 0)
-	d.comes(command(infiniband.Connected))
+	d.comes(command(iblink.ConnectAck))
 	d.wantTold(0)
 	d.after(1 * ms)
 	d.wantSent(3, 3*whole)
-	d.comes(command(infiniband.Connected))
+	d.comes(command(iblink.ConnectAck))
 	d.wantTold(3 * whole)
 }

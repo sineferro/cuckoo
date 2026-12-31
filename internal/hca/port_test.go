@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sineferro/cuckoo/internal/infiniband"
+	"github.com/sineferro/libhootl/net/iblink"
 )
 
 // counterGroup reads a group of the port's counters.
@@ -240,8 +240,8 @@ func TestLogOfTheLink(t *testing.T) {
 	want("active")
 	d.tick(1)
 	for range 100 {
-		d.comes(command(infiniband.Shutdown))
-		d.comes(command(infiniband.Connected))
+		d.comes(command(iblink.Shutdown))
+		d.comes(command(iblink.ConnectAck))
 	}
 	want("down")
 	d.tick(1.1)

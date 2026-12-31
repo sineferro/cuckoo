@@ -26,7 +26,7 @@ func TestPages(t *testing.T) {
 }
 
 func TestSources(t *testing.T) {
-	repocheck.Open(t, ".", "third_party/pib").SPDX(t, "Apache-2.0")
+	repocheck.Open(t, ".", "third-party/pib").SPDX(t, "Apache-2.0")
 }
 
 // pages has the text of every page that is written here, and not that of others.
@@ -59,7 +59,7 @@ func TestThePagesNameWhatIsThere(t *testing.T) {
 		}
 	}
 	made := regexp.MustCompile(`^(local|bin)(/|$)`) // what make writes
-	ours := regexp.MustCompile(`^(\.claude|\.github|cmd|docs|e2e|examples|internal|packaging|scripts|third_party)/`)
+	ours := regexp.MustCompile(`^(\.claude|\.github|cmd|docs|e2e|examples|internal|packaging|scripts|third-party)/`)
 	source := regexp.MustCompile(`^[\w-]+(\.go|\.py|\.sh|_test\.c)$`)
 	of := regexp.MustCompile("`([^`\\s]+)`")
 	rule := regexp.MustCompile(`^x(_test)?\.go$`) // of any file
@@ -109,7 +109,7 @@ func TestThePagesNameCommandsThatAreThere(t *testing.T) {
 	} {
 		named := 0
 		for page, text := range pages(t) {
-			if strings.HasPrefix(page, "third_party/") || !regexp.MustCompile(c.on).MatchString(page) {
+			if strings.HasPrefix(page, "third-party/") || !regexp.MustCompile(c.on).MatchString(page) {
 				continue
 			}
 			for _, m := range regexp.MustCompile(c.name).FindAllStringSubmatch(text, -1) {

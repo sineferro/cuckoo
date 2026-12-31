@@ -7,10 +7,10 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/sineferro/cuckoo/internal/infiniband"
 	"github.com/sineferro/cuckoo/internal/roce"
 	"github.com/sineferro/cuckoo/internal/steering"
 	"github.com/sineferro/cuckoo/internal/transport"
+	"github.com/sineferro/libhootl/net/iblink"
 )
 
 // FuzzCommands gives any two commands to a function that is at work, and sees that it answers, and that what it then holds can be
@@ -177,16 +177,16 @@ func FuzzLoad(f *testing.F) {
 
 func FuzzFabric(f *testing.F) {
 	d := newLab(f).infiniband(f)
-	to := infiniband.Route{To: infiniband.Permissive, From: infiniband.Permissive, Managed: true}
+	to := iblink.Local{To: iblink.Permissive, From: iblink.Permissive, Managed: true}
 	h := transport.Header{Opcode: transport.Datagram, Partition: everyone}
 	for kind := range attributes {
 		f.Add(around(to, h, mad(classDirected, methodSet, kind, 1, d.settings(linkArmed)...)))
 	}
 	h.Pair, h.QKey = 1, management<<16|1<<31
-	f.Add(around(infiniband.Route{To: ownLID, Global: &infiniband.Global{}}, h, make([]byte, madSize)))
-	f.Add(command(infiniband.Shutdown))
-	f.Add(infiniband.Total(infiniband.Credit, 100, ownGUID))
-	f.Add(infiniband.Total(infiniband.Waits, 100, ownGUID))
+	f.Add(addressed(&iblink.Global{}, iblink.Local{To: ownLID}, h, make([]byte, madSize)))
+	f.Add(command(iblink.Shutdown))
+	f.Add(iblink.Total(iblink.Credit, 100, ownGUID))
+	f.Add(iblink.Total(iblink.Waits, 100, ownGUID))
 	f.Fuzz(func(t *testing.T, b []byte) {
 		d := newLab(t).infiniband(t).active()
 		special := d.pair(kindManagement).over(0)

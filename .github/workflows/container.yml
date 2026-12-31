@@ -1,6 +1,6 @@
 name: container
 # The container image of a release, when the release is published, or by hand for one published before. It is built from the
-# release's tag, and has the release's own programs, byte by byte. release.yml has built it the same way before there was a draft.
+# release's tag, and has the release's own programs. release.yml has built and tried the same before there was a draft.
 # An image that is there is never built or pushed again, since its digest is in use: then a run only attests it, if that is what
 # an earlier one failed to do, and sees to latest.
 on:
@@ -42,9 +42,10 @@ jobs:
       - name: the release's programs
         if: steps.there.outputs.digest == ''
         run: |
-          gh release download "$RELEASE" -R "$GITHUB_REPOSITORY" -D dist -p cuckoo-linux-amd64 -p cuckoo-linux-arm64 -p SHA256SUMS
+          gh release download "$RELEASE" -R "$GITHUB_REPOSITORY" -D dist -p cuckoo-linux-amd64 -p cuckoo-linux-arm64 \
+            -p LICENSES.txt -p SHA256SUMS
           (cd dist && sha256sum --ignore-missing -c SHA256SUMS)
-          [ "$(find dist -type f | wc -l)" -eq 3 ]
+          [ "$(find dist -type f | wc -l)" -eq 4 ]
       # Not the branch that a run by hand is on, which has moved on since the release.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.there.outputs.digest == ''
@@ -53,7 +54,7 @@ jobs:
           path: source
           persist-credentials: false
           fetch-depth: 0 # the version is from the tags
-      - name: build it, check it and push both architectures
+      - name: build and push it for both architectures
         id: push
         if: steps.there.outputs.digest == ''
         run: |

@@ -1,6 +1,6 @@
 cuckoo
 Copyright 2026 Nick Cammorato
 
-third_party/pib is a program of its own, a driver for Linux by Minoru NAKAMURA, github.com/nminoru/pib, with changes. It is not
+third-party/pib is a program of its own, a driver for Linux by Minoru NAKAMURA, github.com/nminoru/pib, with changes. It is not
 under this licence, but under the GPL version 2 or the OpenIB.org BSD licence, in SPDX's words GPL-2.0-only OR BSD-2-Clause. See
-third_party/pib/LICENSE. In the package cuckoo-pib that is the driver, and the unit, the scripts and the example are cuckoo's.
+third-party/pib/LICENSE. In the package cuckoo-pib that is the driver, and the unit, the scripts and the example are cuckoo's.

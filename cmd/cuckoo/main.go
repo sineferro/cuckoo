@@ -18,9 +18,10 @@ import (
 	"sync"
 
 	"github.com/sineferro/libhootl/api/endpoint"
+	"github.com/sineferro/libhootl/cli/exitcode"
 	"github.com/sineferro/libhootl/cli/program"
-	"github.com/sineferro/libhootl/cli/yamlfile"
 	"github.com/sineferro/libhootl/clock"
+	"github.com/sineferro/libhootl/files/yamlfile"
 	"github.com/sineferro/libhootl/net/unixsocket"
 	"github.com/sineferro/libhootl/pcie/vfiouser"
 	"github.com/spf13/cobra"
@@ -47,10 +48,10 @@ func commands() *cobra.Command {
 		`Cuckoo gives a virtual machine of QEMU's a simulated PCI Express card.
 It is a network card of the ConnectX family, or a device that the machine lists and that does nothing, such as a GPU.`,
 		program.Exits(serveCommand(),
-			program.Exit{Code: program.Done, Text: "stopped by a signal"},
-			program.Exit{Code: program.Usage,
+			program.Exit{Code: exitcode.Done, Text: "stopped by a signal"},
+			program.Exit{Code: exitcode.Usage,
 				Text: "usage error: a bad flag, or a file, a directory, a socket or an address that cannot be used or is in use"},
-			program.Exit{Code: program.Internal, Text: "internal error: a socket failed while it was served"}))
+			program.Exit{Code: exitcode.Internal, Text: "internal error: a socket failed while it was served"}))
 	root.PersistentPreRunE = program.NoneEmpty
 	return root
 }
@@ -152,9 +153,9 @@ so it takes none of the options for them, --flash included.`}
 // coded has an error end the program as its help says.
 func coded(err error) error {
 	if errors.Is(err, errServing) {
-		return program.Internal.Of(err)
+		return exitcode.Internal.Of(err)
 	}
-	return program.Usage.Of(err)
+	return exitcode.Usage.Of(err)
 }
 
 // errServing is of a card that was there. All other errors are of what the options name.

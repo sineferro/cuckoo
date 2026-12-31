@@ -63,7 +63,7 @@ wire.
 **Guarantee.** An InfiniBand port whose switch has a limit sends no more than it was allowed to, and never waits for good.
 
 **How.** Both sides count all bytes since some moment. The port says how many it has sent, by `WAITS`, and the switch how many it
-may have sent, by `CREDIT`: [the format](../third_party/pib/WIRE.md#the-link). The port says it after each word that the link is
+may have sent, by `CREDIT`: [the format](../third-party/pib/WIRE.md#the-link). The port says it after each word that the link is
 there, and every 10 ms while a packet waits, so a word that is lost is made up for. After 3 s without a credit it goes on without
 a limit, as the switch may be one that knows of none, and warns in the log. `internal/hca/credits.go` is all of this
 but for the queue pairs.
@@ -151,15 +151,16 @@ the others the next time.
 
 **Guarantee.** A program says the commit that it was built from, after its tag if it has one.
 
-**How.** `scripts/version.sh` asks git, or in an archive the file `scripts/archived.txt`, which git fills in. The build hands
-that to the linker, as `stamped` of the package `main`. Without it the program says what Go knows.
+**How.** `scripts/version.sh` runs libhootl's script of that name, which asks git, or in an archive the file
+`scripts/archived.txt`, which git fills in. The build hands that to the linker, as `stamped` of the package `main`. Without it
+the program says what Go knows.
 
 **Trap.** `-trimpath` keeps `-ldflags` out of what a program tells of its build. A stamp whose name is wrong is lost in
-silence, so `scripts/check-release-binary.sh` looks for the version in the program itself.
+silence, so `go tool release check` looks for the version in the program itself.
 
 ## The driver pib
 
-**Guarantee.** `third_party/pib/changes.patch` is what was changed in upstream's files.
+**Guarantee.** `third-party/pib/changes.patch` is what was changed in upstream's files.
 
 **How.** `make pib-changes` takes upstream's files from the last commit, by undoing the patch there, and compares them with those
 that are here. `TestPibChanges` fails where the patch and the files differ.
