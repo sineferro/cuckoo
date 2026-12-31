@@ -128,9 +128,9 @@ of the version that `go.mod` names.
 
 ### The projects around it
 
-`integration.yml` tries this card with the projects that it plugs into: on every pull request, once a day on `main` and by hand.
-A change may need others there on purpose, so branch protection does not require it and no release waits for it. Red says what
-that project must change. It runs two scripts, to which you can give any source of the project, as a clone beside this one:
+`integration.yml` tries this card with the projects that it plugs into: on every pull request, at each push to `main` and by
+hand. A change may need others there on purpose, so branch protection does not require it and no release waits for it. Red says
+what that project must change. It runs two scripts, to which you can give any source of the project, as a clone beside this one:
 
 | Script | What it does |
 | --- | --- |
