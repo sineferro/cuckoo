@@ -12,6 +12,15 @@ COUNT    ?=
 PKG      ?= ./...
 # Empty where neither git nor the archive says it, which leaves the version to what Go knows.
 STAMP     = $(shell scripts/version.sh 2>/dev/null)
+# JSONDIR=<dir> also keeps each run's events as go test -json in that directory, for their times. Call keep ends the
+# command of go test: $(call keep,NAME) writes <dir>/NAME.json and shows the text.
+JSONDIR  ?=
+asjson   = $(if $(JSONDIR),-json)
+keep     = $(if $(JSONDIR),| $(GO) run github.com/sineferro/libhootl/cmd/timings record $(JSONDIR)/$(1).json)
+# What make profile runs, and where it puts the CPU profiles. PROFILE_BENCH=<packages> also profiles the benchmarks of those.
+PROFILE       ?= ./...
+PROFILE_BENCH ?=
+PROFILEDIR    ?= local/profile
 
 .PHONY: build test race test-pib fuzz fmt lint cross syntax reference check bin e2e dist packages test-packages \
 	test-pib-package test-image test-image-names test-modes pib-changes verdict clean help
@@ -20,13 +29,30 @@ STAMP     = $(shell scripts/version.sh 2>/dev/null)
 build:
 	$(GO) build ./...
 
+# go test takes the profile of one package at a time. Each is named after its package, with __ for each slash.
+## profile: a CPU profile of the tests of each package, and of the benchmarks of PROFILE_BENCH, into local/profile
+.PHONY: profile
+profile:
+	@mkdir -p $(PROFILEDIR)/tests $(PROFILEDIR)/benchmarks; \
+	module=$$($(GO) list -m) || exit 1; failed=""; \
+	take() { kind=$$1; pkg=$$2; shift 2; name=$${pkg#"$$module"}; name=$${name#/}; name=$${name:-$${module##*/}}; \
+		$(GO) test -count=1 "$$@" -cpuprofile $(PROFILEDIR)/$$kind/$${name//\//__}.pb.gz -o $(PROFILEDIR)/test.bin $$pkg || \
+			failed="$$failed $$pkg"; }; \
+	tested=$$($(GO) list -f '{{if or .TestGoFiles .XTestGoFiles}}{{.ImportPath}}{{end}}' $(PROFILE)) || exit 1; \
+	for pkg in $$tested; do take tests $$pkg; done; \
+	if [ -n "$(PROFILE_BENCH)" ]; then \
+		measured=$$($(GO) list $(PROFILE_BENCH)) || exit 1; \
+		for pkg in $$measured; do take benchmarks $$pkg -run '^$$' -bench .; done; \
+	fi; \
+	if [ -n "$$failed" ]; then echo "profile: failed:$$failed"; exit 1; fi
+
 ## test: every test. One that waits for what never comes ends after a minute, and says where it was
 test:
-	$(GO) test -timeout 60s $(if $(COUNT),-count=$(COUNT)) $(PKG)
+	set -o pipefail; $(GO) test -timeout 60s $(asjson) $(if $(COUNT),-count=$(COUNT)) $(PKG) $(call keep,test)
 
 ## race: the same under the race detector
 race:
-	$(GO) test -race -timeout 120s $(if $(COUNT),-count=$(COUNT)) $(PKG)
+	set -o pipefail; $(GO) test -race -timeout 120s $(asjson) $(if $(COUNT),-count=$(COUNT)) $(PKG) $(call keep,race)
 
 ## test-pib: what of the guest's driver pib needs no kernel
 test-pib:
@@ -100,6 +126,7 @@ check: build lint cross syntax test-image-names test race test-pib test-modes di
 	@echo '  make test-image        needs docker or nerdctl. CI runs it on arm64 too'
 	@echo '  make test-packages     needs docker or nerdctl'
 	@echo '  make test-pib-package  needs docker or nerdctl'
+	@echo '  make profile           measures where the CPU time of the tests goes, and judges nothing'
 	@echo '  integration.yml        needs checkouts of tyto and flightpath, and a virtual machine: scripts/check-tyto.sh,'
 	@echo '                         scripts/check-flightpath.sh'
 

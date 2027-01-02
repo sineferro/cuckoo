@@ -107,6 +107,7 @@ func TestWorkflows(t *testing.T) {
 			"release.yml":     "it only publishes a release",
 		},
 		Except: map[string]string{
+			"make profile":          "it measures, and judges nothing",
 			"make test-image":       "it needs containers",
 			"make test-packages":    "it needs containers",
 			"make test-pib-package": "it needs containers",
