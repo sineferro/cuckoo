@@ -23,6 +23,13 @@ else
   fabric=()
 fi
 
+[[ -z ${JSONDIR:-} ]] || { mkdir -p "$JSONDIR" && JSONDIR=$(cd "$JSONDIR" && pwd); }
+# Where JSONDIR is set, the events of the tests go there too, as go test -json, for their times.
+tests() {
+  if [[ -z ${JSONDIR:-} ]]; then "${GO:-go}" test "$@"; return; fi
+  "${GO:-go}" test -json "$@" | tee "$JSONDIR/card-at-a-cable.json" |
+    jq -j '.Output // empty | select(test("^ *(=== |--- PASS)|^PASS\n") | not)'
+}
 work=$(mktemp -d)
 pids=()
 finish() {
@@ -87,5 +94,5 @@ at=127.$((RANDOM % 254 + 1)).$((RANDOM % 254 + 1)).1:8432 # an address of its ow
   --data-port host-2/hca0=02:00:00:03:00:00:81:01 --data-listen "$at" > ready &
 pids+=($!)
 read -r -t 120 _ < ready
-(cd "$cuckoo" && CUCKOO_SWITCH=$at CUCKOO_CABLE=$work/operator go test -count=1 -run '^TestCardAtAFabric$' ./cmd/cuckoo)
+(cd "$cuckoo" && CUCKOO_SWITCH=$at CUCKOO_CABLE=$work/operator tests -count=1 -run '^TestCardAtAFabric$' ./cmd/cuckoo)
 echo "an InfiniBand card has an active port while its cable is in, and none while it is out"
